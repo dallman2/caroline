@@ -108,13 +108,13 @@ Caroline relies on user-provided API keys (BYOK), acting as a protective dispatc
 
 The following load-bearing systems and edge cases remain open design questions and must be architected before writing production code for v1.
 
-### 4.1 Synthetic Agent Discovery Protocol
+### 4.1 Synthetic Agent Discovery Protocol (Resolved)
 
-* [ ] **MCP Adoption Strategy:** We intend to use the Model Context Protocol (MCP) for agent discovery and capability declarations. Do we adopt MCP exactly as-is, extend it with custom Caroline-specific primitives, or define a lighter proprietary handshake for v1?
+* **MCP Adoption Strategy:** We adopt the Model Context Protocol (MCP) exactly as-is for agent discovery and capability declarations in v1. No custom primitives are required.
 
-### 4.2 Privacy, Consent & Compliance (v1.1 Launch Blocker)
+### 4.2 Privacy, Consent & Compliance (v1.1 Deployment)
 
-* [ ] **Data Residency & Deletion:** While v1 is local, a managed cloud v1.1 faces immediate US/EU recording-consent and PII liabilities. We must formally define whether Master Transcripts persist beyond the Distiller flush, and guarantee a structural "Right-to-Deletion" for all user audio metadata.
+* [ ] **Data Governance & Deletion:** In v1.1 (AWS/Cloud deployment), data remains hosted within the user's cluster, granting the operator full control. We must establish baseline configurations for transcript persistence (post-Distiller flush) and clear "Right-to-Deletion" paths that operators can trigger to manage their own PII/recording-consent liabilities.
 
 ## 5. Deferred Roadmap & Architectural Constraints
 

@@ -1,1 +1,13 @@
-# V2 Deferred Features
+# v2 Deferred Features
+
+## 1. Internal Agentic Nodes & Cloud Sandbox Security (v2)
+* Incorporating "Active Agentic Nodes" locally inside Caroline requires micro-VM isolation (e.g., Firecracker), egress network allowlists, and internal secrets passthrough.
+
+## 2. Active Multimodal Vision (v2)
+* Routing live meeting video to a multimodal Foveal Engine, and passing user-snipped ROI bitmaps to a multimodal LLM to auto-populate structured metadata, are both deferred.
+
+## 3. Heterogeneous Model Tooling (v2)
+* Supporting Anthropic-style XML tool schemas and non-OpenAI API formats inside the BYOK Distiller.
+
+## 4. Cross-Lobby Connections (v2)
+* Implementing "Graph Portals" allowing nodes to share direct semantic edges across isolated CRDT documents.
