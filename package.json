@@ -1,0 +1,16 @@
+{
+  "name": "caroline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ambient LLM Scribe",
+  "scripts": {
+    "dev": "pnpm --filter @caroline/* dev",
+    "build": "pnpm --filter @caroline/* build",
+    "test": "pnpm --filter @caroline/* test"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "typescript": "^6.0.3"
+  }
+}

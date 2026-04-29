@@ -1,0 +1,17 @@
+{
+  "name": "@caroline/distiller",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup"
+  },
+  "dependencies": {
+    "@caroline/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.7.1",
+    "tsup": "^8.0.2"
+  }
+}

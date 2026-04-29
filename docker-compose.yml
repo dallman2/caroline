@@ -1,0 +1,66 @@
+name: caroline-app
+
+networks:
+  caroline-app:
+    name: caroline-app
+  caroline-obs:
+    external: true
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: caroline
+    ports:
+      - "${POSTGRES_HOST_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - caroline-app
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_HOST_PORT}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    networks:
+      - caroline-app
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    ports:
+      - "${BACKEND_HOST_PORT}:3000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
+      - REDIS_URL=redis://redis:6379
+      - SERVICE_NAME=caroline-backend
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - caroline-app
+      - caroline-obs
+
+  distiller:
+    build:
+      context: .
+      dockerfile: apps/distiller/Dockerfile
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
+      - REDIS_URL=redis://redis:6379
+      - SERVICE_NAME=caroline-distiller
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - caroline-app
+      - caroline-obs
+
+volumes:
+  postgres_data:

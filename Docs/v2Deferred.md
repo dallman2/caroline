@@ -11,3 +11,6 @@
 
 ## 4. Cross-Lobby Connections (v2)
 * Implementing "Graph Portals" allowing nodes to share direct semantic edges across isolated CRDT documents.
+
+## 5. Granular Attribute-Based Access Control (v2)
+* Replace the hand-rolled stateless RBAC system with a dedicated library like CASL to support complex, attribute-based permissions and dynamic policies.
