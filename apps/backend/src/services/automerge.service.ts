@@ -1,8 +1,6 @@
 import * as Automerge from '@automerge/automerge';
-import { db } from '../db/client';
-import { lobbies } from '../db/schema';
-import { eq, count, and } from 'drizzle-orm';
 import { logger } from '@caroline/shared';
+import { LobbyRepository } from '../db/lobby.repository';
 
 export interface HistoricalSnapshot {
   date: string;
@@ -10,15 +8,18 @@ export interface HistoricalSnapshot {
 }
 
 export class AutomergeService {
+  private lobbyRepo: LobbyRepository;
+
+  constructor(lobbyRepo?: LobbyRepository) {
+    this.lobbyRepo = lobbyRepo || new LobbyRepository();
+  }
+
   /**
    * Enforces the 5-lobby limit per user.
    */
   async canCreateLobby(userId: string): Promise<boolean> {
-    const [result] = await db.select({ value: count() })
-      .from(lobbies)
-      .where(eq(lobbies.creatorId, userId));
-    
-    return (result?.value || 0) < 5;
+    const lobbyCount = await this.lobbyRepo.countByCreator(userId);
+    return lobbyCount < 5;
   }
 
   /**
@@ -28,7 +29,7 @@ export class AutomergeService {
    */
   async rotateSnapshots(lobbyId: string): Promise<void> {
     try {
-      const [lobby] = await db.select().from(lobbies).where(eq(lobbies.id, lobbyId));
+      const lobby = await this.lobbyRepo.findById(lobbyId);
       if (!lobby || !lobby.automergeSnapshot) return;
 
       // 1. Current master state (already compacted/squashed periodically)
@@ -46,12 +47,9 @@ export class AutomergeService {
       const updatedHistory = [newSnapshot, ...history].slice(0, 5);
 
       // 3. Update DB
-      await db.update(lobbies)
-        .set({ 
-          snapshotHistory: updatedHistory,
-          updatedAt: new Date()
-        })
-        .where(eq(lobbies.id, lobbyId));
+      await this.lobbyRepo.update(lobbyId, { 
+        snapshotHistory: updatedHistory 
+      });
 
       logger.info('Rotated daily snapshots', { 
         lobbyId, 
@@ -68,7 +66,7 @@ export class AutomergeService {
    * Conceptually, this keeps the 'live' history within the 48h performance window.
    */
   async compactMaster(lobbyId: string): Promise<void> {
-    const [lobby] = await db.select().from(lobbies).where(eq(lobbies.id, lobbyId));
+    const lobby = await this.lobbyRepo.findById(lobbyId);
     if (!lobby || !lobby.automergeSnapshot) return;
 
     const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
@@ -78,8 +76,48 @@ export class AutomergeService {
     const squashed = Automerge.save(doc);
     const base64 = Buffer.from(squashed).toString('base64');
 
-    await db.update(lobbies)
-      .set({ automergeSnapshot: base64 })
-      .where(eq(lobbies.id, lobbyId));
+    await this.lobbyRepo.update(lobbyId, { automergeSnapshot: base64 });
+  }
+
+  /**
+   * Saves a document snapshot to the database.
+   */
+  async saveSnapshot(lobbyId: string, doc: Automerge.Doc<any>): Promise<void> {
+    const binary = Automerge.save(doc);
+    const base64 = Buffer.from(binary).toString('base64');
+
+    await this.lobbyRepo.update(lobbyId, { 
+      automergeSnapshot: base64
+    });
+  }
+
+  /**
+   * Loads a document snapshot from the database.
+   */
+  async loadSnapshot(lobbyId: string): Promise<Automerge.Doc<any> | null> {
+    const lobby = await this.lobbyRepo.findById(lobbyId);
+    if (!lobby || !lobby.automergeSnapshot) return null;
+
+    const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
+    return Automerge.load(binary);
+  }
+
+  /**
+   * Starts a background maintenance loop for all lobbies.
+   */
+  startMaintenanceLoop() {
+    // Run maintenance every 24 hours
+    setInterval(async () => {
+      logger.info('Starting daily Automerge maintenance');
+      try {
+        const allLobbies = await this.lobbyRepo.findAll();
+        for (const lobby of allLobbies) {
+          await this.rotateSnapshots(lobby.id);
+          await this.compactMaster(lobby.id);
+        }
+      } catch (error) {
+        logger.error('Maintenance loop failed', { error: error as Error });
+      }
+    }, 24 * 60 * 60 * 1000);
   }
 }

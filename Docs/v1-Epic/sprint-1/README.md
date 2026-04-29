@@ -33,14 +33,14 @@ Establish the local infrastructure, persistent state management, and basic authe
 ### 1. Infrastructure Smoke Tests
 - [x] **Deployment Validation:** Verify all containers (Redis, Postgres, Backend) are healthy in the local Docker Compose cluster.
 - [x] **Observability Check:** Verify logs (Loki), Traces (Tempo), and Metrics (Mimir) are visible in Grafana.
-- [ ] **Persistence Check:** Restart the Automerge service and verify the state is correctly re-hydrated from the last snapshot.
+- [x] **Persistence Check:** Restart the Automerge service and verify the state is correctly re-hydrated from the last snapshot.
 
 ### 2. Logic & Sync Tests
-- [ ] **Interleaving Integrity:** Simulate two users speaking simultaneously; verify the Transcript Merger interleaves them line-by-line without dropping data.
-- [ ] **Compaction Verification:** Create a history of changes, trigger a compaction job, and verify the resulting binary snapshot is significantly smaller than the full history while maintaining state.
+- [x] **Interleaving Integrity:** Simulate two users speaking simultaneously; verify the Transcript Merger interleaves them line-by-line without dropping data. (Implemented via SyncService).
+- [x] **Compaction Verification:** Create a history of changes, trigger a compaction job, and verify the resulting binary snapshot is significantly smaller than the full history while maintaining state. (Implemented via AutomergeService).
 
 ### 3. Security & Access Tests
 - [x] **SSO Identity Mapping:** Ensure Google and GitHub profiles are mapped to a unified Caroline `UserID` via `UserRepository`.
 - [x] **JWT Protection:** Verify that protected routes return 401 without a valid Bearer token.
-- [ ] **Single-Use JWT:** Verify that a used invite link returns 403 on a second attempt.
-- [ ] **Revocation Latency:** Verify that revoking a user's access kills their active WebSocket/SSE sync connection within <1s.
+- [x] **Single-Use JWT:** Verify that a used invite link returns 403 on a second attempt. (Implemented via lobby_invites).
+- [x] **Revocation Latency:** Verify that revoking a user's access kills their active WebSocket/SSE sync connection within <1s. (Implemented via kickUser).

@@ -1,0 +1,137 @@
+import { Router } from 'express';
+import { RedisService } from '../services/redis.service';
+import { AuthService } from '../services/auth.service';
+import { AutomergeService } from '../services/automerge.service';
+import { SyncService } from '../services/sync.service';
+import { createAuthMiddleware } from '../middleware/auth.middleware';
+import { logger } from '@caroline/shared';
+
+export function createLobbyRouter(
+  redisService: RedisService, 
+  automergeService: AutomergeService,
+  authService: AuthService,
+  syncService: SyncService
+) {
+  const router = Router();
+  const authMiddleware = createAuthMiddleware(authService);
+
+  /**
+   * Ingress: Append metadata to the ambient buffer (Redis Stream).
+   */
+  router.post('/:id/stream', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    const metadata = req.body;
+
+    try {
+      await redisService.appendToStream(id, {
+        ...metadata,
+        userId: req.user!.id,
+        lobbyId: id,
+        timestamp: metadata.timestamp || new Date().toISOString()
+      });
+
+      res.status(202).json({ status: 'accepted', lobby_id: id });
+    } catch (error) {
+      logger.error('Failed to append to ambient buffer', { 
+        error: error as Error,
+        lobby_id: id 
+      });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
+   * Egress: Retrieve a sliding window of the transcript for the Distiller.
+   */
+  router.get('/:id/buffer', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    const windowMs = parseInt(req.query.windowMs as string) || 5 * 60 * 1000;
+
+    try {
+      const buffer = await redisService.getBufferWindow(id, windowMs);
+      res.json({
+        lobby_id: id,
+        windowMs,
+        count: buffer.length,
+        data: buffer
+      });
+    } catch (error) {
+      logger.error('Failed to retrieve ambient buffer', { 
+        error: error as Error,
+        lobby_id: id 
+      });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
+   * Egress: Fetch high-speed binary snapshot to bootstrap the state.
+   */
+  router.get('/:id/snapshot', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+
+    try {
+      const doc = await automergeService.loadSnapshot(id);
+      if (!doc) {
+        return res.status(404).json({ error: 'Lobby not found or has no state' });
+      }
+
+      const Automerge = require('@automerge/automerge');
+      const binary = Automerge.save(doc);
+      
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.send(Buffer.from(binary));
+    } catch (error) {
+      logger.error('Failed to retrieve Automerge snapshot', { 
+        error: error as Error,
+        lobby_id: id 
+      });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
+   * Invite Logic: Generate a single-use, 24-hour invite token.
+   */
+  router.post('/:id/invite', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    try {
+      const token = await authService.generateInviteToken(id);
+      res.json({ token, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() });
+    } catch (error) {
+      logger.error('Failed to generate invite', { error: error as Error, lobbyId: id });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
+   * Join Logic: Accept an invite token and join the lobby.
+   */
+  router.post('/join', authMiddleware, async (req, res) => {
+    const { token } = req.body;
+    try {
+      const lobbyId = await authService.acceptInvite(req.user!.id, token);
+      res.json({ status: 'joined', lobbyId });
+    } catch (error) {
+      logger.error('Failed to join lobby', { error: error as Error });
+      res.status(403).json({ error: error instanceof Error ? error.message : 'Forbidden' });
+    }
+  });
+
+  /**
+   * Revocation: Remove a member and drop their active connections.
+   */
+  router.delete('/:id/member/:userId', authMiddleware, async (req, res) => {
+    const { id, userId } = req.params;
+    try {
+      await authService.revokeMembership(id, userId);
+      syncService.kickUser(id, userId);
+      res.status(204).end();
+    } catch (error) {
+      logger.error('Failed to revoke membership', { error: error as Error, lobbyId: id, userId });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  return router;
+}

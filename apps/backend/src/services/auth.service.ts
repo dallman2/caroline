@@ -11,12 +11,16 @@ import {
   User
 } from '@caroline/shared';
 import { UserRepository } from '../db/user.repository';
+import { db } from '../db/client';
+import { lobbyInvites, lobbyMemberships } from '../db/schema';
+import { eq, and, isNull } from 'drizzle-orm';
+import { v4 as uuidv4 } from 'uuid';
 
 export class AuthService {
   private userRepo: UserRepository;
 
-  constructor() {
-    this.userRepo = new UserRepository();
+  constructor(userRepo?: UserRepository) {
+    this.userRepo = userRepo || new UserRepository();
     this.initializeStrategies();
   }
 
@@ -28,15 +32,7 @@ export class AuthService {
       done: any
     ) => {
       try {
-        const normalized: NormalizedProfile = {
-          provider: profile.provider as any,
-          providerUserId: profile.id.toString(),
-          email: profile.emails?.[0].value || '',
-          displayName: profile.displayName || profile.username,
-          avatarUrl: profile.photos?.[0].value
-        };
-
-        const user = await this.userRepo.findOrCreateFromProfile(normalized);
+        const user = await this.handleSSOCallback(profile);
         return done(null, user);
       } catch (error) {
         logger.error('Error in SSO callback', { error: error as Error });
@@ -61,6 +57,21 @@ export class AuthService {
   }
 
   /**
+   * Internal logic for handling SSO profile normalization and user lookup.
+   */
+  async handleSSOCallback(profile: any): Promise<User> {
+    const normalized: NormalizedProfile = {
+      provider: profile.provider as any,
+      providerUserId: profile.id.toString(),
+      email: profile.emails?.[0].value || '',
+      displayName: profile.displayName || profile.username,
+      avatarUrl: profile.photos?.[0].value
+    };
+
+    return await this.userRepo.findOrCreateFromProfile(normalized);
+  }
+
+  /**
    * Generates a JWT for a Caroline user.
    */
   generateToken(user: User): string {
@@ -76,6 +87,66 @@ export class AuthService {
    */
   verifyToken(token: string): any {
     return jwt.verify(token, process.env.JWT_SECRET || 'change-me');
+  }
+
+  /**
+   * Generates a single-use 24h invite token for a lobby.
+   */
+  async generateInviteToken(lobbyId: string): Promise<string> {
+    const token = uuidv4();
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + 24);
+
+    await db.insert(lobbyInvites).values({
+      lobbyId,
+      token,
+      expiresAt
+    });
+
+    return token;
+  }
+
+  /**
+   * Accepts an invite and creates a membership.
+   */
+  async acceptInvite(userId: string, token: string): Promise<string> {
+    const [invite] = await db.select()
+      .from(lobbyInvites)
+      .where(and(
+        eq(lobbyInvites.token, token),
+        isNull(lobbyInvites.usedAt)
+      ));
+
+    if (!invite || invite.expiresAt < new Date()) {
+      throw new Error('Invalid or expired invite');
+    }
+
+    // Mark as used
+    await db.update(lobbyInvites)
+      .set({ usedAt: new Date() })
+      .where(eq(lobbyInvites.id, invite.id));
+
+    // Create membership
+    await db.insert(lobbyMemberships).values({
+      lobbyId: invite.lobbyId,
+      userId,
+      role: 'member'
+    }).onConflictDoNothing();
+
+    return invite.lobbyId;
+  }
+
+  /**
+   * Revokes a user's membership.
+   */
+  async revokeMembership(lobbyId: string, userId: string): Promise<void> {
+    await db.delete(lobbyMemberships)
+      .where(and(
+        eq(lobbyMemberships.lobbyId, lobbyId),
+        eq(lobbyMemberships.userId, userId)
+      ));
+    
+    logger.info('Revoked lobby membership', { lobbyId, userId });
   }
 
   async checkPermission(role: MemberRole, capability: Capability): Promise<boolean> {

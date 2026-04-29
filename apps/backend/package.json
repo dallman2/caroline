@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsup && node copy-wasm.js",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "vitest"
   },
   "dependencies": {
     "@automerge/automerge": "^3.2.6",
@@ -20,6 +21,7 @@
     "passport-github2": "^0.1.12",
     "passport-google-oauth20": "^2.0.0",
     "pg": "^8.20.0",
+    "uuid": "^11.1.0",
     "ws": "^8.20.0"
   },
   "devDependencies": {

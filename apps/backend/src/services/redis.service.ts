@@ -12,8 +12,8 @@ export interface AmbientMetadata {
 export class RedisService {
   private client: Redis;
 
-  constructor() {
-    this.client = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+  constructor(client?: Redis) {
+    this.client = client || new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
     
     this.client.on('error', (err) => {
       logger.error('Redis connection error', { error: err });
@@ -37,6 +37,37 @@ export class RedisService {
 
     // Maintain a window of ~10,000 events per lobby for the distiller
     return await this.client.xadd(streamKey, 'MAXLEN', '~', 10000, '*', ...record);
+  }
+
+  /**
+   * Retrieves a window of metadata from the stream based on time.
+   * @param lobbyId The lobby to read from.
+   * @param windowMs The time window in milliseconds (defaults to 5 minutes).
+   */
+  async getBufferWindow(lobbyId: string, windowMs = 5 * 60 * 1000): Promise<AmbientMetadata[]> {
+    const streamKey = `lobby:${lobbyId}:stream`;
+    const now = Date.now();
+    const startTime = now - windowMs;
+    
+    // Redis Stream IDs are <timestamp>-<sequence>. 
+    // We can use the timestamp as the start of the range.
+    const results = await this.client.xrevrange(streamKey, '+', startTime.toString());
+
+    return results.map(([id, fields]) => {
+      const data: any = {};
+      for (let i = 0; i < fields.length; i += 2) {
+        data[fields[i]] = fields[i + 1];
+      }
+
+      return {
+        id,
+        userId: data.userId,
+        lobbyId,
+        type: data.type,
+        content: data.content,
+        timestamp: data.timestamp
+      } as AmbientMetadata;
+    });
   }
 
   /**

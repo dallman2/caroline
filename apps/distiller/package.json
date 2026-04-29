@@ -5,10 +5,13 @@
   "main": "src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsup"
+    "build": "tsup",
+    "test": "vitest"
   },
   "dependencies": {
-    "@caroline/shared": "workspace:*"
+    "@caroline/shared": "workspace:*",
+    "ioredis": "^5.10.1",
+    "dotenv": "^17.4.2"
   },
   "devDependencies": {
     "tsx": "^4.7.1",

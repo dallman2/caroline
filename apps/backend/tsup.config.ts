@@ -15,6 +15,7 @@ export default defineConfig({
     'pg',
     'drizzle-orm',
     'ioredis',
-    '@automerge/automerge'
+    '@automerge/automerge',
+    'uuid'
   ],
 });

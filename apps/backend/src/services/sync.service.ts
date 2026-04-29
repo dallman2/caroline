@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
 import { logger } from '@caroline/shared';
+import { AutomergeService } from './automerge.service';
 
 interface SSEClient {
   res: Response;
@@ -13,11 +14,31 @@ export class SyncService {
   private clients: Set<SSEClient> = new Set();
   // In-memory cache of active docs to avoid DB thrashing
   private activeDocs: Map<string, Automerge.Doc<any>> = new Map();
+  // Track dirty docs for debounced persistence
+  private dirtyDocs: Set<string> = new Set();
+  private persistInterval: NodeJS.Timeout;
+
+  constructor(private automergeService: AutomergeService) {
+    // Periodically persist dirty docs to PostgreSQL
+    this.persistInterval = setInterval(() => this.persistDirtyDocs(), 30000);
+  }
+
+  /**
+   * Hydrates a document from the database or returns from cache.
+   */
+  private async getDoc(lobbyId: string): Promise<Automerge.Doc<any>> {
+    let doc = this.activeDocs.get(lobbyId);
+    if (!doc) {
+      doc = await this.automergeService.loadSnapshot(lobbyId) || Automerge.init();
+      this.activeDocs.set(lobbyId, doc);
+    }
+    return doc;
+  }
 
   /**
    * Registers a new SSE connection for a client.
    */
-  registerClient(res: Response, userId: string, lobbyId: string) {
+  async registerClient(res: Response, userId: string, lobbyId: string) {
     const client: SSEClient = {
       res,
       userId,
@@ -29,7 +50,7 @@ export class SyncService {
     logger.info('SSE client connected', { userId, lobbyId });
 
     // Initial sync
-    this.sendSyncMessage(client);
+    await this.sendSyncMessage(client);
 
     return client;
   }
@@ -45,8 +66,8 @@ export class SyncService {
   /**
    * Receives a sync message from a client (via POST).
    */
-  receiveUpdate(lobbyId: string, userId: string, data: Uint8Array) {
-    let doc = this.activeDocs.get(lobbyId) || Automerge.init();
+  async receiveUpdate(lobbyId: string, userId: string, data: Uint8Array) {
+    let doc = await this.getDoc(lobbyId);
 
     // Find the specific client's sync state to process the message
     const client = Array.from(this.clients).find(c => c.userId === userId && c.lobbyId === lobbyId);
@@ -63,21 +84,22 @@ export class SyncService {
 
     client.syncState = newSyncState;
     this.activeDocs.set(lobbyId, newDoc);
+    this.dirtyDocs.add(lobbyId);
 
     // Broadcast the changes to other clients in the same lobby
-    this.broadcast(lobbyId);
+    await this.broadcast(lobbyId);
   }
 
-  private broadcast(lobbyId: string) {
+  private async broadcast(lobbyId: string) {
     for (const client of this.clients) {
       if (client.lobbyId === lobbyId) {
-        this.sendSyncMessage(client);
+        await this.sendSyncMessage(client);
       }
     }
   }
 
-  private sendSyncMessage(client: SSEClient) {
-    const doc = this.activeDocs.get(client.lobbyId) || Automerge.init();
+  private async sendSyncMessage(client: SSEClient) {
+    const doc = await this.getDoc(client.lobbyId);
     const [newSyncState, syncMessage] = Automerge.generateSyncMessage(
       doc,
       client.syncState
@@ -90,6 +112,48 @@ export class SyncService {
       // Automerge messages are binary, so we base64 encode them for SSE text transport
       const base64 = Buffer.from(syncMessage).toString('base64');
       client.res.write(`data: ${base64}\n\n`);
+    }
+  }
+
+  /**
+   * Persists all dirty documents to the database.
+   */
+  private async persistDirtyDocs() {
+    const lobbyIds = Array.from(this.dirtyDocs);
+    this.dirtyDocs.clear();
+
+    for (const lobbyId of lobbyIds) {
+      const doc = this.activeDocs.get(lobbyId);
+      if (doc) {
+        try {
+          await this.automergeService.saveSnapshot(lobbyId, doc);
+          logger.debug('Persisted Automerge snapshot', { lobbyId });
+        } catch (error) {
+          logger.error('Failed to persist Automerge snapshot', { error: error as Error, lobbyId });
+          this.dirtyDocs.add(lobbyId); // Retry later
+        }
+      }
+    }
+  }
+
+  /**
+   * Shutdown helper to clear interval.
+   */
+  shutdown() {
+    clearInterval(this.persistInterval);
+  }
+
+  /**
+   * Kicks a user from a lobby by closing their active SSE connections.
+   */
+  kickUser(lobbyId: string, userId: string) {
+    for (const client of this.clients) {
+      if (client.lobbyId === lobbyId && client.userId === userId) {
+        client.res.write('event: revoked\ndata: Your access has been revoked\n\n');
+        client.res.end();
+        this.clients.delete(client);
+        logger.info('Kicked user from lobby', { lobbyId, userId });
+      }
     }
   }
 }

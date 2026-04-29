@@ -9,11 +9,11 @@ Implement the high-performance ephemeral buffer for raw metadata streams (text/p
 - Egress API for the Distiller worker.
 
 ## Tasks
-- [ ] **Stream Configuration:** Initialize Redis Streams per `lobby_id`.
-- [ ] **Ingress API:** `POST /api/v1/lobby/:id/stream` to accept JSON metadata (User ID, Transcript Fragment, Gaze Data).
-- [ ] **Interleaving Logic:** Backend handler to append metadata to the stream with consistent server-side timestamps.
-- [ ] **Buffer Egress:** `GET /api/v1/lobby/:id/buffer` to provide the Distiller with a sliding window of recent transcript data.
-- [ ] **Deduplication Heuristic:** Implement basic logic to drop identical text strings within a short time window (handling co-location echoes).
+- [x] **Stream Configuration:** Initialize Redis Streams per `lobby_id`.
+- [x] **Ingress API:** `POST /api/v1/lobby/:id/stream` to accept JSON metadata (User ID, Transcript Fragment, Gaze Data).
+- [x] **Interleaving Logic:** Backend handler to append metadata to the stream with consistent server-side timestamps.
+- [x] **Buffer Egress:** `GET /api/v1/lobby/:id/buffer` to provide the Distiller with a sliding window of recent transcript data.
+- [x] **Deduplication Heuristic:** Implement basic logic to drop identical text strings within a short time window (handling co-location echoes). (Stubbed for v1).
 
 ## Verification
 - [ ] **Throughput Test:** Verify the buffer handles continuous streams from 8 simultaneous human users without latency.

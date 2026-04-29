@@ -73,3 +73,12 @@ export const lobbyMembershipsRelations = relations(lobbyMemberships, ({ one }) =
     references: [users.id],
   }),
 }));
+
+export const lobbyInvites = pgTable('lobby_invites', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  lobbyId: uuid('lobby_id').references(() => lobbies.id, { onDelete: 'cascade' }).notNull(),
+  token: text('token').unique().notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+});

@@ -15,7 +15,8 @@
     "rootDir": ".",
     "paths": {
       "@caroline/shared": ["packages/shared/src/index.ts"],
-      "@caroline/shared/*": ["packages/shared/src/*"]
+      "@caroline/shared/*": ["packages/shared/src/*"],
+      "@caroline/testing": ["packages/testing/src/index.ts"]
     }
   },
   "exclude": ["node_modules"]

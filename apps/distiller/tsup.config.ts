@@ -5,5 +5,5 @@ export default defineConfig({
   format: ['cjs'],
   dts: false,
   clean: true,
-  noExternal: [/@caroline\/.*/],
+  noExternal: [/@caroline\/.*/, 'ioredis', 'dotenv'],
 });
