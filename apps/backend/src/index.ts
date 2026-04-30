@@ -8,6 +8,7 @@ import { AutomergeService } from './services/automerge.service';
 import { createAuthRouter } from './routes/auth.routes';
 import { createSyncRouter } from './routes/sync.routes';
 import { createLobbyRouter } from './routes/lobby.routes';
+import { createIngressRouter } from './routes/ingress.routes';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 
 // Initialize tracing
@@ -29,12 +30,18 @@ export function createApp(
 
   // Request logging middleware
   app.use((req, res, next) => {
-    logger.info(`${req.method} ${req.url}`, {
-      extra: {
-        method: req.method,
-        url: req.url,
-        userAgent: req.headers['user-agent'],
-      }
+    const start = Date.now();
+    res.on('finish', () => {
+      const duration = Date.now() - start;
+      logger.info(`${req.method} ${req.url} ${res.statusCode}`, {
+        extra: {
+          method: req.method,
+          url: req.url,
+          status: res.statusCode,
+          duration: `${duration}ms`,
+          userAgent: req.headers['user-agent'],
+        }
+      });
     });
     next();
   });
@@ -42,6 +49,7 @@ export function createApp(
   // Routes
   app.use('/auth', createAuthRouter(authService));
   app.use('/api/v1/sync', createSyncRouter(syncService, authService));
+  app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
 
   app.get('/health', (req, res) => {

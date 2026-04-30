@@ -36,7 +36,9 @@ export class RedisService {
     ];
 
     // Maintain a window of ~10,000 events per lobby for the distiller
-    return await this.client.xadd(streamKey, 'MAXLEN', '~', 10000, '*', ...record);
+    const id = await this.client.xadd(streamKey, 'MAXLEN', '~', 10000, '*', ...record);
+    logger.debug('Appended to ambient stream', { lobbyId, userId: data.userId, streamId: id });
+    return id;
   }
 
   /**
@@ -52,6 +54,7 @@ export class RedisService {
     // Redis Stream IDs are <timestamp>-<sequence>. 
     // We can use the timestamp as the start of the range.
     const results = await this.client.xrevrange(streamKey, '+', startTime.toString());
+    logger.debug('Retrieved ambient window', { lobbyId, count: results.length, windowMs });
 
     return results.map(([id, fields]) => {
       const data: any = {};
@@ -79,6 +82,7 @@ export class RedisService {
     
     // Read the last 'count' items
     const results = await this.client.xrevrange(streamKey, '+', '-', 'COUNT', count);
+    logger.debug('Retrieved ambient fragment', { lobbyId, count: results.length });
 
     return results.map(([id, fields]) => {
       // Redis returns fields as [key1, val1, key2, val2...]

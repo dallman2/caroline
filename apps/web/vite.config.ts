@@ -1,0 +1,25 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import wasm from 'vite-plugin-wasm'
+import topLevelAwait from 'vite-plugin-top-level-await'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react(), wasm(), topLevelAwait()],
+  build: {
+    target: 'esnext'
+  },
+  server: {
+    port: 5050,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:4050',
+        changeOrigin: true,
+      },
+      '/auth': {
+        target: 'http://localhost:4050',
+        changeOrigin: true,
+      },
+    },
+  },
+})

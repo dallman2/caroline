@@ -15,6 +15,7 @@ FROM base AS runtime
 WORKDIR /usr/src/app
 COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/apps/backend/package.json ./apps/backend/
+COPY --from=build /usr/src/app/apps/backend/drizzle.config.ts ./apps/backend/
 COPY --from=build /usr/src/app/apps/backend/dist ./apps/backend/dist
 COPY --from=build /usr/src/app/packages/shared/package.json ./packages/shared/
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist

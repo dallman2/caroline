@@ -43,13 +43,13 @@ export class AuthService {
     passport.use(new GoogleStrategy({
       clientID: process.env.GOOGLE_CLIENT_ID || 'dummy',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || 'dummy',
-      callbackURL: "/auth/google/callback"
+      callbackURL: process.env.GOOGLE_CALLBACK_URL || "/auth/google/callback"
     }, callback));
 
     passport.use(new GitHubStrategy({
       clientID: process.env.GITHUB_CLIENT_ID || 'dummy',
       clientSecret: process.env.GITHUB_CLIENT_SECRET || 'dummy',
-      callbackURL: "/auth/github/callback"
+      callbackURL: process.env.GITHUB_CALLBACK_URL || "/auth/github/callback"
     }, callback));
 
     passport.serializeUser((user, done) => done(null, user));
@@ -69,6 +69,10 @@ export class AuthService {
     };
 
     return await this.userRepo.findOrCreateFromProfile(normalized);
+  }
+
+  async getUserById(id: string): Promise<User | null> {
+    return await this.userRepo.findById(id);
   }
 
   /**

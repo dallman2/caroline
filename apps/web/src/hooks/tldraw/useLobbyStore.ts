@@ -1,0 +1,81 @@
+import { 
+  createTLStore, 
+  defaultShapeUtils, 
+  type TLRecord,
+} from 'tldraw';
+import { useEffect, useMemo, useState } from 'react';
+import { AutomergeSyncService } from '../../services/sync.service';
+
+/**
+ * Hook to manage a tldraw store with Automerge persistence.
+ */
+export function useLobbyStore(lobbyId: string) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  
+  const store = useMemo(() => {
+    return createTLStore({ shapeUtils: defaultShapeUtils });
+  }, []);
+
+  const syncService = useMemo(() => {
+    return new AutomergeSyncService(lobbyId);
+  }, [lobbyId]);
+
+  useEffect(() => {
+    setStatus('loading');
+    syncService.connect();
+
+    // 1. Sync Automerge -> tldraw
+    const unsubscribeSync = syncService.subscribe((doc) => {
+      if (!doc.records) {
+        syncService.change((d) => {
+          d.records = {};
+          d.meta = {
+            lobbyId,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+        });
+        return;
+      }
+
+      // Bulk update tldraw store with records from Automerge
+      const recordsToPut = Object.values(doc.records);
+      if (recordsToPut.length > 0) {
+        store.mergeRemoteChanges(() => {
+          store.put(recordsToPut);
+        });
+      }
+      
+      setStatus('ready');
+    });
+
+    // 2. Sync tldraw -> Automerge
+    const unsubscribeStore = store.listen((event) => {
+      if (event.source !== 'user') return;
+
+      syncService.change((doc) => {
+        // Handle additions and updates
+        Object.values(event.changes.added).forEach((record) => {
+          doc.records[record.id] = record as TLRecord;
+        });
+        Object.values(event.changes.updated).forEach(([_from, to]) => {
+          doc.records[to.id] = to as TLRecord;
+        });
+        // Handle removals
+        Object.values(event.changes.removed).forEach((record) => {
+          delete doc.records[record.id];
+        });
+        
+        doc.meta.updatedAt = new Date().toISOString();
+      });
+    }, { scope: 'document' });
+
+    return () => {
+      unsubscribeSync();
+      unsubscribeStore();
+      syncService.disconnect();
+    };
+  }, [lobbyId, syncService, store]);
+
+  return { store, status };
+}

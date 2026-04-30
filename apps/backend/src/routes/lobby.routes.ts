@@ -3,6 +3,7 @@ import { RedisService } from '../services/redis.service';
 import { AuthService } from '../services/auth.service';
 import { AutomergeService } from '../services/automerge.service';
 import { SyncService } from '../services/sync.service';
+import { LobbyRepository } from '../db/lobby.repository';
 import { createAuthMiddleware } from '../middleware/auth.middleware';
 import { logger } from '@caroline/shared';
 
@@ -10,10 +11,41 @@ export function createLobbyRouter(
   redisService: RedisService, 
   automergeService: AutomergeService,
   authService: AuthService,
-  syncService: SyncService
+  syncService: SyncService,
+  lobbyRepository = new LobbyRepository()
 ) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(authService);
+
+  /**
+   * List: Get all lobbies for the current user.
+   */
+  router.get('/', authMiddleware, async (req, res) => {
+    try {
+      const lobbies = await lobbyRepository.findByMember(req.user!.id);
+      res.json(lobbies);
+    } catch (error) {
+      logger.error('Failed to list lobbies', { error: error as Error, userId: req.user!.id });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
+   * Create: Initialize a new lobby.
+   */
+  router.post('/', authMiddleware, async (req, res) => {
+    const { name } = req.body;
+    try {
+      const lobby = await lobbyRepository.create({
+        name: name || 'New Whiteboard',
+        creatorId: req.user!.id
+      });
+      res.status(201).json(lobby);
+    } catch (error) {
+      logger.error('Failed to create lobby', { error: error as Error, userId: req.user!.id });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   /**
    * Ingress: Append metadata to the ambient buffer (Redis Stream).

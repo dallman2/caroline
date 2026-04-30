@@ -5,6 +5,16 @@ import { eq, and } from 'drizzle-orm';
 
 export class UserRepository {
   /**
+   * Find a user by their ID.
+   */
+  async findById(id: string): Promise<SharedUser | null> {
+    const user = await db.query.users.findFirst({
+      where: eq(users.id, id),
+    });
+    return (user as SharedUser) || null;
+  }
+
+  /**
    * Find a user by their SSO identity.
    */
   async findByIdentity(provider: string, providerUserId: string): Promise<SharedUser | null> {

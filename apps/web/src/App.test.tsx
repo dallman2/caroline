@@ -1,0 +1,22 @@
+import { render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import App from './App';
+
+// Mock the services to avoid network calls
+vi.mock('./services/auth.service', () => ({
+  AuthService: {
+    getLoginUrl: vi.fn((provider) => `http://localhost:3000/auth/${provider}`),
+    getCurrentUser: vi.fn(async () => null),
+    setToken: vi.fn(),
+    getToken: vi.fn(() => null),
+    removeToken: vi.fn(),
+  }
+}));
+
+test('renders App and shows login by default', async () => {
+  render(<App />);
+  
+  // The login view should be visible because ProtectedRoute redirects to /login
+  expect(await screen.findByText(/Welcome to Caroline/i)).toBeInTheDocument();
+  expect(screen.getByText(/Please sign in to continue/i)).toBeInTheDocument();
+});

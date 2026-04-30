@@ -60,7 +60,7 @@ async function workerLoop() {
           // For now, we just "distill" by logging the content count
           const transcripts = buffer.filter(e => e.type === 'transcript');
           if (transcripts.length > 0) {
-            logger.debug(`Found ${transcripts.length} transcript fragments for distillation`);
+            logger.debug(`Found ${transcripts.length} transcript fragments for distillation`, { lobbyId });
           }
         }
       }

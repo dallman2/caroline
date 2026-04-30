@@ -1,0 +1,73 @@
+import '@testing-library/jest-dom';
+import { vi } from 'vitest';
+
+// Mock EventSource for SSE testing
+class MockEventSource {
+  onmessage: ((ev: any) => void) | null = null;
+  onerror: ((ev: any) => void) | null = null;
+  close = vi.fn();
+  url: string;
+  constructor(url: string) {
+    this.url = url;
+  }
+}
+
+vi.stubGlobal('EventSource', MockEventSource);
+
+// Mock MediaDevices
+if (typeof navigator !== 'undefined') {
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: {
+      getUserMedia: vi.fn().mockResolvedValue({
+        getTracks: () => [{ stop: vi.fn() }],
+      }),
+    },
+    configurable: true,
+  });
+}
+
+// Mock localStorage
+const localStorageMock = (() => {
+  let store: Record<string, string> = {};
+  return {
+    getItem: vi.fn((key: string) => store[key] || null),
+    setItem: vi.fn((key: string, value: string) => {
+      store[key] = value.toString();
+    }),
+    removeItem: vi.fn((key: string) => {
+      delete store[key];
+    }),
+    clear: vi.fn(() => {
+      store = {};
+    }),
+  };
+})();
+
+vi.stubGlobal('localStorage', localStorageMock);
+
+// Mock tldraw to avoid heavy WASM/DOM issues in unit tests
+vi.mock('tldraw', () => ({
+  Tldraw: () => null,
+  createTLStore: () => ({
+    listen: vi.fn(() => vi.fn()),
+    getSnapshot: vi.fn(() => ({})),
+    loadSnapshot: vi.fn(),
+    mergeRemoteChanges: vi.fn((fn) => fn()),
+    put: vi.fn(),
+  }),
+  defaultShapeUtils: [],
+  throttle: (fn: any) => fn,
+}));
+
+// Mock Automerge
+vi.mock('@automerge/automerge', () => ({
+  init: vi.fn(() => ({})),
+  initSyncState: vi.fn(() => ({})),
+  receiveSyncMessage: vi.fn((doc) => [doc, {}]),
+  generateSyncMessage: vi.fn(() => [{}, null]),
+  change: vi.fn((doc, fn) => {
+    const next = { ...doc };
+    fn(next);
+    return next;
+  }),
+}));

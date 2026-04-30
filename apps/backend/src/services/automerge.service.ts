@@ -77,6 +77,7 @@ export class AutomergeService {
     const base64 = Buffer.from(squashed).toString('base64');
 
     await this.lobbyRepo.update(lobbyId, { automergeSnapshot: base64 });
+    logger.info('Compacted master Automerge document', { lobbyId });
   }
 
   /**
@@ -89,6 +90,7 @@ export class AutomergeService {
     await this.lobbyRepo.update(lobbyId, { 
       automergeSnapshot: base64
     });
+    logger.debug('Saved Automerge snapshot', { lobbyId });
   }
 
   /**
@@ -96,9 +98,13 @@ export class AutomergeService {
    */
   async loadSnapshot(lobbyId: string): Promise<Automerge.Doc<any> | null> {
     const lobby = await this.lobbyRepo.findById(lobbyId);
-    if (!lobby || !lobby.automergeSnapshot) return null;
+    if (!lobby || !lobby.automergeSnapshot) {
+      logger.debug('No snapshot found for lobby', { lobbyId });
+      return null;
+    }
 
     const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
+    logger.debug('Loaded Automerge snapshot', { lobbyId });
     return Automerge.load(binary);
   }
 

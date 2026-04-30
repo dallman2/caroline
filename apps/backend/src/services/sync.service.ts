@@ -86,11 +86,14 @@ export class SyncService {
     this.activeDocs.set(lobbyId, newDoc);
     this.dirtyDocs.add(lobbyId);
 
+    logger.debug('Received sync message', { lobbyId, userId });
+
     // Broadcast the changes to other clients in the same lobby
     await this.broadcast(lobbyId);
   }
 
   private async broadcast(lobbyId: string) {
+    logger.debug('Broadcasting sync updates', { lobbyId });
     for (const client of this.clients) {
       if (client.lobbyId === lobbyId) {
         await this.sendSyncMessage(client);
@@ -112,6 +115,10 @@ export class SyncService {
       // Automerge messages are binary, so we base64 encode them for SSE text transport
       const base64 = Buffer.from(syncMessage).toString('base64');
       client.res.write(`data: ${base64}\n\n`);
+      logger.debug('Sent sync message to client', { 
+        lobbyId: client.lobbyId, 
+        userId: client.userId 
+      });
     }
   }
 

@@ -1,5 +1,5 @@
 import { db } from './client';
-import { lobbies } from './schema';
+import { lobbies, lobbyMemberships } from './schema';
 import { eq, count } from 'drizzle-orm';
 
 export class LobbyRepository {
@@ -17,6 +17,36 @@ export class LobbyRepository {
       .from(lobbies)
       .where(eq(lobbies.creatorId, creatorId));
     return Number(result?.value || 0);
+  }
+
+  async findByMember(userId: string) {
+    return await db.select({
+      id: lobbies.id,
+      name: lobbies.name,
+      creatorId: lobbies.creatorId,
+      createdAt: lobbies.createdAt,
+      updatedAt: lobbies.updatedAt,
+    })
+      .from(lobbies)
+      .innerJoin(lobbyMemberships, eq(lobbies.id, lobbyMemberships.lobbyId))
+      .where(eq(lobbyMemberships.userId, userId));
+  }
+
+  async create(data: { name?: string; creatorId: string }) {
+    return await db.transaction(async (tx) => {
+      const [lobby] = await tx.insert(lobbies)
+        .values(data)
+        .returning();
+      
+      await tx.insert(lobbyMemberships)
+        .values({
+          lobbyId: lobby.id,
+          userId: data.creatorId,
+          role: 'owner',
+        });
+
+      return lobby;
+    });
   }
 
   async update(id: string, data: Partial<typeof lobbies.$inferInsert>) {

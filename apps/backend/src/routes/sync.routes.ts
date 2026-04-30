@@ -45,7 +45,10 @@ export function createSyncRouter(syncService: SyncService, authService: AuthServ
       
       res.status(204).end();
     } catch (error) {
-      logger.error('Failed to process client sync message', { error: error as Error });
+      logger.error('Failed to process client sync message', { 
+        error: error as Error,
+        lobbyId 
+      });
       res.status(400).json({ error: 'Invalid sync message' });
     }
   });

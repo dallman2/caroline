@@ -1,4 +1,4 @@
-import { LogLevel, LogPayload } from './types';
+import type { LogLevel, LogPayload } from './types';
 
 const serviceName = process.env.SERVICE_NAME || 'unknown-service';
 
