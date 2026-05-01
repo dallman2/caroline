@@ -64,6 +64,7 @@ export class AuthService {
   }
 
   static getLoginUrl(provider: 'google' | 'github'): string {
-    return `${API_URL}/auth/${provider}`;
+    const origin = encodeURIComponent(window.location.origin);
+    return `${API_URL}/auth/${provider}?origin=${origin}`;
   }
 }

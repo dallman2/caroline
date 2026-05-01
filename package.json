@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ambient LLM Scribe",
   "scripts": {
-    "dev": "pnpm --filter @caroline/* dev",
+    "dev": "pnpm --filter @caroline/* --parallel dev",
     "build": "pnpm --filter @caroline/* build",
     "test": "pnpm --filter @caroline/* test",
     "test:ci": "pnpm --filter @caroline/* test --run"

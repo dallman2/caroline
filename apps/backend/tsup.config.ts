@@ -16,6 +16,7 @@ export default defineConfig({
     'drizzle-orm',
     'ioredis',
     '@automerge/automerge',
-    'uuid'
+    'uuid',
+    'dotenv'
   ],
 });

@@ -1,14 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
-import { TranscriptionService, type TranscriptionEvent } from '../services/transcription/TranscriptionService';
+import { TranscriptionService, type TranscriptionEvent, type DiarizationMode } from '../services/transcription/TranscriptionService';
 
 /**
  * Hook to use the transcription service in a component.
  */
-export function useTranscription(lobbyId: string) {
+export function useTranscription(lobbyId: string, userId: string = 'unknown') {
   const [transcripts, setTranscripts] = useState<TranscriptionEvent[]>([]);
   const [isRecording, setIsRecording] = useState(false);
+  const [mode, setModeState] = useState<DiarizationMode>('per-mic');
 
-  const service = useMemo(() => new TranscriptionService(lobbyId), [lobbyId]);
+  const service = useMemo(() => {
+    const s = new TranscriptionService(lobbyId);
+    s.setUserId(userId);
+    s.setMode(mode);
+    return s;
+  }, [lobbyId, userId, mode]);
+
+  const setMode = (newMode: DiarizationMode) => {
+    setModeState(newMode);
+    service.setMode(newMode);
+  };
 
   useEffect(() => {
     const unsubscribe = service.onTranscript((event) => {
@@ -44,6 +55,8 @@ export function useTranscription(lobbyId: string) {
   return {
     transcripts,
     isRecording,
+    mode,
+    setMode,
     startRecording,
     stopRecording
   };

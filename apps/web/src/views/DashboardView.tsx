@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
+import { Header } from '../components/Header';
+import './DashboardView.css';
 
 export const DashboardView: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const [lobbies, setLobbies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -12,9 +14,14 @@ export const DashboardView: React.FC = () => {
 
   const fetchLobbies = async () => {
     setLoading(true);
-    const data = await AuthService.getLobbies();
-    setLobbies(data);
-    setLoading(false);
+    try {
+      const data = await AuthService.getLobbies();
+      setLobbies(data);
+    } catch (error) {
+      console.error('Failed to fetch lobbies:', error);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -25,9 +32,13 @@ export const DashboardView: React.FC = () => {
     setIsCreating(true);
     const name = prompt('Enter a name for your whiteboard:', 'My Whiteboard');
     if (name) {
-      const newLobby = await AuthService.createLobby(name);
-      if (newLobby) {
-        navigate(`/lobby/${newLobby.id}`);
+      try {
+        const newLobby = await AuthService.createLobby(name);
+        if (newLobby) {
+          navigate(`/lobby/${newLobby.id}`);
+        }
+      } catch (error) {
+        console.error('Failed to create lobby:', error);
       }
     }
     setIsCreating(false);
@@ -38,72 +49,77 @@ export const DashboardView: React.FC = () => {
   };
 
   if (loading) {
-    return <div style={{ padding: '2rem' }}>Loading your lobbies...</div>;
+    return (
+      <div className="dashboard-container">
+        <Header />
+        <div className="dashboard-main">
+          <div className="empty-state">INITIALIZING_FACILITY_DATA...</div>
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div style={{ maxWidth: '800px', margin: '0 auto', padding: '2rem', fontFamily: 'sans-serif' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+    <div className="dashboard-container">
+      <Header />
+      <header className="dashboard-header">
         <div>
-          <h1>Your Whiteboards</h1>
-          <p>Welcome back, {user?.displayName}</p>
+          <div className="user-label">FACILITY_ACCESS_GRANTED</div>
+          <h1>ACTIVE_LOBBIES</h1>
         </div>
-        <button 
-          onClick={logout}
-          style={{ padding: '8px 16px', backgroundColor: '#f44336', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
-        >
-          Logout
-        </button>
+        <div className="header-actions">
+          <div className="user-info">
+            <div className="user-label">IDENT_VERIFIED</div>
+            <div className="user-name">{user?.displayName || 'UNKNOWN_USER'}</div>
+          </div>
+        </div>
       </header>
 
-      <div style={{ marginBottom: '2rem' }}>
-        <button 
-          onClick={handleCreateLobby}
-          disabled={isCreating}
-          style={{ 
-            padding: '12px 24px', 
-            backgroundColor: '#2196F3', 
-            color: 'white', 
-            border: 'none', 
-            borderRadius: '4px', 
-            fontSize: '1rem', 
-            fontWeight: 'bold',
-            cursor: isCreating ? 'not-allowed' : 'pointer' 
-          }}
-        >
-          {isCreating ? 'Creating...' : '+ New Whiteboard'}
-        </button>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '1rem' }}>
-        {lobbies.map((lobby) => (
-          <div 
-            key={lobby.id} 
-            onClick={() => handleJoinLobby(lobby.id)}
-            style={{ 
-              padding: '1.5rem', 
-              border: '1px solid #ddd', 
-              borderRadius: '8px', 
-              cursor: 'pointer',
-              backgroundColor: 'white',
-              transition: 'transform 0.1s',
-              boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
-            }}
-            onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.02)'}
-            onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
+      <main className="dashboard-main">
+        <div className="controls-bar">
+          <button 
+            className="btn-primary" 
+            onClick={handleCreateLobby}
+            disabled={isCreating}
           >
-            <h3 style={{ margin: '0 0 0.5rem 0' }}>{lobby.name || 'Untitled'}</h3>
-            <span style={{ fontSize: '0.8rem', color: '#888' }}>
-              Created: {new Date(lobby.createdAt).toLocaleDateString()}
-            </span>
-          </div>
-        ))}
-        {lobbies.length === 0 && !loading && (
-          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '3rem', border: '2px dashed #ddd', borderRadius: '8px', color: '#888' }}>
-            No whiteboards yet. Create one to get started!
-          </div>
-        )}
-      </div>
+            {isCreating ? 'CREATING...' : '+ CREATE_NEW_LOBBY'}
+          </button>
+        </div>
+
+        <div className="lobby-grid">
+          {lobbies.map((lobby) => (
+            <div 
+              key={lobby.id} 
+              className="lobby-card"
+              onClick={() => handleJoinLobby(lobby.id)}
+            >
+              <div className="card-header">
+                <h2>{lobby.name || 'UNTITLED_BOARD'}</h2>
+                <span className="status-badge">ACTIVE</span>
+              </div>
+              
+              <div className="card-meta">
+                <div className="meta-icon-text">
+                  <span>ID:</span>
+                  <span>{lobby.id.split('-')[0].toUpperCase()}</span>
+                </div>
+                <div className="meta-icon-text">
+                  <span>DATE:</span>
+                  <span>{new Date(lobby.createdAt).toLocaleDateString()}</span>
+                </div>
+              </div>
+
+              <button className="join-button">JOIN_SESSION</button>
+            </div>
+          ))}
+
+          {lobbies.length === 0 && (
+            <div className="empty-state">
+              NO_ACTIVE_LOBBIES_FOUND. CREATE_ONE_TO_BEGIN.
+            </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 };

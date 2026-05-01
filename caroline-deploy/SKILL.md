@@ -17,6 +17,13 @@ This skill automates the process of building and deploying the Caroline stack, e
 
 Deployment MUST happen in this specific order to ensure network dependencies are met.
 
+### 0. Cleanup Local Dev
+If switching from local development mode, tear down the isolated infrastructure to free up standard ports (5432, 6379).
+
+```bash
+docker compose -f docker-compose.dev.yml down
+```
+
 ### 1. Observability Stack
 
 The observability stack creates the `caroline-obs` network which the application stack depends on.

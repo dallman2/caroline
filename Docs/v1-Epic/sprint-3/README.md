@@ -7,9 +7,9 @@ Implement local AI extraction on the user's hardware to preserve bandwidth and p
 
 ### 0. Auto-Lobby Foundation (UX Bridge)
 Streamline the first-time user experience by bypassing the empty state.
-- [ ] **First-Run Detection:** Implement logic in the `LoginView` or `useAuth` hook to check for existing lobbies upon successful authentication.
-- [ ] **Auto-Provisioning:** If zero lobbies exist, automatically trigger a `createLobby` request and redirect the user to the new `/lobby/:id`.
-- [ ] **Smoke Test:** Log in with a fresh user account and verify immediate redirection to a functional whiteboard.
+- [x] **First-Run Detection:** Implement logic in the `LoginView` or `useAuth` hook to check for existing lobbies upon successful authentication.
+- [x] **Auto-Provisioning:** If zero lobbies exist, automatically trigger a `createLobby` request and redirect the user to the new `/lobby/:id`.
+- [x] **Smoke Test:** Log in with a fresh user account and verify immediate redirection to a functional whiteboard.
 
 ### 1. Continuous Dictation Engine (WASM + WebGPU)
 Establish the primary transcription pipeline using Transformers.js v3.
@@ -27,8 +27,8 @@ Ensure graceful degradation for hardware without WebGPU support.
 
 ### 3. Diarization Heuristics
 Handle different acoustic environments.
-- [ ] **Shared-Mic Mode:** Add a UI toggle to switch between `Transcript-per-mic` (tagged with `userId`) and `Shared-Mic` (tagged as `room:unknown`). *(Hooks added to service, UI pending)*
-- [ ] **Smoke Test:** Verify metadata tags change correctly when toggling modes.
+- [x] **Shared-Mic Mode:** Add a UI toggle to switch between `Transcript-per-mic` (tagged with `userId`) and `Shared-Mic` (tagged as `room:unknown`).
+- [x] **Smoke Test:** Verify metadata tags change correctly when toggling modes.
 
 ## Infrastructure & Verification
 - **Build & Deployment:** The full stack (Web, Backend, Distiller, Postgres, Redis, and Observability) is successfully containerized and deployed via Docker Compose.

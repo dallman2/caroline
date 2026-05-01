@@ -5,8 +5,15 @@ import * as schema from './schema';
 
 const { Pool } = pg;
 
+const connectionString = process.env.DATABASE_URL;
+logger.info('Initializing database pool', { 
+  extra: { 
+    url: connectionString ? connectionString.replace(/:[^:]+@/, ':****@') : 'UNDEFINED' 
+  } 
+});
+
 export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString,
 });
 
 pool.on('error', (err) => {

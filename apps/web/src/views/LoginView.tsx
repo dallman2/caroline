@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
+import './LoginView.css';
 
 export const LoginView: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -23,7 +24,7 @@ export const LoginView: React.FC = () => {
             return;
           }
         } else {
-          // Redirect to the most recent lobby or a lobby list if we had one
+          // Redirect to the most recent lobby
           navigate(`/lobby/${lobbies[0].id}`);
           return;
         }
@@ -36,29 +37,66 @@ export const LoginView: React.FC = () => {
   }, [searchParams, login, navigate]);
 
   const handleLogin = (provider: 'google' | 'github' | 'dev') => {
+    const origin = encodeURIComponent(window.location.origin);
     if (provider === 'dev') {
-      window.location.href = '/auth/dev-login';
+      window.location.href = `/auth/dev-login?origin=${origin}`;
     } else {
       window.location.href = AuthService.getLoginUrl(provider);
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'sans-serif' }}>
-      <h1>Welcome to Caroline</h1>
-      <p>Please sign in to continue</p>
-      <div style={{ display: 'flex', gap: '1rem', flexDirection: 'column' }}>
-        <button 
-          onClick={() => handleLogin('dev')}
-          style={{ padding: '10px 20px', cursor: 'pointer', backgroundColor: '#4CAF50', color: 'white', border: 'none', borderRadius: '4px', fontWeight: 'bold' }}
-        >
-          Developer Quick Login
-        </button>
-        <div style={{ display: 'flex', gap: '1rem' }}>
-          <button onClick={() => handleLogin('google')} style={{ padding: '8px 16px', cursor: 'pointer' }}>Sign in with Google</button>
-          <button onClick={() => handleLogin('github')} style={{ padding: '8px 16px', cursor: 'pointer' }}>Sign in with GitHub</button>
+    <div className="login-container">
+      <div className="login-card">
+        <div className="login-header">
+          <h1>AUTHENTICATION_REQUIRED</h1>
+          <p>Access the Caroline Facility via secure OAuth protocol.</p>
+        </div>
+        
+        <div className="login-actions">
+          <button 
+            className="login-button primary"
+            onClick={() => handleLogin('dev')}
+          >
+            Developer Access
+          </button>
+          
+          <button 
+            className="login-button"
+            onClick={() => handleLogin('github')}
+          >
+            Sign in with GitHub
+          </button>
+
+          <button 
+            className="login-button"
+            onClick={() => handleLogin('google')}
+          >
+            Sign in with Google
+          </button>
+        </div>
+
+        <div className="login-footer-meta">
+          <div className="meta-item">
+            PROTOCOL: <span className="meta-value">OAUTH_2.0</span>
+          </div>
+          <div className="meta-item">
+            ENCRYPTION: <span className="meta-value">AES_256</span>
+          </div>
         </div>
       </div>
+
+      <footer className="global-footer">
+        <div className="footer-copyright">
+          © 2026 CAROLINE FACILITY. AUTHENTICATION PROTOCOL ACTIVE.
+        </div>
+        <div className="footer-links">
+          <a href="#">Security</a>
+          <a href="#">Terms</a>
+          <a href="#">Privacy</a>
+          <a href="#">Documentation</a>
+        </div>
+      </footer>
     </div>
   );
 };

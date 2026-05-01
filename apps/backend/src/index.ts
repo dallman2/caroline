@@ -1,3 +1,4 @@
+import './env';
 import { initTracer, logger } from '@caroline/shared';
 import express from 'express';
 import passport from 'passport';
@@ -57,6 +58,22 @@ export function createApp(
       status: 'healthy',
       timestamp: new Date().toISOString(),
       service: 'caroline-backend'
+    });
+  });
+
+  // Global Error Handler
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    logger.error('Unhandled application error', { 
+      error: {
+        message: err.message,
+        stack: err.stack,
+        ...err
+      }
+    });
+
+    res.status(err.status || 500).json({
+      error: 'Internal Server Error',
+      message: process.env.NODE_ENV === 'development' ? err.message : 'An unexpected error occurred'
     });
   });
 

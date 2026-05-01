@@ -40,3 +40,10 @@ This file contains foundational mandates and instructions for Gemini CLI within 
   - `caroline-app`: Core application stack (Backend, Distiller, DB, Redis).
 - **Network Dependency**: `caroline-app` depends on the `caroline-obs` external network. Always start the observability stack first.
 - **Automation**: Use the `caroline-deploy` skill for consistent local builds and deployments.
+
+### 7. Local Infrastructure (Sprint 2.1)
+- **Isolation**: For local development (`pnpm dev`), use the dedicated infrastructure stack.
+- **Workflow**:
+  1. Start infrastructure: `docker compose -f docker-compose.dev.yml up -d`
+  2. Start services: `pnpm dev`
+- **Data**: Local development uses the `caroline_dev` database and standard ports (5432, 6379) to avoid conflicts with the full `caroline-app` stack.

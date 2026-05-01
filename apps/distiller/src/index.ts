@@ -1,8 +1,6 @@
+import './env';
 import { initTracer, logger } from '@caroline/shared';
 import Redis from 'ioredis';
-import * as dotenv from 'dotenv';
-
-dotenv.config();
 
 // Initialize tracing
 initTracer('caroline-distiller');

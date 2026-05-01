@@ -1,0 +1,30 @@
+name: caroline-dev
+
+services:
+  postgres-dev:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: caroline_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    networks:
+      - caroline-dev
+
+  redis-dev:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    networks:
+      - caroline-dev
+
+networks:
+  caroline-dev:
+    name: caroline-dev
+
+volumes:
+  postgres_dev_data:
