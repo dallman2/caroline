@@ -1,0 +1,55 @@
+{
+  "jsonrpc": "2.0",
+  "method": "tools/call",
+  "params": {
+    "name": "update_dashboard",
+    "arguments": {
+      "dashboard": {
+        "title": "Caroline Web",
+        "uid": "web-overview",
+        "panels": [
+          {
+            "datasource": {
+              "type": "loki",
+              "uid": "P8E80F9AEF21F6940"
+            },
+            "gridPos": {
+              "h": 20,
+              "w": 24,
+              "x": 0,
+              "y": 0
+            },
+            "id": 1,
+            "options": {
+              "dedupStrategy": "none",
+              "enableLogDetails": true,
+              "showTime": true,
+              "sortOrder": "Descending",
+              "wrapLogMessage": true
+            },
+            "targets": [
+              {
+                "datasource": {
+                  "type": "loki",
+                  "uid": "P8E80F9AEF21F6940"
+                },
+                "expr": "{container=\"caroline-app-web-1\"}",
+                "refId": "A"
+              }
+            ],
+            "title": "Web Logs",
+            "type": "logs"
+          }
+        ],
+        "refresh": "5s",
+        "schemaVersion": 38,
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        }
+      },
+      "overwrite": true
+    }
+  },
+  "id": 1
+}

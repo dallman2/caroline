@@ -29,7 +29,7 @@ services:
       - caroline-obs
 
   mimir:
-    image: grafana/mimir:2.10.0
+    image: grafana/mimir:latest
     command: [ "-config.file=/etc/mimir.yaml" ]
     volumes:
       - ./k8s/infra/monitoring/mimir.yaml:/etc/mimir.yaml
@@ -46,6 +46,7 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
       - GF_AUTH_DISABLE_LOGIN_FORM=true
+      - GF_SERVER_ROOT_URL=http://localhost:3051
     volumes:
       - ./k8s/infra/monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
       - ./k8s/infra/monitoring/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/provider.yaml
