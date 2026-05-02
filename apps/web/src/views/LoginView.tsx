@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
-import './LoginView.css';
+import { Button } from '../components/ui/Button';
+import styles from './LoginView.module.css';
 
 export const LoginView: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -46,51 +47,53 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="login-container">
-      <div className="login-card">
-        <div className="login-header">
+    <div className={styles.container}>
+      <div className={styles.card}>
+        <div className={styles.header}>
           <h1>AUTHENTICATION_REQUIRED</h1>
           <p>Access the Caroline Facility via secure OAuth protocol.</p>
         </div>
         
-        <div className="login-actions">
-          <button 
-            className="login-button primary"
+        <div className={styles.actions}>
+          <Button 
+            className={styles.loginBtn}
             onClick={() => handleLogin('dev')}
           >
             Developer Access
-          </button>
+          </Button>
           
-          <button 
-            className="login-button"
+          <Button 
+            variant="outline"
+            className={styles.loginBtn}
             onClick={() => handleLogin('github')}
           >
             Sign in with GitHub
-          </button>
+          </Button>
 
-          <button 
-            className="login-button"
+          <Button 
+            variant="outline"
+            className={styles.loginBtn}
             onClick={() => handleLogin('google')}
           >
             Sign in with Google
-          </button>
+          </Button>
         </div>
 
-        <div className="login-footer-meta">
-          <div className="meta-item">
-            PROTOCOL: <span className="meta-value">OAUTH_2.0</span>
+        <div className={styles.footerMeta}>
+          <div className={styles.metaItem}>
+            PROTOCOL: <span className={styles.metaValue}>OAUTH_2.0</span>
           </div>
-          <div className="meta-item">
-            ENCRYPTION: <span className="meta-value">AES_256</span>
+          <div className={styles.metaItem}>
+            ENCRYPTION: <span className={styles.metaValue}>AES_256</span>
           </div>
         </div>
       </div>
 
-      <footer className="global-footer">
-        <div className="footer-copyright">
+      <footer className={styles.globalFooter}>
+        <div className={styles.copyright}>
           © 2026 CAROLINE FACILITY. AUTHENTICATION PROTOCOL ACTIVE.
         </div>
-        <div className="footer-links">
+        <div className={styles.links}>
           <a href="#">Security</a>
           <a href="#">Terms</a>
           <a href="#">Privacy</a>

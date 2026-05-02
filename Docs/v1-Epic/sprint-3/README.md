@@ -30,6 +30,10 @@ Handle different acoustic environments.
 - [x] **Shared-Mic Mode:** Add a UI toggle to switch between `Transcript-per-mic` (tagged with `userId`) and `Shared-Mic` (tagged as `room:unknown`).
 - [x] **Smoke Test:** Verify metadata tags change correctly when toggling modes.
 
+## Sprint Extensions (Alternative Pipelines)
+- [Sprint 3.3: Whisper Integration (Retrograde)](./Sprints_3.3_3.4.md)
+- [Sprint 3.4: Alternative Transcription Pipelines](./Sprints_3.3_3.4.md#sprint-34-alternative-transcription-pipelines)
+
 ## Infrastructure & Verification
 - **Build & Deployment:** The full stack (Web, Backend, Distiller, Postgres, Redis, and Observability) is successfully containerized and deployed via Docker Compose.
 - **Web App:** Accessible at `http://localhost:5050` (default) with Nginx proxying `/api` and `/auth` to the backend.

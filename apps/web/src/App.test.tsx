@@ -17,6 +17,6 @@ test('renders App and shows login by default', async () => {
   render(<App />);
   
   // The login view should be visible because ProtectedRoute redirects to /login
-  expect(await screen.findByText(/Welcome to Caroline/i)).toBeInTheDocument();
-  expect(screen.getByText(/Please sign in to continue/i)).toBeInTheDocument();
+  expect(await screen.findByText(/AUTHENTICATION_REQUIRED/i)).toBeInTheDocument();
+  expect(screen.getByText(/Access the Caroline Facility/i)).toBeInTheDocument();
 });

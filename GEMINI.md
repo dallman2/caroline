@@ -30,3 +30,14 @@ Refer to local `GEMINI.md` files for domain-specific rules:
   - `caroline-obs`: Observability stack (Loki, Tempo, Mimir, Grafana).
   - `caroline-app`: Core application stack (Backend, Distiller, DB, Redis).
 - **Dependency**: The application stack depends on the observability stack's network.
+
+## 4. Development Workflow
+
+### Environment Management
+- **Local Host**: Use `.env` for local host-run services (`pnpm dev`).
+- **Local Docker**: Use `.env.docker` for the containerized stack (resolved when `IS_DOCKER=true`).
+- **Templates**: Reference `.env.example` and `.env.docker.example`.
+
+### Automerge WASM
+- **Management**: `automerge_wasm_bg.wasm` MUST be in the backend's `dist/` folder. This is handled by `apps/backend/copy-wasm.js` during the build process.
+

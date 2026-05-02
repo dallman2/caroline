@@ -18,7 +18,7 @@ export function useAmbientIngress(lobbyId: string) {
           height: window.innerHeight
         }
       });
-    }, 60000); // Once a minute for now
+    }, 15000); // Heartbeat every 15 seconds
 
     return () => clearInterval(interval);
   }, [ingressService]);

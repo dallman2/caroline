@@ -37,6 +37,7 @@ services:
     labels:
       service_name: "caroline-backend"
     environment:
+      - IS_DOCKER=true
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
       - SERVICE_NAME=caroline-backend
@@ -63,6 +64,7 @@ services:
     labels:
       service_name: "caroline-distiller"
     environment:
+      - IS_DOCKER=true
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
       - SERVICE_NAME=caroline-distiller

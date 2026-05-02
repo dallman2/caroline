@@ -1,0 +1,6 @@
+.canvasArea {
+  flex: 1;
+  position: relative;
+  background: var(--bg);
+  overflow: hidden;
+}

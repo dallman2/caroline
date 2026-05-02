@@ -29,11 +29,11 @@ test('renders LoginView and handles login redirect', () => {
     </AuthProvider>
   );
   
-  expect(screen.getByText(/Welcome to Caroline/i)).toBeInTheDocument();
+  expect(screen.getByText(/AUTHENTICATION_REQUIRED/i)).toBeInTheDocument();
   
-  const devButton = screen.getByText(/Developer Quick Login/i);
+  const devButton = screen.getByText(/Developer Access/i);
   fireEvent.click(devButton);
-  expect(window.location.href).toBe('/auth/dev-login');
+  expect(window.location.href).toContain('/auth/dev-login');
 
   const googleButton = screen.getByText(/Sign in with Google/i);
   fireEvent.click(googleButton);

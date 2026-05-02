@@ -8,6 +8,7 @@
 
 ### 2. Styling System
 - **CSS Modules**: Use `.module.css` for all component-specific styles to ensure local scoping.
+- **Units**: Use `rem` for all layout, spacing, and sizing (e.g., `padding`, `margin`, `width`). Use `px` only for font sizes, border widths, or where sub-pixel precision is required.
 - **Design Tokens**: Use CSS variables for colors, spacing, and typography to maintain consistency. Avoid hardcoded hex codes.
 - **Composition**: Prefer layout-first styling using Flexbox/Grid primitives.
 
