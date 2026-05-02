@@ -1,0 +1,15 @@
+.statusDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background-color: var(--accent);
+}
+
+.active {
+  background-color: #10b981;
+  box-shadow: 0 0 0.5rem rgba(16, 185, 129, 0.4);
+}
+
+.offline {
+  background-color: var(--border);
+}

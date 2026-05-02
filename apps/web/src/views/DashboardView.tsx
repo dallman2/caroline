@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
 import { Header } from '../components/Header';
-import './DashboardView.css';
+import { Button } from '../components/ui/Button';
+import { LobbyCard } from '../components/dashboard/LobbyCard';
+import styles from './DashboardView.module.css';
 
 export const DashboardView: React.FC = () => {
   const { user } = useAuth();
@@ -44,77 +46,51 @@ export const DashboardView: React.FC = () => {
     setIsCreating(false);
   };
 
-  const handleJoinLobby = (id: string) => {
-    navigate(`/lobby/${id}`);
-  };
-
   if (loading) {
     return (
-      <div className="dashboard-container">
+      <div className={styles.container}>
         <Header />
-        <div className="dashboard-main">
-          <div className="empty-state">INITIALIZING_FACILITY_DATA...</div>
+        <div className={styles.main}>
+          <div className={styles.emptyState}>INITIALIZING_FACILITY_DATA...</div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="dashboard-container">
+    <div className={styles.container}>
       <Header />
-      <header className="dashboard-header">
+      <header className={styles.header}>
         <div>
-          <div className="user-label">FACILITY_ACCESS_GRANTED</div>
+          <div className={styles.userLabel}>FACILITY_ACCESS_GRANTED</div>
           <h1>ACTIVE_LOBBIES</h1>
         </div>
-        <div className="header-actions">
-          <div className="user-info">
-            <div className="user-label">IDENT_VERIFIED</div>
-            <div className="user-name">{user?.displayName || 'UNKNOWN_USER'}</div>
+        <div className={styles.headerActions}>
+          <div className={styles.userInfo}>
+            <div className={styles.userLabel}>IDENT_VERIFIED</div>
+            <div className={styles.userName}>{user?.displayName || 'UNKNOWN_USER'}</div>
           </div>
         </div>
       </header>
 
-      <main className="dashboard-main">
-        <div className="controls-bar">
-          <button 
-            className="btn-primary" 
-            onClick={handleCreateLobby}
-            disabled={isCreating}
-          >
+      <main className={styles.main}>
+        <div className={styles.controlsBar}>
+          <Button onClick={handleCreateLobby} disabled={isCreating}>
             {isCreating ? 'CREATING...' : '+ CREATE_NEW_LOBBY'}
-          </button>
+          </Button>
         </div>
 
-        <div className="lobby-grid">
+        <div className={styles.grid}>
           {lobbies.map((lobby) => (
-            <div 
+            <LobbyCard 
               key={lobby.id} 
-              className="lobby-card"
-              onClick={() => handleJoinLobby(lobby.id)}
-            >
-              <div className="card-header">
-                <h2>{lobby.name || 'UNTITLED_BOARD'}</h2>
-                <span className="status-badge">ACTIVE</span>
-              </div>
-              
-              <div className="card-meta">
-                <div className="meta-icon-text">
-                  <span>ID:</span>
-                  <span>{lobby.id.split('-')[0].toUpperCase()}</span>
-                </div>
-                <div className="meta-icon-text">
-                  <span>DATE:</span>
-                  <span>{new Date(lobby.createdAt).toLocaleDateString()}</span>
-                </div>
-              </div>
-
-              <button className="join-button">JOIN_SESSION</button>
-            </div>
+              lobby={lobby} 
+              onJoin={(id) => navigate(`/lobby/${id}`)} 
+            />
           ))}
 
           {lobbies.length === 0 && (
-            <div className="empty-state">
+            <div className={styles.emptyState}>
               NO_ACTIVE_LOBBIES_FOUND. CREATE_ONE_TO_BEGIN.
             </div>
           )}

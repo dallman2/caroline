@@ -18,11 +18,29 @@ export class TranscriptionService {
   private recognition: any = null; // For Web Speech API
   private currentTier: TranscriptionTier = 'tier-1-whisper';
   private mode: DiarizationMode = 'per-mic';
+  private language: string = 'en';
   private userId: string = 'unknown';
   private onTranscriptCallbacks: Set<(ev: TranscriptionEvent) => void> = new Set();
+  private onStatusCallbacks: Set<(status: string, message: string, progress?: number) => void> = new Set();
+  private onVolumeCallbacks: Set<(volume: number) => void> = new Set();
 
   constructor(lobbyId: string) {
     this.ingressService = new IngressService(lobbyId);
+  }
+
+  setLanguage(lang: string) {
+    this.language = lang;
+    this.worker?.postMessage({ type: 'config', language: lang });
+  }
+
+  onStatus(callback: (status: string, message: string, progress?: number) => void) {
+    this.onStatusCallbacks.add(callback);
+    return () => this.onStatusCallbacks.delete(callback);
+  }
+
+  onVolume(callback: (volume: number) => void) {
+    this.onVolumeCallbacks.add(callback);
+    return () => this.onVolumeCallbacks.delete(callback);
   }
 
   setMode(mode: DiarizationMode) {
@@ -33,19 +51,19 @@ export class TranscriptionService {
     this.userId = userId;
   }
 
-  async start() {
+  async start(deviceId?: string) {
     // Determine tier based on WebGPU support
     const hasWebGPU = 'gpu' in navigator;
     
     if (hasWebGPU) {
-      await this.startWhisper();
+      await this.startWhisper(deviceId);
     } else {
       console.warn('WebGPU not supported, falling back to Web Speech API');
       this.startWebSpeech();
     }
   }
 
-  private async startWhisper() {
+  private async startWhisper(deviceId?: string) {
     this.currentTier = 'tier-1-whisper';
     
     // 1. Setup Worker
@@ -55,32 +73,66 @@ export class TranscriptionService {
     );
 
     this.worker.onmessage = (event) => {
-      const { type, text, status } = event.data;
-      if (type === 'result' && text) {
-        this.handleTranscript(text, true);
+      const { type, text, status, message, progress } = event.data;
+      if (type === 'result') {
+        // Rolling buffer results are always interim until explicitly finalized
+        this.handleTranscript(text || '', false);
+      } else if (type === 'final_result') {
+        this.handleTranscript(text || '', true);
       } else if (type === 'status') {
-        console.log('Transcription Worker Status:', status);
+        console.log(`Transcription Worker Status [${status}]:`, message || status);
+        this.onStatusCallbacks.forEach(cb => cb(status, message || status, progress));
       }
     };
 
     this.worker.postMessage({ type: 'init' });
+    this.worker.postMessage({ type: 'config', language: this.language });
 
     // 2. Setup Audio Pipeline
     try {
       this.audioContext = new AudioContext({ sampleRate: 16000 });
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (this.audioContext.state === 'suspended') {
+        await this.audioContext.resume();
+      }
+      
+      const constraints = deviceId ? { audio: { deviceId: { exact: deviceId } } } : { audio: true };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      const track = stream.getAudioTracks()[0];
+      console.log('Using audio device:', track.label, { state: track.readyState, enabled: track.enabled });
+      
       const source = this.audioContext.createMediaStreamSource(stream);
 
       // Register the AudioWorklet
-      // Note: In Vite, we need the ?worker&url or similar for worklets sometimes,
-      // but let's try the standard URL approach.
-      await this.audioContext.audioWorklet.addModule(
-        new URL('./audio.processor.ts', import.meta.url)
-      );
+      const workletUrl = new URL('./audio.processor.ts', import.meta.url).href;
+      await this.audioContext.audioWorklet.addModule(workletUrl);
 
       const workletNode = new AudioWorkletNode(this.audioContext, 'audio-processor');
+      let dataCount = 0;
       workletNode.port.onmessage = (event) => {
         const audioBuffer = event.data;
+        
+        // Calculate RMS volume and check for signal
+        let sum = 0;
+        let maxAmp = 0;
+        for (let i = 0; i < audioBuffer.length; i++) {
+          const abs = Math.abs(audioBuffer[i]);
+          if (abs > maxAmp) maxAmp = abs;
+          sum += audioBuffer[i] * audioBuffer[i];
+        }
+        
+        const rms = Math.sqrt(sum / audioBuffer.length);
+        const normalizedVolume = Math.min(1, rms * 15); // Increased gain for debugging
+        
+        if (dataCount++ % 20 === 0) {
+          console.log('Pipeline Stats:', { 
+            rms: rms.toFixed(4), 
+            maxAmp: maxAmp.toFixed(4), 
+            volume: normalizedVolume.toFixed(2),
+            hasSignal: maxAmp > 0.0001 
+          });
+        }
+        
+        this.onVolumeCallbacks.forEach(cb => cb(normalizedVolume));
         this.worker?.postMessage({ type: 'process', audio: audioBuffer });
       };
 
@@ -158,6 +210,10 @@ export class TranscriptionService {
   }
 
   stop() {
+    // Send one last transcript marked as final before stopping
+    // This allows the last interim to be committed to the backend
+    this.worker?.postMessage({ type: 'finalize' });
+
     this.worker?.terminate();
     this.worker = null;
     

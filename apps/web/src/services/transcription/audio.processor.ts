@@ -14,7 +14,7 @@ declare function registerProcessor(
 ): void;
 
 class AudioProcessor extends AudioWorkletProcessor {
-  private bufferSize = 16384; // ~1 second of audio at 16kHz
+  private bufferSize = 2048; // ~125ms of audio at 16kHz
   private buffer = new Float32Array(this.bufferSize);
   private writeIndex = 0;
 
