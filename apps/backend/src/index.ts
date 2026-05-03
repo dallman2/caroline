@@ -6,10 +6,15 @@ import { AuthService } from './services/auth.service';
 import { RedisService } from './services/redis.service';
 import { SyncService } from './services/sync.service';
 import { AutomergeService } from './services/automerge.service';
+import { WebRtcService } from './services/webrtc.service';
+import { SseService } from './services/sse.service';
+import { TranscriptionService } from './services/transcription.service';
 import { createAuthRouter } from './routes/auth.routes';
 import { createSyncRouter } from './routes/sync.routes';
 import { createLobbyRouter } from './routes/lobby.routes';
 import { createIngressRouter } from './routes/ingress.routes';
+import { createWebRtcRouter } from './routes/webrtc.routes';
+import { createTranscriptRouter } from './routes/transcript.routes';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 
 // Initialize tracing
@@ -19,12 +24,17 @@ export function createApp(
   authService = new AuthService(),
   redisService = new RedisService(),
   automergeService = new AutomergeService(),
-  syncService = new SyncService(automergeService)
+  syncService = new SyncService(automergeService),
+  webrtcService = new WebRtcService(),
+  sseService = new SseService()
 ) {
   const app = express();
 
   app.use(express.json());
   app.use(passport.initialize());
+
+  // Initialize Transcription (Delegated to Audio Worker)
+  new TranscriptionService(webrtcService, sseService);
 
   // Start background tasks
   automergeService.startMaintenanceLoop();
@@ -52,6 +62,8 @@ export function createApp(
   app.use('/api/v1/sync', createSyncRouter(syncService, authService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService, authService));
+  app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService));
 
   app.get('/health', (req, res) => {
     res.json({
@@ -82,10 +94,23 @@ export function createApp(
 
 if (process.env.NODE_ENV !== 'test') {
   const port = process.env.PORT || 3000;
-  const app = createApp();
   
-  app.listen(port, () => {
-    logger.info(`Caroline Backend listening on port ${port}`);
+  const webrtcService = new WebRtcService();
+  const app = createApp(
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    webrtcService
+  );
+  
+  webrtcService.init().then(() => {
+    app.listen(port, () => {
+      logger.info(`Caroline Backend listening on port ${port}`);
+    });
+  }).catch(err => {
+    logger.error('Failed to initialize WebRtcService', { error: { message: err.message } });
+    process.exit(1);
   });
 
   // Graceful shutdown

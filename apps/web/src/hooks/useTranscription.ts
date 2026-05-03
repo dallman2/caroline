@@ -100,6 +100,7 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     service.stop();
     setIsRecording(false);
     setLoadingStatus(null);
+    setVolume(0);
   };
 
   return {

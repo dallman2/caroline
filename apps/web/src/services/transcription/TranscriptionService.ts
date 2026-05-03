@@ -1,36 +1,62 @@
-import { IngressService } from '../ingress.service';
+import { Device } from 'mediasoup-client';
+import axios from 'axios';
+import { AuthService } from '../auth.service';
 
-export type TranscriptionTier = 'tier-1-whisper' | 'tier-2-webspeech';
+export type TranscriptionTier = 'tier-1-whisper' | 'tier-2-webspeech' | 'cloud-provider';
 export type DiarizationMode = 'per-mic' | 'shared-mic';
 
 export interface TranscriptionEvent {
   text: string;
+  isFinal: boolean;
+  confidence: number;
+  participantId: string;
+  speaker: string;
+  timestamp: string;
   tier: TranscriptionTier;
   mode: DiarizationMode;
-  speaker: string;
-  isFinal: boolean;
 }
 
 export class TranscriptionService {
-  private worker: Worker | null = null;
+  private device: Device | null = null;
+  private transport: any = null;
+  private producer: any = null;
+  private eventSource: EventSource | null = null;
   private audioContext: AudioContext | null = null;
-  private ingressService: IngressService;
-  private recognition: any = null; // For Web Speech API
-  private currentTier: TranscriptionTier = 'tier-1-whisper';
-  private mode: DiarizationMode = 'per-mic';
-  private language: string = 'en';
+  private analyser: AnalyserNode | null = null;
+  private volumeInterval: any = null;
+  private lobbyId: string;
   private userId: string = 'unknown';
+  private mode: DiarizationMode = 'per-mic';
+  
   private onTranscriptCallbacks: Set<(ev: TranscriptionEvent) => void> = new Set();
   private onStatusCallbacks: Set<(status: string, message: string, progress?: number) => void> = new Set();
   private onVolumeCallbacks: Set<(volume: number) => void> = new Set();
 
+  private vadActive: boolean = false;
+  private silenceTimer: any = null;
+  private readonly SILENCE_THRESHOLD = 0.015; // RMS volume threshold
+  private readonly SILENCE_DELAY = 1200; // Delay in ms before pausing producer
+
   constructor(lobbyId: string) {
-    this.ingressService = new IngressService(lobbyId);
+    this.lobbyId = lobbyId;
+  }
+
+  setUserId(userId: string) {
+    this.userId = userId;
+  }
+
+  setMode(mode: DiarizationMode) {
+    this.mode = mode;
   }
 
   setLanguage(lang: string) {
-    this.language = lang;
-    this.worker?.postMessage({ type: 'config', language: lang });
+    // Backend provider handles language detection or configuration
+    console.log('Language set to:', lang);
+  }
+
+  onTranscript(callback: (ev: TranscriptionEvent) => void) {
+    this.onTranscriptCallbacks.add(callback);
+    return () => this.onTranscriptCallbacks.delete(callback);
   }
 
   onStatus(callback: (status: string, message: string, progress?: number) => void) {
@@ -43,184 +69,181 @@ export class TranscriptionService {
     return () => this.onVolumeCallbacks.delete(callback);
   }
 
-  setMode(mode: DiarizationMode) {
-    this.mode = mode;
-  }
-
-  setUserId(userId: string) {
-    this.userId = userId;
-  }
-
   async start(deviceId?: string) {
-    // Determine tier based on WebGPU support
-    const hasWebGPU = 'gpu' in navigator;
-    
-    if (hasWebGPU) {
-      await this.startWhisper(deviceId);
-    } else {
-      console.warn('WebGPU not supported, falling back to Web Speech API');
-      this.startWebSpeech();
-    }
-  }
-
-  private async startWhisper(deviceId?: string) {
-    this.currentTier = 'tier-1-whisper';
-    
-    // 1. Setup Worker
-    this.worker = new Worker(
-      new URL('./transcription.worker.ts', import.meta.url),
-      { type: 'module' }
-    );
-
-    this.worker.onmessage = (event) => {
-      const { type, text, status, message, progress } = event.data;
-      if (type === 'result') {
-        // Rolling buffer results are always interim until explicitly finalized
-        this.handleTranscript(text || '', false);
-      } else if (type === 'final_result') {
-        this.handleTranscript(text || '', true);
-      } else if (type === 'status') {
-        console.log(`Transcription Worker Status [${status}]:`, message || status);
-        this.onStatusCallbacks.forEach(cb => cb(status, message || status, progress));
-      }
-    };
-
-    this.worker.postMessage({ type: 'init' });
-    this.worker.postMessage({ type: 'config', language: this.language });
-
-    // 2. Setup Audio Pipeline
     try {
-      this.audioContext = new AudioContext({ sampleRate: 16000 });
-      if (this.audioContext.state === 'suspended') {
-        await this.audioContext.resume();
-      }
+      console.log('[TranscriptionService] Starting...', { lobbyId: this.lobbyId, userId: this.userId, deviceId });
+      this.onStatusCallbacks.forEach(cb => cb('initializing', 'Connecting to transcription service...'));
       
-      const constraints = deviceId ? { audio: { deviceId: { exact: deviceId } } } : { audio: true };
+      const token = AuthService.getToken();
+      const headers = { Authorization: `Bearer ${token}` };
+
+      // 1. Get Router Capabilities
+      console.log('[TranscriptionService] Fetching router capabilities...');
+      const { data: routerRtpCapabilities } = await axios.get(`/api/v1/webrtc/${this.lobbyId}/capabilities`, { headers });
+      console.log('[TranscriptionService] Router capabilities received');
+
+      // 2. Initialize Mediasoup Device
+      this.device = new Device();
+      await this.device.load({ routerRtpCapabilities });
+      console.log('[TranscriptionService] Mediasoup device loaded');
+
+      // 3. Create Server-side Transport
+      const { data: transportInfo } = await axios.post(`/api/v1/webrtc/${this.lobbyId}/transport`, {}, { headers });
+      console.log('[TranscriptionService] Server transport created', { transportId: transportInfo.id });
+
+      // 4. Create Client-side Send Transport
+      this.transport = this.device.createSendTransport(transportInfo);
+
+      this.transport.on('connect', async ({ dtlsParameters }: any, callback: any, errback: any) => {
+        try {
+          console.log('[TranscriptionService] Connecting transport...');
+          await axios.post(`/api/v1/webrtc/transport/${this.transport.id}/connect`, { dtlsParameters }, { headers });
+          console.log('[TranscriptionService] Transport connected');
+          callback();
+        } catch (error) {
+          console.error('[TranscriptionService] Transport connection failed', error);
+          errback(error);
+        }
+      });
+
+      this.transport.on('produce', async ({ kind, rtpParameters, appData }: any, callback: any, errback: any) => {
+        try {
+          console.log('[TranscriptionService] Starting production...', { kind });
+          const { data } = await axios.post(`/api/v1/webrtc/transport/${this.transport.id}/produce`, {
+            kind,
+            rtpParameters,
+            appData: { ...appData, lobbyId: this.lobbyId, userId: this.userId },
+            lobbyId: this.lobbyId
+          }, { headers });
+          console.log('[TranscriptionService] Production started', { producerId: data.id });
+          callback({ id: data.id });
+        } catch (error) {
+          console.error('[TranscriptionService] Production failed', error);
+          errback(error);
+        }
+      });
+
+      // 5. Capture Audio and Produce
+      const constraints = (deviceId && deviceId !== '') ? { audio: { deviceId: { exact: deviceId } } } : { audio: true };
+      console.log('[TranscriptionService] Requesting mic access...', constraints);
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       const track = stream.getAudioTracks()[0];
-      console.log('Using audio device:', track.label, { state: track.readyState, enabled: track.enabled });
+      console.log('[TranscriptionService] Mic access granted', { trackLabel: track.label });
       
+      this.producer = await this.transport.produce({ track });
+
+      // Start with producer paused (VAD will resume it)
+      await this.producer.pause();
+      this.vadActive = false;
+
+      // Start volume monitoring
+      this.setupVolumeMonitoring(stream);
+
+      // 6. Connect SSE for real-time transcripts
+      this.startSSE(token);
+
+      this.onStatusCallbacks.forEach(cb => cb('ready', 'Connected'));
+      console.log('[TranscriptionService] Start sequence complete');
+    } catch (error: any) {
+      console.error('[TranscriptionService] Failed to start transcription', error);
+      this.onStatusCallbacks.forEach(cb => cb('error', error.message || 'Connection failed'));
+    }
+  }
+
+  private monitorVAD(volume: number) {
+    if (volume > this.SILENCE_THRESHOLD) {
+      if (!this.vadActive) {
+        this.vadActive = true;
+        this.producer?.resume().catch((e: any) => console.error('Failed to resume producer', e));
+        console.log('[TranscriptionService] VAD: Speech detected, resuming producer');
+      }
+      if (this.silenceTimer) {
+        clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+      }
+    } else {
+      if (this.vadActive && !this.silenceTimer) {
+        this.silenceTimer = setTimeout(() => {
+          this.vadActive = false;
+          this.producer?.pause().catch((e: any) => console.error('Failed to pause producer', e));
+          console.log('[TranscriptionService] VAD: Silence detected, pausing producer');
+          this.silenceTimer = null;
+        }, this.SILENCE_DELAY);
+      }
+    }
+  }
+
+  private setupVolumeMonitoring(stream: MediaStream) {
+    try {
+      console.log('[TranscriptionService] Setting up volume monitoring...');
+      this.audioContext = new AudioContext();
       const source = this.audioContext.createMediaStreamSource(stream);
+      this.analyser = this.audioContext.createAnalyser();
+      this.analyser.fftSize = 256;
+      source.connect(this.analyser);
 
-      // Register the AudioWorklet
-      const workletUrl = new URL('./audio.processor.ts', import.meta.url).href;
-      await this.audioContext.audioWorklet.addModule(workletUrl);
+      const bufferLength = this.analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
 
-      const workletNode = new AudioWorkletNode(this.audioContext, 'audio-processor');
-      let dataCount = 0;
-      workletNode.port.onmessage = (event) => {
-        const audioBuffer = event.data;
-        
-        // Calculate RMS volume and check for signal
-        let sum = 0;
-        let maxAmp = 0;
-        for (let i = 0; i < audioBuffer.length; i++) {
-          const abs = Math.abs(audioBuffer[i]);
-          if (abs > maxAmp) maxAmp = abs;
-          sum += audioBuffer[i] * audioBuffer[i];
+      this.volumeInterval = setInterval(() => {
+        if (this.analyser) {
+          this.analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < bufferLength; i++) {
+            sum += dataArray[i];
+          }
+          const average = sum / bufferLength;
+          const normalizedVolume = Math.min(1, average / 128);
+          
+          this.monitorVAD(normalizedVolume);
+          this.onVolumeCallbacks.forEach(cb => cb(normalizedVolume));
         }
-        
-        const rms = Math.sqrt(sum / audioBuffer.length);
-        const normalizedVolume = Math.min(1, rms * 15); // Increased gain for debugging
-        
-        if (dataCount++ % 20 === 0) {
-          console.log('Pipeline Stats:', { 
-            rms: rms.toFixed(4), 
-            maxAmp: maxAmp.toFixed(4), 
-            volume: normalizedVolume.toFixed(2),
-            hasSignal: maxAmp > 0.0001 
-          });
-        }
-        
-        this.onVolumeCallbacks.forEach(cb => cb(normalizedVolume));
-        this.worker?.postMessage({ type: 'process', audio: audioBuffer });
-      };
-
-      source.connect(workletNode);
-    } catch (error) {
-      console.error('Failed to setup Whisper audio pipeline', error);
-      this.startWebSpeech(); // Fallback on failure
+      }, 100);
+    } catch (e) {
+      console.error('[TranscriptionService] Failed to setup volume monitoring', e);
     }
   }
 
-  private startWebSpeech() {
-    this.currentTier = 'tier-2-webspeech';
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  private startSSE(token: string | null) {
+    const url = `/api/v1/transcript/${this.lobbyId}/stream${token ? `?token=${token}` : ''}`;
+    console.log('[TranscriptionService] Connecting to SSE...', { url });
+    this.eventSource = new EventSource(url);
 
-    if (!SpeechRecognition) {
-      console.error('Web Speech API not supported in this browser.');
-      return;
-    }
+    this.eventSource.onopen = () => console.log('[TranscriptionService] SSE Connection opened');
+    this.eventSource.onerror = (e) => console.error('[TranscriptionService] SSE Error', e);
 
-    this.recognition = new SpeechRecognition();
-    this.recognition.continuous = true;
-    this.recognition.interimResults = true;
-
-    this.recognition.onresult = (event: any) => {
-      let interimTranscript = '';
-      let finalTranscript = '';
-
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
-        } else {
-          interimTranscript += event.results[i][0].transcript;
-        }
+    this.eventSource.addEventListener('utterance', (event: any) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log('[TranscriptionService] Transcript received', data);
+        const transcriptEvent: TranscriptionEvent = {
+          text: data.text,
+          isFinal: data.isFinal ?? true,
+          confidence: data.confidence || 1,
+          participantId: data.participantId || 'unknown',
+          speaker: data.speaker || data.participantId || 'unknown',
+          timestamp: data.timestamp || new Date().toISOString(),
+          tier: 'cloud-provider',
+          mode: this.mode
+        };
+        this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
+      } catch (e) {
+        console.error('[TranscriptionService] Failed to parse SSE transcript', e);
       }
-
-      if (finalTranscript) {
-        this.handleTranscript(finalTranscript, true);
-      } else if (interimTranscript) {
-        this.handleTranscript(interimTranscript, false);
-      }
-    };
-
-    this.recognition.onerror = (event: any) => {
-      console.error('Web Speech API Error', event.error);
-    };
-
-    this.recognition.start();
-  }
-
-  private handleTranscript(text: string, isFinal: boolean) {
-    const event: TranscriptionEvent = {
-      text: text.trim(),
-      tier: this.currentTier,
-      mode: this.mode,
-      speaker: this.mode === 'per-mic' ? this.userId : 'room',
-      isFinal
-    };
-
-    if (isFinal) {
-      this.ingressService.sendTelemetry('transcript', {
-        text: event.text,
-        tier: event.tier,
-        mode: event.mode,
-        speaker: event.speaker,
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    this.onTranscriptCallbacks.forEach(cb => cb(event));
-  }
-
-  onTranscript(callback: (ev: TranscriptionEvent) => void) {
-    this.onTranscriptCallbacks.add(callback);
-    return () => this.onTranscriptCallbacks.delete(callback);
+    });
   }
 
   stop() {
-    // Send one last transcript marked as final before stopping
-    // This allows the last interim to be committed to the backend
-    this.worker?.postMessage({ type: 'finalize' });
-
-    this.worker?.terminate();
-    this.worker = null;
+    if (this.silenceTimer) clearTimeout(this.silenceTimer);
+    this.producer?.close();
+    this.transport?.close();
+    this.eventSource?.close();
     
-    this.audioContext?.close();
+    if (this.volumeInterval) clearInterval(this.volumeInterval);
+    this.audioContext?.close().catch(() => {});
     this.audioContext = null;
+    this.analyser = null;
 
-    this.recognition?.stop();
-    this.recognition = null;
+    this.onStatusCallbacks.forEach(cb => cb('stopped', 'Disconnected'));
   }
 }

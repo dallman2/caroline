@@ -1,0 +1,34 @@
+import { Counter, Gauge, Histogram, register } from 'prom-client';
+
+// Standard metrics
+register.setDefaultLabels({
+  service: 'caroline-audio-worker'
+});
+
+export const activeTranscriptions = new Gauge({
+  name: 'audio_worker_active_transcriptions',
+  help: 'Number of active transcription sessions'
+});
+
+export const rtpPacketsReceived = new Counter({
+  name: 'audio_worker_rtp_packets_total',
+  help: 'Total number of RTP packets received'
+});
+
+export const transcriptionErrors = new Counter({
+  name: 'audio_worker_transcription_errors_total',
+  help: 'Total number of transcription errors',
+  labelNames: ['type']
+});
+
+export const decodingDuration = new Histogram({
+  name: 'audio_worker_decoding_duration_seconds',
+  help: 'Time spent decoding Opus to PCM',
+  buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1]
+});
+
+export const utteranceLatency = new Histogram({
+  name: 'audio_worker_utterance_latency_seconds',
+  help: 'Time from audio reception to utterance delivery',
+  buckets: [0.1, 0.5, 1, 2, 5]
+});

@@ -1,0 +1,42 @@
+import { Response } from 'express';
+import { logger } from '@caroline/shared';
+
+export class SseService {
+  private clients: Map<string, Set<Response>> = new Map(); // lobbyId -> Set of Responses
+
+  constructor() {}
+
+  addClient(lobbyId: string, res: Response) {
+    if (!this.clients.has(lobbyId)) {
+      this.clients.set(lobbyId, new Set());
+    }
+    
+    const lobbyClients = this.clients.get(lobbyId)!;
+    lobbyClients.add(res);
+
+    logger.info(`SSE client connected to lobby ${lobbyId}`, { extra: { lobbyId, clientCount: lobbyClients.size } });
+
+    res.on('close', () => {
+      lobbyClients.delete(res);
+      if (lobbyClients.size === 0) {
+        this.clients.delete(lobbyId);
+      }
+      logger.info(`SSE client disconnected from lobby ${lobbyId}`, { extra: { lobbyId, clientCount: lobbyClients.size } });
+    });
+  }
+
+  broadcast(lobbyId: string, event: string, data: any) {
+    const lobbyClients = this.clients.get(lobbyId);
+    if (!lobbyClients) return;
+
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    
+    for (const client of lobbyClients) {
+      client.write(payload);
+    }
+  }
+
+  broadcastUtterance(lobbyId: string, utterance: any) {
+    this.broadcast(lobbyId, 'utterance', utterance);
+  }
+}

@@ -9,6 +9,7 @@ This file contains the foundational architectural mandates for Project Caroline.
 
 ## 2. Directory-Specific Instructions
 Refer to local `GEMINI.md` files for domain-specific rules:
+- **Project Documentation**: `Docs/GEMINI.md` (Standardized structure and templates)
 - **Web Frontend**: `apps/web/GEMINI.md`
 - **Backend API**: `apps/backend/GEMINI.md`
 - **Distiller Worker**: `apps/distiller/GEMINI.md`
@@ -34,9 +35,10 @@ Refer to local `GEMINI.md` files for domain-specific rules:
 ## 4. Development Workflow
 
 ### Environment Management
-- **Local Host**: Use `.env` for local host-run services (`pnpm dev`).
-- **Local Docker**: Use `.env.docker` for the containerized stack (resolved when `IS_DOCKER=true`).
-- **Templates**: Reference `.env.example` and `.env.docker.example`.
+- **Single Source of Truth**: Use `.env` for both local host-run services and the containerized stack.
+- **Port Standardization**: The backend is standardized on port **4050** for both local and Docker deployments.
+- **Overrides**: `docker-compose.yml` handles necessary environment overrides (e.g., service hostnames) for the containerized stack.
+- **Templates**: Reference `.env.example`.
 
 ### Automerge WASM
 - **Management**: `automerge_wasm_bg.wasm` MUST be in the backend's `dist/` folder. This is handled by `apps/backend/copy-wasm.js` during the build process.
