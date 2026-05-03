@@ -1,21 +1,22 @@
 import axios from 'axios';
 import type { User } from '@caroline/shared';
+import { StorageService, type StorageSchema } from './storage.service';
 
 const API_URL = ''; // Uses relative paths via Vite proxy in dev
 
 export class AuthService {
-  private static TOKEN_KEY = 'caroline_token';
+  private static TOKEN_KEY: keyof StorageSchema = 'caroline_token';
 
   static setToken(token: string) {
-    localStorage.setItem(this.TOKEN_KEY, token);
+    StorageService.setItem(this.TOKEN_KEY, token);
   }
 
   static getToken(): string | null {
-    return localStorage.getItem(this.TOKEN_KEY);
+    return StorageService.getItem(this.TOKEN_KEY);
   }
 
   static removeToken() {
-    localStorage.removeItem(this.TOKEN_KEY);
+    StorageService.removeItem(this.TOKEN_KEY);
   }
 
   static async getCurrentUser(): Promise<User | null> {

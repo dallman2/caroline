@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { ThemeToggle } from './ui/ThemeToggle';
 import './Header.css';
 
 interface HeaderProps {
@@ -44,6 +45,7 @@ export const Header: React.FC<HeaderProps> = ({ boardId }) => {
         </div>
         
         <div className="header-controls">
+          <ThemeToggle />
           <a href="https://github.com" target="_blank" rel="noopener noreferrer" className="control-btn github" title="Source Code">
             <span className="material-icons">code</span>
           </a>

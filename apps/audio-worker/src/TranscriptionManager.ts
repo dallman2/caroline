@@ -1,18 +1,23 @@
 import { opus } from 'prism-media';
-import { AssemblyAIProvider, TranscriptionUtterance } from './AssemblyAIProvider';
+import { AssemblyAIProvider } from './AssemblyAIProvider';
 import { logger } from '@caroline/shared';
 import dgram from 'dgram';
 import Redis from 'ioredis';
-import { activeTranscriptions, rtpPacketsReceived, decodingDuration } from './metrics';
+import { WaveFile } from 'wavefile';
+import { activeTranscriptions, rtpPacketsReceived, decodingDuration, utteranceLatency } from './metrics';
 
 export class TranscriptionManager {
   private activeTranscriptionsMap: Map<string, {
     udpSocket: dgram.Socket;
-    transcriber: any;
     decoder: any;
+    buffer: Buffer[];
+    lastEmitTime: number;
+    lobbyId: string;
+    participantId: string;
   }> = new Map();
 
   private redis: Redis;
+  private readonly CHUNK_DURATION_MS = 4000;
 
   constructor(
     private transcriptionProvider: AssemblyAIProvider
@@ -28,51 +33,33 @@ export class TranscriptionManager {
   ) {
     logger.info(`Starting transcription for producer ${producerId}`, { extra: { lobbyId, participantId } });
 
-    // Create UDP socket to receive the RTP packets
     const udpSocket = dgram.createSocket('udp4');
-    
-    // Bind to 0.0.0.0 to be reachable from outside the container
     await new Promise<void>((resolve) => udpSocket.bind(0, '0.0.0.0', resolve));
     const udpPort = udpSocket.address().port;
 
-    // Initialize AssemblyAI Real-time
-    const transcriber = await this.transcriptionProvider.createRealtimeTranscriber(
-      lobbyId,
-      participantId,
-      (utterance) => {
-        // Publish to Redis Pub/Sub for the backend to hear
-        this.redis.publish('transcription:utterance', JSON.stringify(utterance));
-        
-        // Also push to the Redis Stream for the distiller (if final)
-        if (utterance.isFinal) {
-            this.redis.xadd(
-                `lobby:${lobbyId}:stream`, 
-                'MAXLEN', '~', '10000', 
-                '*', 
-                'userId', utterance.participantId,
-                'type', 'transcript', 
-                'content', utterance.text,
-                'timestamp', utterance.timestamp.toString()
-            );
-        }
-      }
-    );
-
-    // Initialize Opus Decoder (16kHz mono for AssemblyAI)
-    // We use prism-media's Decoder which handles raw Opus frames.
     const decoder = new opus.Decoder({ frameSize: 960, channels: 1, rate: 16000 });
 
-    decoder.on('data', (pcm) => {
-      transcriber.sendAudio(pcm);
+    const session = {
+      udpSocket,
+      decoder,
+      buffer: [],
+      lastEmitTime: Date.now(),
+      lobbyId,
+      participantId
+    };
+
+    decoder.on('data', (pcm: Buffer) => {
+      session.buffer.push(pcm);
+      
+      const now = Date.now();
+      if (now - session.lastEmitTime >= this.CHUNK_DURATION_MS) {
+        this.emitChunk(producerId);
+      }
     });
 
-    // Handle incoming UDP packets (RTP)
     udpSocket.on('message', (msg) => {
       rtpPacketsReceived.inc();
       const endTimer = decodingDuration.startTimer();
-      // RTP Header is at least 12 bytes.
-      // Payload follows the header.
-      // We assume the payload is raw Opus (standard for Mediasoup Opus producers).
       try {
         const opusPayload = msg.slice(12);
         if (opusPayload.length > 0) {
@@ -85,31 +72,60 @@ export class TranscriptionManager {
       }
     });
 
-    udpSocket.on('error', (err) => {
-        logger.error('UDP Socket error', { error: { message: err.message }, extra: { producerId } });
-    });
-
-    this.activeTranscriptionsMap.set(producerId, {
-      udpSocket,
-      transcriber,
-      decoder
-    });
-
+    this.activeTranscriptionsMap.set(producerId, session);
     activeTranscriptions.inc();
 
-    // Return the announced IP and the UDP port we are listening on
     return {
       ip: process.env.MEDIASOUP_ANNOUNCED_IP || '127.0.0.1',
       port: udpPort,
     };
   }
 
+  private async emitChunk(producerId: string) {
+    const session = this.activeTranscriptionsMap.get(producerId);
+    if (!session || session.buffer.length === 0) return;
+
+    const pcmData = Buffer.concat(session.buffer);
+    session.buffer = [];
+    session.lastEmitTime = Date.now();
+
+    // Create WAV buffer
+    const wav = new WaveFile();
+    wav.fromScratch(1, 16000, '16', pcmData);
+    const wavBuffer = Buffer.from(wav.toBuffer());
+
+    const startTime = Date.now();
+    const utterances = await this.transcriptionProvider.transcribeChunk(
+      wavBuffer,
+      session.lobbyId,
+      session.participantId
+    );
+
+    for (const utterance of utterances) {
+      utteranceLatency.observe((Date.now() - startTime) / 1000);
+      
+      this.redis.publish('transcription:utterance', JSON.stringify(utterance));
+      
+      this.redis.xadd(
+        `lobby:${session.lobbyId}:stream`, 
+        'MAXLEN', '~', '10000', 
+        '*', 
+        'userId', utterance.participantId,
+        'type', 'transcript', 
+        'content', utterance.text,
+        'timestamp', utterance.timestamp.toString()
+      );
+    }
+  }
+
   async stopTranscription(producerId: string) {
-    const active = this.activeTranscriptionsMap.get(producerId);
-    if (active) {
-      active.transcriber.close();
-      active.udpSocket.close();
-      active.decoder.destroy();
+    const session = this.activeTranscriptionsMap.get(producerId);
+    if (session) {
+      // Flush remaining buffer
+      await this.emitChunk(producerId);
+      
+      session.udpSocket.close();
+      session.decoder.destroy();
       this.activeTranscriptionsMap.delete(producerId);
       activeTranscriptions.dec();
       logger.info(`Stopped transcription for producer ${producerId}`);

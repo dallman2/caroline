@@ -1,19 +1,25 @@
 # Multi-stage build for Caroline Web
 FROM node:20-slim AS base
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
 ENV CI=true
 RUN corepack enable
+
+FROM base AS build
+# Install build dependencies for native modules (e.g. @discordjs/opus if present in monorepo)
 RUN apt-get update && apt-get install -y \
     python3 \
     make \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-FROM base AS build
 COPY . /usr/src/app
 WORKDIR /usr/src/app
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+
+# Install ALL dependencies for building
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm config set confirmModulesPurge false && \
+    pnpm install --frozen-lockfile
+
+# Build the project
 RUN pnpm run --filter @caroline/web... build
 
 FROM nginx:alpine AS runtime

@@ -37,13 +37,21 @@ docker compose -f docker-compose.obs.yml up -d
 
 ### 2. Application Stack
 
-The application stack connects to the `caroline-obs` network.
+The application stack connects to the `caroline-obs` network. By default, you should ONLY rebuild the specific services that have changed during the current task to save time and resources.
 
+**Surgical Build (Default):**
+```bash
+docker compose up -d --build <service-name>
+```
+Example: `docker compose up -d --build backend`
+
+**Full Rebuild:**
+Only perform a full rebuild if explicitly requested by the user or if cross-cutting changes (like `packages/shared`) require it.
 ```bash
 docker compose up -d --build
 ```
 - **Project Name:** `caroline-app`
-- **Services:** Backend, Distiller, Postgres, Redis.
+- **Services:** Backend, Distiller, Audio Worker, Postgres, Redis.
 - **Verification:** `http://localhost:4050/health` (Backend).
 
 ## Build Fixes & Utilities
