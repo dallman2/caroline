@@ -1,4 +1,4 @@
-import { AssemblyAI, RealtimeTranscriber } from 'assemblyai';
+import { AssemblyAI } from 'assemblyai';
 import { logger } from '@caroline/shared';
 
 export interface TranscriptionUtterance {
@@ -20,44 +20,33 @@ export class AssemblyAIProvider {
     this.client = new AssemblyAI({ apiKey });
   }
 
-  async createRealtimeTranscriber(
+  async transcribeChunk(
+    audioBuffer: Buffer,
     lobbyId: string,
-    participantId: string,
-    onTranscript: (utterance: TranscriptionUtterance) => void
-  ): Promise<RealtimeTranscriber> {
-    const transcriber = this.client.realtime.transcriber({
-      sampleRate: 16000,
-    });
-
-    transcriber.on('open', ({ sessionId }) => {
-      logger.info(`AssemblyAI Real-time session opened`, { extra: { sessionId, lobbyId, participantId } });
-    });
-
-    transcriber.on('error', (error) => {
-      logger.error('AssemblyAI Real-time error', { 
-        error: { message: error.message }, 
-        extra: { lobbyId, participantId } 
+    participantId: string
+  ): Promise<TranscriptionUtterance[]> {
+    try {
+      const transcript = await this.client.transcripts.transcribe({
+        audio: audioBuffer,
+        language_code: 'en'
       });
-    });
 
-    transcriber.on('transcript', (transcript) => {
-      if (!transcript.text) return;
+      if (!transcript.text) return [];
 
-      onTranscript({
+      return [{
         text: transcript.text,
-        confidence: (transcript as any).confidence || 1.0,
+        confidence: transcript.confidence || 1.0,
         participantId,
         lobbyId,
         timestamp: Date.now(),
-        isFinal: transcript.message_type === 'FinalTranscript'
+        isFinal: true
+      }];
+    } catch (error: any) {
+      logger.error('AssemblyAI Batch Transcription error', { 
+        error: { message: error.message }, 
+        extra: { lobbyId, participantId } 
       });
-    });
-
-    transcriber.on('close', (code, reason) => {
-        logger.info(`AssemblyAI Real-time session closed`, { extra: { code, reason, lobbyId, participantId } });
-    });
-
-    await transcriber.connect();
-    return transcriber;
+      return [];
+    }
   }
 }

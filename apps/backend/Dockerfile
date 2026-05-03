@@ -2,40 +2,41 @@
 FROM node:20-slim AS base
 RUN corepack enable
 ENV CI=true
-# Install build dependencies for mediasoup and runtime ffmpeg
+
+FROM base AS build
+# Install build dependencies for native modules
 RUN apt-get update && apt-get install -y \
     python3 \
     make \
     g++ \
-    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
-FROM base AS build
 COPY . /usr/src/app
 WORKDIR /usr/src/app
+
 # Install ALL dependencies for building
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm config set confirmModulesPurge false && \
     pnpm install --frozen-lockfile
+
+# Build the project
 RUN pnpm run --filter @caroline/backend... build
 
-FROM base AS runtime
-WORKDIR /usr/src/app
-
-# Copy lockfile and workspace config
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY apps/backend/package.json ./apps/backend/
-COPY packages/shared/package.json ./packages/shared/
-
-# Install PRODUCTION dependencies only, using hoisted linker for a flat node_modules
+# Prune dev dependencies to leave only production modules
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --prod --frozen-lockfile --filter @caroline/backend --node-linker=hoisted
 
-# Copy built assets from build stage
+FROM base AS runtime
+# Install runtime-only dependencies (ffmpeg if needed)
+# Backend currently doesn't strictly need ffmpeg anymore since we delegated to audio-worker
+# but we'll leave it out to keep the image slim.
+WORKDIR /usr/src/app
+
+# Copy production node_modules and built assets from build stage
+COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/apps/backend/dist ./apps/backend/dist
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist
 
 ENV SERVICE_NAME=caroline-backend
 EXPOSE 3000
-# Since we used hoisted linker, node_modules will be at the root
 CMD ["node", "apps/backend/dist/index.js"]

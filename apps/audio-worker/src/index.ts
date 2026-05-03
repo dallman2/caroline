@@ -1,11 +1,9 @@
+import './env';
 import express from 'express';
 import { initTracer, logger } from '@caroline/shared';
-import dotenv from 'dotenv';
 import { TranscriptionManager } from './TranscriptionManager';
 import { AssemblyAIProvider } from './AssemblyAIProvider';
 import { register } from 'prom-client';
-
-dotenv.config();
 
 // Initialize tracing
 initTracer('caroline-audio-worker');
