@@ -33,11 +33,12 @@ services:
       context: .
       dockerfile: apps/backend/Dockerfile
     ports:
-      - "${BACKEND_HOST_PORT}:3000"
+      - "${BACKEND_HOST_PORT}:${BACKEND_HOST_PORT}"
     labels:
       service_name: "caroline-backend"
     environment:
       - IS_DOCKER=true
+      - PORT=${BACKEND_HOST_PORT}
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
       - SERVICE_NAME=caroline-backend
@@ -46,10 +47,14 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL:-http://localhost:4050/auth/google/callback}
+      - GOOGLE_CALLBACK_URL=${BACKEND_GOOGLE_CALLBACK_URL}
       - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
       - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
-      - GITHUB_CALLBACK_URL=${GITHUB_CALLBACK_URL:-http://localhost:4050/auth/github/callback}
+      - GITHUB_CALLBACK_URL=${BACKEND_GITHUB_CALLBACK_URL}
+      - ASSEMBLYAI_API_KEY=${ASSEMBLYAI_API_KEY}
+      - MEDIASOUP_LISTEN_IP=${MEDIASOUP_LISTEN_IP:-0.0.0.0}
+      - MEDIASOUP_ANNOUNCED_IP=${MEDIASOUP_ANNOUNCED_IP:-127.0.0.1}
+      - AUDIO_WORKER_URL=http://audio-worker:4060
     depends_on:
       - postgres
       - redis
@@ -71,6 +76,29 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
     depends_on:
       - postgres
+      - redis
+    networks:
+      - caroline-app
+      - caroline-obs
+
+  audio-worker:
+    build:
+      context: .
+      dockerfile: apps/audio-worker/Dockerfile
+    ports:
+      - "${AUDIO_WORKER_HOST_PORT:-4060}:4060"
+    labels:
+      service_name: "caroline-audio-worker"
+    environment:
+      - IS_DOCKER=true
+      - PORT=4060
+      - REDIS_URL=redis://redis:6379
+      - ASSEMBLYAI_API_KEY=${ASSEMBLYAI_API_KEY}
+      - SERVICE_NAME=caroline-audio-worker
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
+      - MEDIASOUP_LISTEN_IP=0.0.0.0
+      - MEDIASOUP_ANNOUNCED_IP=audio-worker
+    depends_on:
       - redis
     networks:
       - caroline-app

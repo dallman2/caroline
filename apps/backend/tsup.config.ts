@@ -17,6 +17,9 @@ export default defineConfig({
     'ioredis',
     '@automerge/automerge',
     'uuid',
-    'dotenv'
+    'dotenv',
+    'assemblyai',
+    'fluent-ffmpeg'
   ],
+  external: ['mediasoup'],
 });

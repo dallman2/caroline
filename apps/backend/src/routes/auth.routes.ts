@@ -45,8 +45,11 @@ export function createAuthRouter(authService: AuthService): Router {
   };
 
   const getCallbackUrl = (req: Request, provider: string) => {
-    // If explicitly provided in env and it's an absolute URL, use it (priority for production)
-    const envUrl = provider === 'google' ? process.env.GOOGLE_CALLBACK_URL : process.env.GITHUB_CALLBACK_URL;
+    // Check for explicit callback URLs in environment
+    const envUrl = provider === 'google' 
+      ? (process.env.BACKEND_GOOGLE_CALLBACK_URL || process.env.GOOGLE_CALLBACK_URL)
+      : (process.env.BACKEND_GITHUB_CALLBACK_URL || process.env.GITHUB_CALLBACK_URL);
+      
     if (envUrl && envUrl.startsWith('http')) {
       return envUrl;
     }

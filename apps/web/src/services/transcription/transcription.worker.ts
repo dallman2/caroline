@@ -172,7 +172,7 @@ self.onmessage = async (event) => {
           let newFinalizedTimestamp = lastFinalizedTimestamp;
 
           for (const chunk of result.chunks) {
-            const [start, end] = chunk.timestamp;
+            const [_start, end] = chunk.timestamp;
             if (end === null || end === undefined) continue;
             const absoluteEnd = bufferStartTimestamp + end;
 

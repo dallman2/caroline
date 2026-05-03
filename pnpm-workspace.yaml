@@ -1,3 +1,10 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+allowBuilds:
+  '@discordjs/opus': true
+  '@swc/core': true
+  core-js: true
+  mediasoup: true
+  onnxruntime-node: true
+  sharp: true
