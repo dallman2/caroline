@@ -1,5 +1,6 @@
 import './env';
-import { initTracer, logger } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { initTracer } from '@caroline/shared/node';
 import Redis from 'ioredis';
 
 // Initialize tracing
@@ -20,7 +21,7 @@ async function fetchLobbyBuffer(lobbyId: string, windowMs = 5 * 60 * 1000) {
   const results = await redis.xrevrange(streamKey, '+', startTime.toString());
   
   return results.map(([id, fields]) => {
-    const data: any = {};
+    const data: Record<string, string> = {};
     for (let i = 0; i < fields.length; i += 2) {
       data[fields[i]] = fields[i + 1];
     }

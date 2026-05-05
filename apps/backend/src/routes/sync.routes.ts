@@ -11,7 +11,7 @@ export function createSyncRouter(syncService: SyncService, authService: AuthServ
   /**
    * Egress: Server-Sent Events (Server -> Client)
    */
-  router.get('/lobby/:id/connect', authMiddleware, (req, res) => {
+  router.get('/lobby/:id/connect', authMiddleware, async (req, res) => {
     const lobbyId = req.params.id;
     const userId = req.user!.id;
 
@@ -20,15 +20,26 @@ export function createSyncRouter(syncService: SyncService, authService: AuthServ
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
 
-    const client = syncService.registerClient(res, userId, lobbyId);
+    try {
+      const client = await syncService.registerClient(res, userId, lobbyId);
 
-    // Keep connection alive with heartbeat
-    const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 30000);
+      // Keep connection alive with heartbeat
+      const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 30000);
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      syncService.removeClient(client);
-    });
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        syncService.removeClient(client);
+      });
+    } catch (error) {
+      logger.error('Failed to register SSE client', { 
+        error: error as Error,
+        lobbyId,
+        userId
+      });
+      // SSE error handling is tricky once headers are sent, 
+      // but here we can still end the response.
+      res.end();
+    }
   });
 
   /**

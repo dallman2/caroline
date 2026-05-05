@@ -8,7 +8,8 @@ import {
   hasCapability, 
   Capability, 
   MemberRole,
-  User
+  User,
+  JWTPayload
 } from '@caroline/shared';
 import { UserRepository } from '../db/user.repository';
 import { db } from '../db/client';
@@ -79,8 +80,9 @@ export class AuthService {
    * Generates a JWT for a Caroline user.
    */
   generateToken(user: User): string {
+    const payload: JWTPayload = { sub: user.id, email: user.email };
     return jwt.sign(
-      { sub: user.id, email: user.email },
+      payload,
       process.env.JWT_SECRET || 'change-me',
       { expiresIn: '7d' }
     );
@@ -89,8 +91,8 @@ export class AuthService {
   /**
    * Verifies a JWT and returns the payload.
    */
-  verifyToken(token: string): any {
-    return jwt.verify(token, process.env.JWT_SECRET || 'change-me');
+  verifyToken(token: string): JWTPayload {
+    return jwt.verify(token, process.env.JWT_SECRET || 'change-me') as JWTPayload;
   }
 
   /**

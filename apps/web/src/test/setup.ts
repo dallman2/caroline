@@ -3,12 +3,24 @@ import { vi } from 'vitest';
 
 // Mock EventSource for SSE testing
 class MockEventSource {
-  onmessage: ((ev: any) => void) | null = null;
+  static instances: MockEventSource[] = [];
+  listeners: Record<string, (ev: any) => void> = {};
+  onopen: (() => void) | null = null;
   onerror: ((ev: any) => void) | null = null;
   close = vi.fn();
   url: string;
+
   constructor(url: string) {
     this.url = url;
+    MockEventSource.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (ev: any) => void) {
+    this.listeners[type] = listener;
+  }
+
+  removeEventListener(type: string) {
+    delete this.listeners[type];
   }
 }
 

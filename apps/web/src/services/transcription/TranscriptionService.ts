@@ -1,29 +1,22 @@
-import { Device } from 'mediasoup-client';
+import { Device, types as mediasoupTypes } from 'mediasoup-client';
 import axios from 'axios';
 import { AuthService } from '../auth.service';
+import { 
+  type TranscriptionEvent, 
+  type TranscriptionTier, 
+  type DiarizationMode 
+} from '@caroline/shared';
 
-export type TranscriptionTier = 'tier-1-whisper' | 'tier-2-webspeech' | 'cloud-provider';
-export type DiarizationMode = 'per-mic' | 'shared-mic';
-
-export interface TranscriptionEvent {
-  text: string;
-  isFinal: boolean;
-  confidence: number;
-  participantId: string;
-  speaker: string;
-  timestamp: string;
-  tier: TranscriptionTier;
-  mode: DiarizationMode;
-}
+export { type TranscriptionEvent, type TranscriptionTier, type DiarizationMode };
 
 export class TranscriptionService {
   private device: Device | null = null;
-  private transport: any = null;
-  private producer: any = null;
+  private transport: mediasoupTypes.Transport | null = null;
+  private producer: mediasoupTypes.Producer | null = null;
   private eventSource: EventSource | null = null;
   private audioContext: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private volumeInterval: any = null;
+  private volumeInterval: ReturnType<typeof setInterval> | null = null;
   private lobbyId: string;
   private userId: string = 'unknown';
   private mode: DiarizationMode = 'per-mic';
@@ -33,7 +26,7 @@ export class TranscriptionService {
   private onVolumeCallbacks: Set<(volume: number) => void> = new Set();
 
   private vadActive: boolean = false;
-  private silenceTimer: any = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly SILENCE_THRESHOLD = 0.015; // RMS volume threshold
   private readonly SILENCE_DELAY = 1200; // Delay in ms before pausing producer
 
@@ -94,22 +87,22 @@ export class TranscriptionService {
       // 4. Create Client-side Send Transport
       this.transport = this.device.createSendTransport(transportInfo);
 
-      this.transport.on('connect', async ({ dtlsParameters }: any, callback: any, errback: any) => {
+      this.transport.on('connect', async ({ dtlsParameters }: { dtlsParameters: mediasoupTypes.DtlsParameters }, callback: () => void, errback: (error: Error) => void) => {
         try {
           console.log('[TranscriptionService] Connecting transport...');
-          await axios.post(`/api/v1/webrtc/transport/${this.transport.id}/connect`, { dtlsParameters }, { headers });
+          await axios.post(`/api/v1/webrtc/transport/${this.transport!.id}/connect`, { dtlsParameters }, { headers });
           console.log('[TranscriptionService] Transport connected');
           callback();
-        } catch (error) {
+        } catch (error: any) {
           console.error('[TranscriptionService] Transport connection failed', error);
           errback(error);
         }
       });
 
-      this.transport.on('produce', async ({ kind, rtpParameters, appData }: any, callback: any, errback: any) => {
+      this.transport.on('produce', async ({ kind, rtpParameters, appData }: { kind: mediasoupTypes.MediaKind, rtpParameters: mediasoupTypes.RtpParameters, appData: Record<string, unknown> }, callback: (data: { id: string }) => void, errback: (error: Error) => void) => {
         try {
           console.log('[TranscriptionService] Starting production...', { kind });
-          const { data } = await axios.post(`/api/v1/webrtc/transport/${this.transport.id}/produce`, {
+          const { data } = await axios.post(`/api/v1/webrtc/transport/${this.transport!.id}/produce`, {
             kind,
             rtpParameters,
             appData: { ...appData, lobbyId: this.lobbyId, userId: this.userId },
@@ -117,27 +110,40 @@ export class TranscriptionService {
           }, { headers });
           console.log('[TranscriptionService] Production started', { producerId: data.id });
           callback({ id: data.id });
-        } catch (error) {
+        } catch (error: any) {
           console.error('[TranscriptionService] Production failed', error);
           errback(error);
         }
       });
 
       // 5. Capture Audio and Produce
-      const constraints = (deviceId && deviceId !== '') ? { audio: { deviceId: { exact: deviceId } } } : { audio: true };
+      const baseAudioConstraints = { 
+        sampleRate: 16000, 
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true
+      };
+      
+      const constraints = (deviceId && deviceId !== '') 
+        ? { audio: { ...baseAudioConstraints, deviceId: { exact: deviceId } } } 
+        : { audio: baseAudioConstraints };
+        
       console.log('[TranscriptionService] Requesting mic access...', constraints);
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       const track = stream.getAudioTracks()[0];
       console.log('[TranscriptionService] Mic access granted', { trackLabel: track.label });
       
-      this.producer = await this.transport.produce({ track });
+      // We clone the track for the producer so that pausing the producer 
+      // (which disables the track) doesn't kill our local volume monitoring.
+      const producerTrack = track.clone();
+      this.producer = await this.transport.produce({ track: producerTrack });
 
       // Start with producer paused (VAD will resume it)
       await this.producer.pause();
       this.vadActive = false;
 
-      // Start volume monitoring
-      this.setupVolumeMonitoring(stream);
+      // Start volume monitoring using the ORIGINAL track
+      await this.setupVolumeMonitoring(stream);
 
       // 6. Connect SSE for real-time transcripts
       this.startSSE(token);
@@ -154,7 +160,7 @@ export class TranscriptionService {
     if (volume > this.SILENCE_THRESHOLD) {
       if (!this.vadActive) {
         this.vadActive = true;
-        this.producer?.resume().catch((e: any) => console.error('Failed to resume producer', e));
+        this.producer?.resume();
         console.log('[TranscriptionService] VAD: Speech detected, resuming producer');
       }
       if (this.silenceTimer) {
@@ -165,7 +171,7 @@ export class TranscriptionService {
       if (this.vadActive && !this.silenceTimer) {
         this.silenceTimer = setTimeout(() => {
           this.vadActive = false;
-          this.producer?.pause().catch((e: any) => console.error('Failed to pause producer', e));
+          this.producer?.pause();
           console.log('[TranscriptionService] VAD: Silence detected, pausing producer');
           this.silenceTimer = null;
         }, this.SILENCE_DELAY);
@@ -173,27 +179,72 @@ export class TranscriptionService {
     }
   }
 
-  private setupVolumeMonitoring(stream: MediaStream) {
+  private async setupVolumeMonitoring(stream: MediaStream) {
     try {
+      const track = stream.getAudioTracks()[0];
+      console.log('[TranscriptionService] Monitoring Track Diagnostics:', {
+        label: track.label,
+        enabled: track.enabled,
+        muted: track.muted,
+        readyState: track.readyState
+      });
+
       console.log('[TranscriptionService] Setting up volume monitoring...');
       this.audioContext = new AudioContext();
-      const source = this.audioContext.createMediaStreamSource(stream);
+      
+      // Use a dedicated stream for monitoring to avoid any side-effects from Mediasoup
+      const monitorStream = new MediaStream([track]);
+      const source = this.audioContext.createMediaStreamSource(monitorStream);
+      
       this.analyser = this.audioContext.createAnalyser();
-      this.analyser.fftSize = 256;
+      this.analyser.fftSize = 512;
+      
+      const silence = this.audioContext.createGain();
+      silence.gain.value = 0;
+      
       source.connect(this.analyser);
+      this.analyser.connect(silence);
+      silence.connect(this.audioContext.destination);
 
-      const bufferLength = this.analyser.frequencyBinCount;
+      if (this.audioContext.state === 'suspended') {
+        console.log('[TranscriptionService] AudioContext suspended, resuming...');
+        await this.audioContext.resume();
+      }
+
+      const bufferLength = this.analyser.fftSize;
       const dataArray = new Uint8Array(bufferLength);
 
+      console.log('[TranscriptionService] Volume polling started', { 
+        state: this.audioContext.state,
+        sampleRate: this.audioContext.sampleRate,
+        bufferLength
+      });
+
+      let iteration = 0;
       this.volumeInterval = setInterval(() => {
+        iteration++;
         if (this.analyser) {
-          this.analyser.getByteFrequencyData(dataArray);
-          let sum = 0;
+          this.analyser.getByteTimeDomainData(dataArray);
+          
+          let sumOfSquares = 0;
           for (let i = 0; i < bufferLength; i++) {
-            sum += dataArray[i];
+            const amplitude = (dataArray[i] - 128) / 128;
+            sumOfSquares += amplitude * amplitude;
           }
-          const average = sum / bufferLength;
-          const normalizedVolume = Math.min(1, average / 128);
+          const rms = Math.sqrt(sumOfSquares / bufferLength);
+          const normalizedVolume = Math.min(1, rms * 10);
+          
+          if (iteration % 20 === 0) {
+            console.log('[TranscriptionService] Volume Check:', {
+              rms: rms.toFixed(4),
+              normalized: normalizedVolume.toFixed(4),
+              peakByte: Math.max(...dataArray),
+              minByte: Math.min(...dataArray),
+              trackEnabled: track.enabled,
+              trackMuted: track.muted,
+              trackState: track.readyState
+            });
+          }
           
           this.monitorVAD(normalizedVolume);
           this.onVolumeCallbacks.forEach(cb => cb(normalizedVolume));
@@ -204,6 +255,7 @@ export class TranscriptionService {
     }
   }
 
+
   private startSSE(token: string | null) {
     const url = `/api/v1/transcript/${this.lobbyId}/stream${token ? `?token=${token}` : ''}`;
     console.log('[TranscriptionService] Connecting to SSE...', { url });
@@ -212,7 +264,7 @@ export class TranscriptionService {
     this.eventSource.onopen = () => console.log('[TranscriptionService] SSE Connection opened');
     this.eventSource.onerror = (e) => console.error('[TranscriptionService] SSE Error', e);
 
-    this.eventSource.addEventListener('utterance', (event: any) => {
+    this.eventSource.addEventListener('utterance', (event: MessageEvent) => {
       try {
         const data = JSON.parse(event.data);
         console.log('[TranscriptionService] Transcript received', data);
@@ -235,7 +287,12 @@ export class TranscriptionService {
 
   stop() {
     if (this.silenceTimer) clearTimeout(this.silenceTimer);
-    this.producer?.close();
+    
+    if (this.producer) {
+      this.producer.track?.stop();
+      this.producer.close();
+    }
+    
     this.transport?.close();
     this.eventSource?.close();
     

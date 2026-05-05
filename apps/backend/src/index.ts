@@ -1,5 +1,6 @@
 import './env';
-import { initTracer, logger } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { initTracer } from '@caroline/shared/node';
 import express from 'express';
 import passport from 'passport';
 import { AuthService } from './services/auth.service';

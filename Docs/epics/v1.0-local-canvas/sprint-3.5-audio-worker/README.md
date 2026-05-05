@@ -6,6 +6,8 @@ To resolve the CPU bottlenecks and latency issues of the current audio pipeline,
 ## Rationale
 The previous architecture spawned an `ffmpeg` child process for every 4-second audio chunk, which saturated the host OS and blocked the main Node.js event loop. By moving silence gating to the frontend, we drastically reduce incoming data volume. By moving the decoding pipeline to a dedicated worker, we isolate the remaining CPU-bound work from the core API.
 
+Detailed routing diagrams can be found in [Audio Topology](./audio-topology.md).
+
 ## Scope
 - **Client-Side:** Implement Voice Activity Detection (VAD) before the WebRTC/WebSocket transport to drop silent frames early.
 - **Infrastructure:** Create a new `apps/audio-worker` package in the monorepo.

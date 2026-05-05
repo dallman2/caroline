@@ -98,27 +98,6 @@ export function createAuthRouter(authService: AuthService): Router {
     res.redirect(`${frontendUrl}/login?token=${token}`);
   });
 
-  // --- Developer Mock Login ---
-  router.get('/dev-login', async (req, res) => {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(403).json({ error: 'Not allowed in production' });
-    }
-
-    const frontendUrl = getFrontendUrl(req);
-
-    const mockProfile = {
-      provider: 'dev',
-      id: 'dev-user-123',
-      emails: [{ value: 'dev@caroline.local' }],
-      displayName: 'Developer',
-      photos: [{ value: 'https://gravatar.com/avatar/00000000000000000000000000000000?d=mp&f=y' }]
-    };
-
-    const user = await authService.handleSSOCallback(mockProfile);
-    const token = authService.generateToken(user);
-    res.redirect(`${frontendUrl}/login?token=${token}`);
-  });
-
   router.get('/me', async (req, res, next) => {
     const authHeader = req.headers.authorization;
     if (!authHeader) return res.status(401).json({ error: 'No token provided' });

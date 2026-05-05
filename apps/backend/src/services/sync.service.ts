@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
-import { logger } from '@caroline/shared';
+import { logger, LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
 
 interface SSEClient {
@@ -13,7 +13,7 @@ interface SSEClient {
 export class SyncService {
   private clients: Set<SSEClient> = new Set();
   // In-memory cache of active docs to avoid DB thrashing
-  private activeDocs: Map<string, Automerge.Doc<any>> = new Map();
+  private activeDocs: Map<string, Automerge.Doc<LobbyDoc>> = new Map();
   // Track dirty docs for debounced persistence
   private dirtyDocs: Set<string> = new Set();
   private persistInterval: NodeJS.Timeout;
@@ -26,10 +26,10 @@ export class SyncService {
   /**
    * Hydrates a document from the database or returns from cache.
    */
-  private async getDoc(lobbyId: string): Promise<Automerge.Doc<any>> {
+  private async getDoc(lobbyId: string): Promise<Automerge.Doc<LobbyDoc>> {
     let doc = this.activeDocs.get(lobbyId);
     if (!doc) {
-      doc = await this.automergeService.loadSnapshot(lobbyId) || Automerge.init();
+      doc = await this.automergeService.loadSnapshot(lobbyId) || Automerge.init<LobbyDoc>();
       this.activeDocs.set(lobbyId, doc);
     }
     return doc;

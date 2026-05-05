@@ -11,28 +11,36 @@ RUN apt-get update && apt-get install -y \
     g++ \
     && rm -rf /var/lib/apt/lists/*
 
-COPY . /usr/src/app
 WORKDIR /usr/src/app
+
+# Copy root monorepo metadata
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+
+# Copy package metadata for all workspaces to satisfy pnpm install
+COPY apps/backend/package.json ./apps/backend/
+COPY apps/distiller/package.json ./apps/distiller/
+COPY apps/audio-worker/package.json ./apps/audio-worker/
+COPY apps/web/package.json ./apps/web/
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/testing/package.json ./packages/testing/
 
 # Install ALL dependencies for building
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm config set confirmModulesPurge false && \
     pnpm install --frozen-lockfile
 
+# Copy source code
+COPY . .
+
 # Build the project
 RUN pnpm run --filter @caroline/backend... build
 
-# Prune dev dependencies to leave only production modules
-RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --prod --frozen-lockfile --filter @caroline/backend --node-linker=hoisted
-
 FROM base AS runtime
 # Install runtime-only dependencies (ffmpeg if needed)
-# Backend currently doesn't strictly need ffmpeg anymore since we delegated to audio-worker
-# but we'll leave it out to keep the image slim.
 WORKDIR /usr/src/app
 
 # Copy production node_modules and built assets from build stage
+# Note: Keeping full node_modules for build speed during development
 COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/apps/backend/dist ./apps/backend/dist
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist

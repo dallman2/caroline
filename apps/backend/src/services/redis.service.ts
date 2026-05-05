@@ -57,7 +57,7 @@ export class RedisService {
     logger.debug('Retrieved ambient window', { lobbyId, count: results.length, windowMs });
 
     return results.map(([id, fields]) => {
-      const data: any = {};
+      const data: Record<string, string> = {};
       for (let i = 0; i < fields.length; i += 2) {
         data[fields[i]] = fields[i + 1];
       }
@@ -66,7 +66,7 @@ export class RedisService {
         id,
         userId: data.userId,
         lobbyId,
-        type: data.type,
+        type: data.type as AmbientMetadata['type'],
         content: data.content,
         timestamp: data.timestamp
       } as AmbientMetadata;
@@ -86,7 +86,7 @@ export class RedisService {
 
     return results.map(([id, fields]) => {
       // Redis returns fields as [key1, val1, key2, val2...]
-      const data: any = {};
+      const data: Record<string, string> = {};
       for (let i = 0; i < fields.length; i += 2) {
         data[fields[i]] = fields[i + 1];
       }
@@ -95,7 +95,7 @@ export class RedisService {
         id, // The Redis Stream ID (timestamp-seq)
         userId: data.userId,
         lobbyId,
-        type: data.type,
+        type: data.type as AmbientMetadata['type'],
         content: data.content,
         timestamp: data.timestamp
       } as AmbientMetadata;

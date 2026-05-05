@@ -1,6 +1,6 @@
-import axios from 'axios';
 import type { User } from '@caroline/shared';
 import { StorageService, type StorageSchema } from './storage.service';
+import { apiClient } from './api.client';
 
 const API_URL = ''; // Uses relative paths via Vite proxy in dev
 
@@ -24,40 +24,35 @@ export class AuthService {
     if (!token) return null;
 
     try {
-      const response = await axios.get(`${API_URL}/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` }
+      return await apiClient('/auth/me', {
+        method: 'GET',
+        params: {}
       });
-      return response.data;
     } catch (error) {
       this.removeToken();
       return null;
     }
   }
 
-  static async getLobbies(): Promise<any[]> {
-    const token = this.getToken();
-    if (!token) return [];
-
+  static async getLobbies() {
     try {
-      const response = await axios.get(`${API_URL}/api/v1/lobby`, {
-        headers: { Authorization: `Bearer ${token}` }
+      return await apiClient('/api/v1/lobby', {
+        method: 'GET',
+        params: {}
       });
-      return response.data;
     } catch (error) {
       console.error('Failed to fetch lobbies', error);
       return [];
     }
   }
 
-  static async createLobby(name?: string): Promise<{ id: string } | null> {
-    const token = this.getToken();
-    if (!token) return null;
-
+  static async createLobby(name?: string) {
     try {
-      const response = await axios.post(`${API_URL}/api/v1/lobby`, { name }, {
-        headers: { Authorization: `Bearer ${token}` }
+      return await apiClient('/api/v1/lobby', {
+        method: 'POST',
+        params: {},
+        body: { name }
       });
-      return response.data;
     } catch (error) {
       console.error('Failed to create lobby', error);
       return null;

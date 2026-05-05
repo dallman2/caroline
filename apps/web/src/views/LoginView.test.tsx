@@ -15,6 +15,10 @@ vi.mock('../services/auth.service', () => ({
   }
 }));
 
+vi.mock('./ParticleBackground', () => ({
+  ParticleBackground: () => <div data-testid="particle-background" />
+}));
+
 test('renders LoginView and handles login redirect', () => {
   // Need to mock window.location.href
   const originalLocation = window.location;
@@ -29,15 +33,16 @@ test('renders LoginView and handles login redirect', () => {
     </AuthProvider>
   );
   
-  expect(screen.getByText(/AUTHENTICATION_REQUIRED/i)).toBeInTheDocument();
+  expect(screen.getByText(/Caroline/i)).toBeInTheDocument();
+  expect(screen.getByTestId('particle-background')).toBeInTheDocument();
   
-  const devButton = screen.getByText(/Developer Access/i);
-  fireEvent.click(devButton);
-  expect(window.location.href).toContain('/auth/dev-login');
-
   const googleButton = screen.getByText(/Sign in with Google/i);
   fireEvent.click(googleButton);
   expect(AuthService.getLoginUrl).toHaveBeenCalledWith('google');
+
+  const githubButton = screen.getByText(/Sign in with GitHub/i);
+  fireEvent.click(githubButton);
+  expect(AuthService.getLoginUrl).toHaveBeenCalledWith('github');
   
   (window as any).location = originalLocation;
 });

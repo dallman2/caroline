@@ -13,10 +13,14 @@ vi.mock('./services/auth.service', () => ({
   }
 }));
 
+vi.mock('./views/ParticleBackground', () => ({
+  ParticleBackground: () => <div data-testid="particle-background" />
+}));
+
 test('renders App and shows login by default', async () => {
   render(<App />);
   
   // The login view should be visible because ProtectedRoute redirects to /login
-  expect(await screen.findByText(/AUTHENTICATION_REQUIRED/i)).toBeInTheDocument();
-  expect(screen.getByText(/Access the Caroline Facility/i)).toBeInTheDocument();
+  expect(await screen.findByText(/Caroline/i)).toBeInTheDocument();
+  expect(screen.getByTestId('particle-background')).toBeInTheDocument();
 });
