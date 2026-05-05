@@ -23,7 +23,7 @@ export class WebRtcService extends EventEmitter {
       const worker = await mediasoup.createWorker({
         logLevel: 'warn',
         rtcMinPort: 40000,
-        rtcMaxPort: 49999,
+        rtcMaxPort: 40050,
       });
 
       worker.on('died', () => {
@@ -109,7 +109,7 @@ export class WebRtcService extends EventEmitter {
     transportId: string, 
     kind: MediaKind, 
     rtpParameters: RtpParameters, 
-    appData: any = {}
+    appData: Record<string, unknown> = {}
   ): Promise<Producer> {
     const transport = this.transports.get(transportId);
     if (!transport) {

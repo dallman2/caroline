@@ -1,7 +1,7 @@
 import * as Automerge from '@automerge/automerge';
-import axios from 'axios';
 import type { WhiteboardDoc } from '@caroline/shared';
 import { AuthService } from './auth.service';
+import { apiClient } from './api.client';
 
 export type SyncCallback = (doc: Automerge.Doc<WhiteboardDoc>) => void;
 
@@ -109,14 +109,13 @@ export class AutomergeSyncService {
 
     if (syncMessage) {
       const base64 = btoa(String.fromCharCode(...syncMessage));
-      const token = AuthService.getToken();
 
       try {
-        await axios.post(
-          `/api/v1/sync/lobby/${this.lobbyId}/sync`,
-          { message: base64 },
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
+        await apiClient('/api/v1/sync/lobby/:id/sync', {
+          method: 'POST',
+          params: { id: this.lobbyId },
+          body: { message: base64 }
+        });
       } catch (e) {
         console.error('Failed to send sync message', e);
       }

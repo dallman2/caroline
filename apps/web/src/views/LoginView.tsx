@@ -5,6 +5,8 @@ import { AuthService } from '../services/auth.service';
 import { Button } from '../components/ui/Button';
 import styles from './LoginView.module.css';
 
+import { ParticleBackground } from './ParticleBackground';
+
 export const LoginView: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -37,59 +39,44 @@ export const LoginView: React.FC = () => {
     }
   }, [searchParams, login, navigate]);
 
-  const handleLogin = (provider: 'google' | 'github' | 'dev') => {
-    const origin = encodeURIComponent(window.location.origin);
-    if (provider === 'dev') {
-      window.location.href = `/auth/dev-login?origin=${origin}`;
-    } else {
-      window.location.href = AuthService.getLoginUrl(provider);
-    }
+  const handleLogin = (provider: 'google' | 'github') => {
+    window.location.href = AuthService.getLoginUrl(provider);
   };
 
   return (
     <div className={styles.container}>
+      <ParticleBackground />
       <div className={styles.card}>
         <div className={styles.header}>
-          <h1>AUTHENTICATION_REQUIRED</h1>
-          <p>Access the Caroline Facility via secure OAuth protocol.</p>
+          <h1>Caroline</h1>
         </div>
-        
-        <div className={styles.actions}>
-          <Button 
-            className={styles.loginBtn}
-            onClick={() => handleLogin('dev')}
-          >
-            Developer Access
-          </Button>
-          
-          <Button 
-            variant="outline"
-            className={styles.loginBtn}
-            onClick={() => handleLogin('github')}
-          >
-            Sign in with GitHub
-          </Button>
 
+        <div className={styles.actions}>
           <Button 
             variant="outline"
             className={styles.loginBtn}
             onClick={() => handleLogin('google')}
           >
+            <svg className={styles.btnIcon} aria-hidden="true">
+              <use xlinkHref="/icons.svg#google-icon" />
+            </svg>
             Sign in with Google
           </Button>
-        </div>
 
-        <div className={styles.footerMeta}>
-          <div className={styles.metaItem}>
-            PROTOCOL: <span className={styles.metaValue}>OAUTH_2.0</span>
-          </div>
-          <div className={styles.metaItem}>
-            ENCRYPTION: <span className={styles.metaValue}>AES_256</span>
-          </div>
+          <Button 
+            variant="outline"
+            className={styles.loginBtn}
+            onClick={() => handleLogin('github')}
+          >
+            <svg className={styles.btnIcon} aria-hidden="true">
+              <use xlinkHref="/icons.svg#github-icon" />
+            </svg>
+            Sign in with GitHub
+          </Button>
         </div>
       </div>
 
-      <footer className={styles.globalFooter}>
+      {/* <footer className={styles.globalFooter}>
         <div className={styles.copyright}>
           © 2026 CAROLINE FACILITY. AUTHENTICATION PROTOCOL ACTIVE.
         </div>
@@ -99,7 +86,7 @@ export const LoginView: React.FC = () => {
           <a href="#">Privacy</a>
           <a href="#">Documentation</a>
         </div>
-      </footer>
+      </footer> */}
     </div>
   );
 };

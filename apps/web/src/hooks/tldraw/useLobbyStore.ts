@@ -39,7 +39,7 @@ export function useLobbyStore(lobbyId: string) {
       }
 
       // Bulk update tldraw store with records from Automerge
-      const recordsToPut = Object.values(doc.records);
+      const recordsToPut = Object.values(doc.records) as TLRecord[];
       if (recordsToPut.length > 0) {
         store.mergeRemoteChanges(() => {
           store.put(recordsToPut);

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useParams } from 'react-router-dom';
 import { useLobbyStore } from '../hooks/tldraw/useLobbyStore';
 import { useAmbientIngress } from '../hooks/useAmbientIngress';
@@ -16,7 +16,7 @@ export const LobbyView: React.FC = () => {
   const { user } = useAuth();
   const lobbyId = id || 'default';
   const { store, status } = useLobbyStore(lobbyId);
-  const { sendAmbient } = useAmbientIngress(lobbyId);
+  useAmbientIngress(lobbyId);
   const { 
     transcripts, 
     isRecording, 
@@ -32,20 +32,6 @@ export const LobbyView: React.FC = () => {
     startRecording, 
     stopRecording 
   } = useTranscription(lobbyId, user?.id);
-
-  useEffect(() => {
-    async function startCapture() {
-      try {
-        await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        sendAmbient('telemetry', { mediaStatus: 'audio-connected' });
-      } catch (e) {
-        console.warn('Media capture failed or denied', e);
-        sendAmbient('telemetry', { mediaStatus: 'denied' });
-      }
-    }
-
-    startCapture();
-  }, [lobbyId, sendAmbient]);
 
   if (status === 'loading') {
     return (

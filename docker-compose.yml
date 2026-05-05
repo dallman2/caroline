@@ -34,8 +34,12 @@ services:
       dockerfile: apps/backend/Dockerfile
     ports:
       - "${BACKEND_HOST_PORT}:${BACKEND_HOST_PORT}"
+      - "40000-40050:40000-40050/udp"
+      - "40000-40050:40000-40050/tcp"
     labels:
       service_name: "caroline-backend"
+    env_file:
+      - .env
     environment:
       - IS_DOCKER=true
       - PORT=${BACKEND_HOST_PORT}
@@ -44,17 +48,9 @@ services:
       - SERVICE_NAME=caroline-backend
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
       - FRONTEND_URL=http://localhost:5050
-      - JWT_SECRET=${JWT_SECRET}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-      - GOOGLE_CALLBACK_URL=${BACKEND_GOOGLE_CALLBACK_URL}
-      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
-      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
-      - GITHUB_CALLBACK_URL=${BACKEND_GITHUB_CALLBACK_URL}
-      - ASSEMBLYAI_API_KEY=${ASSEMBLYAI_API_KEY}
-      - MEDIASOUP_LISTEN_IP=${MEDIASOUP_LISTEN_IP:-0.0.0.0}
-      - MEDIASOUP_ANNOUNCED_IP=${MEDIASOUP_ANNOUNCED_IP:-127.0.0.1}
       - AUDIO_WORKER_URL=http://audio-worker:4060
+      - MEDIASOUP_LISTEN_IP=0.0.0.0
+      - MEDIASOUP_ANNOUNCED_IP=${MEDIASOUP_ANNOUNCED_IP:-127.0.0.1}
     depends_on:
       - postgres
       - redis
@@ -68,6 +64,8 @@ services:
       dockerfile: apps/distiller/Dockerfile
     labels:
       service_name: "caroline-distiller"
+    env_file:
+      - .env
     environment:
       - IS_DOCKER=true
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
@@ -89,11 +87,12 @@ services:
       - "${AUDIO_WORKER_HOST_PORT:-4060}:4060"
     labels:
       service_name: "caroline-audio-worker"
+    env_file:
+      - .env
     environment:
       - IS_DOCKER=true
       - PORT=4060
       - REDIS_URL=redis://redis:6379
-      - ASSEMBLYAI_API_KEY=${ASSEMBLYAI_API_KEY}
       - SERVICE_NAME=caroline-audio-worker
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
       - MEDIASOUP_LISTEN_IP=0.0.0.0

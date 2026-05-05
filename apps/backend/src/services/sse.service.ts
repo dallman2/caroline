@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { logger } from '@caroline/shared';
+import { logger, TranscriptionEvent } from '@caroline/shared';
 
 export class SseService {
   private clients: Map<string, Set<Response>> = new Map(); // lobbyId -> Set of Responses
@@ -25,7 +25,7 @@ export class SseService {
     });
   }
 
-  broadcast(lobbyId: string, event: string, data: any) {
+  broadcast(lobbyId: string, event: string, data: unknown) {
     const lobbyClients = this.clients.get(lobbyId);
     if (!lobbyClients) return;
 
@@ -36,7 +36,7 @@ export class SseService {
     }
   }
 
-  broadcastUtterance(lobbyId: string, utterance: any) {
+  broadcastUtterance(lobbyId: string, utterance: TranscriptionEvent) {
     this.broadcast(lobbyId, 'utterance', utterance);
   }
 }

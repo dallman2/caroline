@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { IngressService, type IngressType } from '../services/ingress.service';
 
 /**
@@ -23,9 +23,9 @@ export function useAmbientIngress(lobbyId: string) {
     return () => clearInterval(interval);
   }, [ingressService]);
 
-  const sendAmbient = (type: IngressType, content: any) => {
+  const sendAmbient = useCallback((type: IngressType, content: any) => {
     ingressService.sendTelemetry(type, content);
-  };
+  }, [ingressService]);
 
   return { sendAmbient };
 }

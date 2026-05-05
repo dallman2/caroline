@@ -1,5 +1,5 @@
 import * as Automerge from '@automerge/automerge';
-import { logger } from '@caroline/shared';
+import { logger, LobbyDoc } from '@caroline/shared';
 import { LobbyRepository } from '../db/lobby.repository';
 
 export interface HistoricalSnapshot {
@@ -83,7 +83,7 @@ export class AutomergeService {
   /**
    * Saves a document snapshot to the database.
    */
-  async saveSnapshot(lobbyId: string, doc: Automerge.Doc<any>): Promise<void> {
+  async saveSnapshot(lobbyId: string, doc: Automerge.Doc<LobbyDoc>): Promise<void> {
     const binary = Automerge.save(doc);
     const base64 = Buffer.from(binary).toString('base64');
 
@@ -96,7 +96,7 @@ export class AutomergeService {
   /**
    * Loads a document snapshot from the database.
    */
-  async loadSnapshot(lobbyId: string): Promise<Automerge.Doc<any> | null> {
+  async loadSnapshot(lobbyId: string): Promise<Automerge.Doc<LobbyDoc> | null> {
     const lobby = await this.lobbyRepo.findById(lobbyId);
     if (!lobby || !lobby.automergeSnapshot) {
       logger.debug('No snapshot found for lobby', { lobbyId });
@@ -105,7 +105,7 @@ export class AutomergeService {
 
     const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
     logger.debug('Loaded Automerge snapshot', { lobbyId });
-    return Automerge.load(binary);
+    return Automerge.load(binary) as Automerge.Doc<LobbyDoc>;
   }
 
   /**

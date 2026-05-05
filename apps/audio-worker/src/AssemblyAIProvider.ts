@@ -28,10 +28,23 @@ export class AssemblyAIProvider {
     try {
       const transcript = await this.client.transcripts.transcribe({
         audio: audioBuffer,
-        language_code: 'en'
+        language_code: 'en',
+        speech_models: ['universal-3-pro']
       });
 
-      if (!transcript.text) return [];
+      if (!transcript.text) {
+        logger.debug('AssemblyAI returned empty transcript', { extra: { lobbyId, participantId } });
+        return [];
+      }
+
+      logger.info('AssemblyAI transcription success', { 
+        extra: { 
+          lobbyId, 
+          participantId, 
+          textLength: transcript.text.length,
+          confidence: transcript.confidence
+        } 
+      });
 
       return [{
         text: transcript.text,

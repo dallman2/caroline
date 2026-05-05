@@ -27,3 +27,13 @@ export interface NormalizedProfile {
   displayName: string;
   avatarUrl?: string;
 }
+
+/**
+ * JWT payload for Caroline authentication tokens
+ */
+export interface JWTPayload {
+  sub: string; // user.id
+  email: string;
+  iat?: number;
+  exp?: number;
+}

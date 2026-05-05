@@ -6,15 +6,19 @@ export default defineConfig({
   dts: false,
   clean: true,
   noExternal: [
-    /@caroline\/.*/
-  ],
-  external: [
+    /@caroline\/.*/,
     'express',
     'ioredis',
     'dotenv',
     'assemblyai',
     'prism-media',
     'axios',
-    '@discordjs/opus'
+    'wavefile',
+    'prom-client',
+    'ws'
+  ],
+  external: [
+    '@discordjs/opus',
+    'ffmpeg-static'
   ],
 });

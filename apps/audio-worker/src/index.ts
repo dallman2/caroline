@@ -1,6 +1,7 @@
 import './env';
 import express from 'express';
-import { initTracer, logger } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { initTracer } from '@caroline/shared/node';
 import { TranscriptionManager } from './TranscriptionManager';
 import { AssemblyAIProvider } from './AssemblyAIProvider';
 import { register } from 'prom-client';

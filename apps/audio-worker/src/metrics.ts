@@ -32,3 +32,9 @@ export const utteranceLatency = new Histogram({
   help: 'Time from audio reception to utterance delivery',
   buckets: [0.1, 0.5, 1, 2, 5]
 });
+
+export const rtpParseErrors = new Counter({
+  name: 'audio_worker_rtp_parse_errors_total',
+  help: 'Total number of RTP packets that could not be parsed',
+  labelNames: ['reason']
+});
