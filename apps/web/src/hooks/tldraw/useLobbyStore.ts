@@ -26,20 +26,24 @@ export function useLobbyStore(lobbyId: string) {
 
     // 1. Sync Automerge -> tldraw
     const unsubscribeSync = syncService.subscribe((doc) => {
-      if (!doc.records) {
+      if (!doc.whiteboard || !doc.whiteboard.records) {
         syncService.change((d) => {
-          d.records = {};
-          d.meta = {
-            lobbyId,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
+          if (!d.whiteboard) {
+            d.whiteboard = {
+              records: {},
+              meta: {
+                lobbyId,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              }
+            };
+          }
         });
         return;
       }
 
       // Bulk update tldraw store with records from Automerge
-      const recordsToPut = Object.values(doc.records) as TLRecord[];
+      const recordsToPut = Object.values(doc.whiteboard.records) as TLRecord[];
       if (recordsToPut.length > 0) {
         store.mergeRemoteChanges(() => {
           store.put(recordsToPut);
@@ -54,19 +58,23 @@ export function useLobbyStore(lobbyId: string) {
       if (event.source !== 'user') return;
 
       syncService.change((doc) => {
+        if (!doc.whiteboard) {
+           doc.whiteboard = { records: {}, meta: { lobbyId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } };
+        }
+        
         // Handle additions and updates
         Object.values(event.changes.added).forEach((record) => {
-          doc.records[record.id] = record as TLRecord;
+          doc.whiteboard.records[record.id] = record as TLRecord;
         });
         Object.values(event.changes.updated).forEach(([_from, to]) => {
-          doc.records[to.id] = to as TLRecord;
+          doc.whiteboard.records[to.id] = to as TLRecord;
         });
         // Handle removals
         Object.values(event.changes.removed).forEach((record) => {
-          delete doc.records[record.id];
+          delete doc.whiteboard.records[record.id];
         });
         
-        doc.meta.updatedAt = new Date().toISOString();
+        doc.whiteboard.meta.updatedAt = new Date().toISOString();
       });
     }, { scope: 'document' });
 

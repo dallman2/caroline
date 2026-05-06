@@ -40,7 +40,7 @@ export interface ApiContract {
 
   '/api/v1/lobby/:id/stream': {
     POST: {
-      body: any; // Metadata to append
+      body: unknown; // Metadata to append
       response: {
         status: 'accepted';
         lobby_id: string;
@@ -55,7 +55,7 @@ export interface ApiContract {
         lobby_id: string;
         windowMs: number;
         count: number;
-        data: any[];
+        data: unknown[];
       };
     };
   };
@@ -64,7 +64,7 @@ export interface ApiContract {
     POST: {
       body: {
         type: string;
-        content: any;
+        content: unknown;
       };
       response: { status: 'accepted' };
     };
@@ -84,7 +84,7 @@ export interface ApiContract {
         lobbyId: string;
         producerId: string;
         participantId: string;
-        rtpParameters: any;
+        rtpParameters: unknown;
       };
       response: {
         ip: string;

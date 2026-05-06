@@ -12,13 +12,13 @@ initTracer('caroline-audio-worker');
 const app = express();
 app.use(express.json());
 
-const PORT = process.env.PORT || 4060;
+const PORT = process.env['PORT'] || 4060;
 
 let transcriptionManager: TranscriptionManager;
 
 async function init() {
   // Initialize Transcription Manager
-  const transcriptionProvider = new AssemblyAIProvider(process.env.ASSEMBLYAI_API_KEY || '');
+  const transcriptionProvider = new AssemblyAIProvider(process.env['ASSEMBLYAI_API_KEY'] || '');
   transcriptionManager = new TranscriptionManager(transcriptionProvider);
 
   // Health check

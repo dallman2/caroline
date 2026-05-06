@@ -2,7 +2,7 @@ import { WebRtcService } from './webrtc.service';
 import { SseService } from './sse.service';
 import { logger } from '@caroline/shared';
 import Redis from 'ioredis';
-import { Producer } from 'mediasoup/node/lib/types';
+import * as mediasoup from 'mediasoup';
 import { createInternalClient } from './api.client';
 import * as dns from 'node:dns/promises';
 
@@ -14,32 +14,41 @@ export class TranscriptionService {
     private webrtcService: WebRtcService,
     private sseService: SseService
   ) {
-    const audioWorkerUrl = process.env.AUDIO_WORKER_URL || 'http://localhost:4060';
+    logger.info('Initializing TranscriptionService...');
+    const audioWorkerUrl = process.env['AUDIO_WORKER_URL'] || 'http://localhost:4060';
     this.workerClient = createInternalClient(audioWorkerUrl);
-    this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+    this.redis = new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379');
 
     // Subscribe to transcription utterances from the audio worker
-    const sub = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
-    sub.subscribe('transcription:utterance');
+    const sub = new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379');
+    sub.on('error', (err) => logger.error('Redis subscription error in TranscriptionService', { error: err }));
+    
+    void sub.subscribe('transcription:utterance');
     sub.on('message', (channel, message) => {
       if (channel === 'transcription:utterance') {
-        const utterance = JSON.parse(message);
-        this.sseService.broadcastUtterance(utterance.lobbyId, utterance);
+        try {
+          const utterance = JSON.parse(message) as Record<string, unknown> & { lobbyId: string, text: string };
+          logger.debug('Received utterance from Redis', { lobbyId: utterance.lobbyId, textLength: utterance.text.length });
+          this.sseService.broadcastUtterance(utterance.lobbyId, utterance as any);
+        } catch (e) {
+          logger.error('Failed to process utterance from Redis', { error: e as Error, message });
+        }
       }
     });
 
     this.webrtcService.on('newproducer', ({ producer, lobbyId }) => {
       if (producer.kind === 'audio') {
         this.handleAudioProducer(producer, lobbyId).catch(err => {
-            logger.error('Error in handleAudioProducer delegation', { error: { message: err.message } });
+            const error = err as Error;
+            logger.error('Error in handleAudioProducer delegation', { error: { message: error.message }, lobbyId, producerId: producer.id });
         });
       }
     });
   }
 
-  private async handleAudioProducer(producer: Producer, lobbyId: string) {
+  private async handleAudioProducer(producer: mediasoup.types.Producer, lobbyId: string) {
     try {
-      const participantId = (producer.appData.userId as string) || producer.id;
+      const participantId = (producer.appData['userId'] as string | undefined) || producer.id;
       
       logger.info(`Notifying Audio Worker to start transcription`, { 
         extra: { producerId: producer.id, lobbyId, participantId } 
@@ -55,49 +64,52 @@ export class TranscriptionService {
           participantId,
           rtpParameters: producer.rtpParameters
         }
-      });
+      }) as { ip: string; port: number };
 
       const { ip, port } = response;
+      logger.debug('Audio worker responded with transport info', { workerIp: ip, workerPort: port, producerId: producer.id });
 
       // Create a PlainTransport on OUR side to pipe the media to the worker
       const router = await this.webrtcService.getOrCreateRouter(lobbyId);
       const transport = await router.createPlainTransport({
-        listenIp: { ip: '0.0.0.0', announcedIp: process.env.MEDIASOUP_ANNOUNCED_IP || '127.0.0.1' },
-        rtcpMux: true,
+        // Bind to all interfaces. In container environments, 0.0.0.0 is usually best.
+        listenIp: { ip: '0.0.0.0', announcedIp: process.env['MEDIASOUP_ANNOUNCED_IP'] || '127.0.0.1' },
+        rtcpMux: false, // Set to false to simplify; worker doesn't use RTCP
         comedia: false,
       });
 
       let resolvedIp = ip;
-      try {
-        const lookup = await dns.lookup(ip);
-        resolvedIp = lookup.address;
-        logger.debug(`Resolved audio-worker hostname ${ip} to ${resolvedIp}`);
-      } catch (err: any) {
-        logger.error(`Failed to resolve ${ip}`, { error: { message: err.message } });
+      if (ip !== '127.0.0.1' && ip !== 'localhost') {
+        try {
+          const lookup = await dns.lookup(ip);
+          resolvedIp = lookup.address;
+          logger.debug(`Resolved audio-worker hostname ${ip} to ${resolvedIp}`);
+        } catch (err) {
+          const error = err as Error;
+          logger.error(`Failed to resolve ${ip}, using as is`, { error: { message: error.message } });
+        }
       }
 
       // Connect to the Audio Worker's UDP port
+      logger.info(`Connecting PlainTransport to worker`, { ip: resolvedIp, port, transportId: transport.id });
       await transport.connect({
         ip: resolvedIp,
         port,
       });
 
       // Consume the producer and pipe it to the PlainTransport
-      const opusCodec = producer.rtpParameters.codecs.find(c => c.mimeType.toLowerCase() === 'audio/opus');
+      const opusCodec = producer.rtpParameters.codecs.find((c: any) => c.mimeType.toLowerCase() === 'audio/opus');
 
-      // Use the router's audio-compatible header extensions so mediasoup
-      // properly negotiates them. The audio worker's RTP parser handles
-      // extension headers per RFC 3550, so they are safe to include.
       const routerCapabilities = router.rtpCapabilities;
       const audioExtensions = (routerCapabilities.headerExtensions || []).filter(
-        ext => ext.kind === 'audio' || ext.kind === undefined
+        (ext: any) => ext.kind === 'audio' || ext.kind === undefined
       );
 
       const consumer = await transport.consume({
         producerId: producer.id,
         rtpCapabilities: {
-          codecs: opusCodec ? [opusCodec] : producer.rtpParameters.codecs,
-          headerExtensions: audioExtensions,
+          codecs: (opusCodec ? [opusCodec] : producer.rtpParameters.codecs) as unknown as mediasoup.types.RtpCodecCapability[],
+          headerExtensions: audioExtensions as any[],
         },
       });
 
@@ -108,12 +120,13 @@ export class TranscriptionService {
           kind: consumer.kind,
           type: consumer.type,
           paused: consumer.paused,
-          headerExtensions: consumer.rtpParameters.headerExtensions?.length ?? 0,
         }
       });
       
       // Ensure the consumer is actively flowing
-      await consumer.resume();
+      if (consumer.paused) {
+        await consumer.resume();
+      }
       
       consumer.on('transportclose', () => {
         logger.info(`Consumer transport closed`, { extra: { consumerId: consumer.id } });
@@ -121,6 +134,7 @@ export class TranscriptionService {
       
       consumer.on('producerclose', () => {
         logger.info(`Consumer producer closed`, { extra: { consumerId: consumer.id } });
+        transport.close();
       });
       
       consumer.on('producerpause', () => {
@@ -132,21 +146,24 @@ export class TranscriptionService {
       });
 
       producer.on('@close', () => {
-        this.workerClient('/transcribe/stop', {
+        logger.info('Producer closed, notifying audio worker', { producerId: producer.id });
+        void this.workerClient('/transcribe/stop', {
           method: 'POST',
           params: {},
           body: {
             producerId: producer.id
           }
         }).catch(err => {
-          logger.error('Failed to notify Audio Worker to stop transcription', { error: { message: err.message } });
+          const error = err as Error;
+          logger.error('Failed to notify Audio Worker to stop transcription', { error: { message: error.message } });
         });
         transport.close();
       });
 
-      logger.info(`Audio producer ${producer.id} piped to worker at ${ip}:${port}`);
+      logger.info(`Audio producer ${producer.id} piped to worker at ${resolvedIp}:${port}`);
 
-    } catch (error: any) {
+    } catch (err) {
+      const error = err as Error;
       logger.error('Error handling audio producer for transcription delegation', {
         error: { message: error.message },
         extra: { producerId: producer.id, lobbyId }

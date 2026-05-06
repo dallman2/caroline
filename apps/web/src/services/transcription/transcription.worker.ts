@@ -4,7 +4,8 @@ import { pipeline, env } from '@huggingface/transformers';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-let transcriptionPipeline: any = null;
+type TransformerPipeline = (...args: any[]) => Promise<any>;
+let transcriptionPipeline: TransformerPipeline | null = null;
 let isInitializing = false;
 let isProcessing = false;
 let language = 'en';
@@ -37,21 +38,21 @@ async function initPipeline() {
     transcriptionPipeline = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-small', {
       device: 'webgpu',
       dtype: 'fp16', 
-      progress_callback: (info: any) => {
-        if (info.status === 'progress') {
-          const progress = Math.round(info.progress);
+      progress_callback: (info: Record<string, unknown>) => {
+        if (info['status'] === 'progress') {
+          const progress = Math.round(info['progress'] as number);
           if (progress >= lastProgress + 10 || progress === 100) {
             lastProgress = progress;
             self.postMessage({ 
               type: 'status', 
               status: 'loading', 
-              message: `Downloading model: ${info.file} (${progress}%)`,
-              progress: info.progress
+              message: `Downloading model: ${info['file']} (${progress}%)`,
+              progress: info['progress']
             });
           }
         }
       }
-    });
+    }) as TransformerPipeline;
     self.postMessage({ type: 'status', status: 'ready', message: 'Whisper model ready.' });
   } catch (error) {
     console.error('Failed to initialize Whisper with WebGPU', error);
@@ -62,7 +63,7 @@ async function initPipeline() {
 }
 
 self.onmessage = async (event) => {
-  const { type, audio, language: lang } = event.data;
+  const { type, audio, language: lang } = event.data as { type: string; audio?: Float32Array; language?: string };
 
   if (type === 'init') {
     await initPipeline();
@@ -73,21 +74,23 @@ self.onmessage = async (event) => {
       const result = await transcriptionPipeline(audioBuffer, {
         language: language,
         task: 'transcribe',
-      });
+      }) as { text: string };
       self.postMessage({ type: 'final_result', text: result.text });
     }
   } else if (type === 'process' && audio) {
     updateBuffer(audio);
     samplesSinceLastInference += audio.length;
 
-    if (!transcriptionPipeline || isProcessing || samplesSinceLastInference < INFERENCE_FREQ_SAMPLES) {
+    const pipeline_ref = transcriptionPipeline;
+    if (!pipeline_ref || isProcessing || samplesSinceLastInference < INFERENCE_FREQ_SAMPLES) {
       return;
     }
 
     // 1. Hardware Noise Gate (VAD)
     let sum = 0;
     for (let i = 0; i < audio.length; i++) {
-      sum += audio[i] * audio[i];
+      const sample = audio[i];
+      if (sample !== undefined) sum += sample * sample;
     }
     const rms = Math.sqrt(sum / audio.length);
     
@@ -113,27 +116,34 @@ self.onmessage = async (event) => {
       let avgValue = 0;
       
       // Calculate DC offset (average value)
-      for (let i = 0; i < audioBuffer.length; i++) avgValue += audioBuffer[i];
+      for (let i = 0; i < audioBuffer.length; i++) {
+          const val = audioBuffer[i];
+          if (val !== undefined) avgValue += val;
+      }
       avgValue /= audioBuffer.length;
 
       for (let i = 0; i < audioBuffer.length; i++) {
-        const val = audioBuffer[i] - avgValue; // Remove DC offset
-        processedBuffer[i] = val;
-        const abs = Math.abs(val);
-        if (abs > maxAmp) maxAmp = abs;
+        const raw = audioBuffer[i];
+        if (raw !== undefined) {
+            const val = raw - avgValue; // Remove DC offset
+            processedBuffer[i] = val;
+            const abs = Math.abs(val);
+            if (abs > maxAmp) maxAmp = abs;
+        }
       }
 
       // Normalize if signal is strong enough, otherwise don't boost noise
       if (maxAmp > 0.02) {
         for (let i = 0; i < processedBuffer.length; i++) {
-          processedBuffer[i] /= maxAmp;
+          const val = processedBuffer[i];
+          if (val !== undefined) processedBuffer[i] = val / maxAmp;
         }
       }
 
       const startTime = performance.now();
       
       // 3. Tighter Inference with No-Speech Detection
-      const result = await transcriptionPipeline(processedBuffer, {
+      const result = await pipeline_ref(processedBuffer, {
         language: language,
         task: 'transcribe',
         return_timestamps: true,
@@ -145,7 +155,7 @@ self.onmessage = async (event) => {
         no_speech_threshold: 0.6,
         logprob_threshold: -1.0,
         condition_on_previous_text: false,
-      });
+      }) as { text: string; chunks?: Array<{ text: string; timestamp: [number, number | null] }> };
       
       const duration = performance.now() - startTime;
       const text = result?.text?.trim() || '';

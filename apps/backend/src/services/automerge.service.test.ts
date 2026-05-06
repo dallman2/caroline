@@ -51,7 +51,8 @@ describe('AutomergeService', () => {
     });
 
     it('should save a snapshot correctly', async () => {
-      await automergeService.saveSnapshot(LOBBY_ID, updatedDoc);
+      await automergeService.saveSnapshot(LOBBY_ID, updatedDoc as any);
+
       expect(mockLobbyRepo.update).toHaveBeenCalledWith(LOBBY_ID, {
         automergeSnapshot: base64
       });

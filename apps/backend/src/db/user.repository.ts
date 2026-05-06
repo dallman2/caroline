@@ -63,12 +63,17 @@ export class UserRepository {
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl,
         }).returning();
+        
+        if (!newUser) throw new Error('Failed to create user');
         user = newUser;
+        
         logger.info('Created new user', { 
           userId: user.id, 
           extra: { email: user.email } 
         });
       }
+
+      if (!user) throw new Error('User not found');
 
       // Link the identity
       await tx.insert(userIdentities).values({

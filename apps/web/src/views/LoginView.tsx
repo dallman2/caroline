@@ -28,14 +28,17 @@ export const LoginView: React.FC = () => {
           }
         } else {
           // Redirect to the most recent lobby
-          navigate(`/lobby/${lobbies[0].id}`);
-          return;
+          const firstLobby = lobbies[0];
+          if (firstLobby) {
+            navigate(`/lobby/${firstLobby.id}`);
+            return;
+          }
         }
         
         navigate('/');
       };
 
-      handlePostLogin();
+      void handlePostLogin();
     }
   }, [searchParams, login, navigate]);
 

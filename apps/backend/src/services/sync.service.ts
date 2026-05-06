@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
-import { logger, LobbyDoc } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import type { LobbyDoc, CreateNodeArgs, UpdateNodeArgs, LinkNodesArgs, GroupElementsArgs } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
 
 interface SSEClient {
@@ -8,6 +9,11 @@ interface SSEClient {
   userId: string;
   lobbyId: string;
   syncState: Automerge.SyncState;
+}
+
+export interface DistillerToolCall {
+  name: string;
+  args: CreateNodeArgs | UpdateNodeArgs | LinkNodesArgs | GroupElementsArgs;
 }
 
 export class SyncService {
@@ -21,6 +27,13 @@ export class SyncService {
   constructor(private automergeService: AutomergeService) {
     // Periodically persist dirty docs to PostgreSQL
     this.persistInterval = setInterval(() => this.persistDirtyDocs(), 30000);
+  }
+
+  /**
+   * Public method to get a document snapshot.
+   */
+  async getSnapshot(lobbyId: string): Promise<Automerge.Doc<LobbyDoc>> {
+    return this.getDoc(lobbyId);
   }
 
   /**
@@ -141,6 +154,33 @@ export class SyncService {
         }
       }
     }
+  }
+
+  /**
+   * Applies LLM-generated distillation updates to a document.
+   */
+  async applyDistillation(lobbyId: string, toolCalls: DistillerToolCall[]) {
+    const doc = await this.getDoc(lobbyId);
+    
+    // We import applyToolCall from @caroline/shared
+    const { applyToolCall } = await import('@caroline/shared');
+
+    const newDoc = Automerge.change(doc, (d) => {
+      if (!d.whiteboard) {
+        d.whiteboard = { records: {}, meta: { lobbyId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } };
+      }
+      for (const call of toolCalls) {
+        applyToolCall(d.whiteboard, call.name, call.args);
+      }
+    });
+
+    this.activeDocs.set(lobbyId, newDoc);
+    this.dirtyDocs.add(lobbyId);
+
+    logger.info('Applied distillation updates', { lobbyId, callCount: toolCalls.length });
+
+    // Broadcast the changes to all clients
+    await this.broadcast(lobbyId);
   }
 
   /**

@@ -16,6 +16,7 @@ import { createLobbyRouter } from './routes/lobby.routes';
 import { createIngressRouter } from './routes/ingress.routes';
 import { createWebRtcRouter } from './routes/webrtc.routes';
 import { createTranscriptRouter } from './routes/transcript.routes';
+import { createDistillerRouter } from './routes/distiller.routes';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 
 // Initialize tracing
@@ -64,7 +65,8 @@ export function createApp(
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
   app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService, authService));
-  app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService));
+  app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
+  app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
 
   app.get('/health', (req, res) => {
     res.json({
@@ -86,15 +88,15 @@ export function createApp(
 
     res.status(err.status || 500).json({
       error: 'Internal Server Error',
-      message: process.env.NODE_ENV === 'development' ? err.message : 'An unexpected error occurred'
+      message: process.env['NODE_ENV'] === 'development' ? err.message : 'An unexpected error occurred'
     });
   });
 
   return app;
 }
 
-if (process.env.NODE_ENV !== 'test') {
-  const port = process.env.PORT || 3000;
+if (process.env['NODE_ENV'] !== 'test') {
+  const port = process.env['PORT'] || 3000;
   
   const webrtcService = new WebRtcService();
   const app = createApp(
@@ -109,7 +111,7 @@ if (process.env.NODE_ENV !== 'test') {
     app.listen(port, () => {
       logger.info(`Caroline Backend listening on port ${port}`);
     });
-  }).catch(err => {
+  }).catch((err: any) => {
     logger.error('Failed to initialize WebRtcService', { error: { message: err.message } });
     process.exit(1);
   });

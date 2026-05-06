@@ -11,7 +11,6 @@ export default defineConfig({
     'ioredis',
     'dotenv',
     'assemblyai',
-    'prism-media',
     'axios',
     'wavefile',
     'prom-client',

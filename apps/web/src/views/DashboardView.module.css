@@ -68,3 +68,9 @@
   opacity: 0.5;
   letter-spacing: 0.0625rem;
 }
+
+.dialogContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}

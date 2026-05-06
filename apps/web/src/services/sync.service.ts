@@ -1,12 +1,12 @@
 import * as Automerge from '@automerge/automerge';
-import type { WhiteboardDoc } from '@caroline/shared';
+import type { LobbyDoc } from '@caroline/shared';
 import { AuthService } from './auth.service';
 import { apiClient } from './api.client';
 
-export type SyncCallback = (doc: Automerge.Doc<WhiteboardDoc>) => void;
+export type SyncCallback = (doc: Automerge.Doc<LobbyDoc>) => void;
 
 export class AutomergeSyncService {
-  private doc: Automerge.Doc<WhiteboardDoc>;
+  private doc: Automerge.Doc<LobbyDoc>;
   private syncState: Automerge.SyncState;
   private eventSource: EventSource | null = null;
   private callbacks: Set<SyncCallback> = new Set();
@@ -90,7 +90,7 @@ export class AutomergeSyncService {
   /**
    * Applies local changes to the document and initiates a sync.
    */
-  change(fn: (doc: WhiteboardDoc) => void) {
+  change(fn: (doc: LobbyDoc) => void) {
     this.doc = Automerge.change(this.doc, fn);
     this.notify();
     this.maybeSendSyncMessage();

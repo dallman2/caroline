@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
 import { Header } from '../components/Header';
 import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
 import { LobbyCard } from '../components/dashboard/LobbyCard';
 import styles from './DashboardView.module.css';
 
@@ -12,6 +13,8 @@ export const DashboardView: React.FC = () => {
   const [lobbies, setLobbies] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [newLobbyName, setNewLobbyName] = useState('My Whiteboard');
   const navigate = useNavigate();
 
   const fetchLobbies = async () => {
@@ -31,19 +34,20 @@ export const DashboardView: React.FC = () => {
   }, []);
 
   const handleCreateLobby = async () => {
+    if (!newLobbyName.trim()) return;
+    
     setIsCreating(true);
-    const name = prompt('Enter a name for your whiteboard:', 'My Whiteboard');
-    if (name) {
-      try {
-        const newLobby = await AuthService.createLobby(name);
-        if (newLobby) {
-          navigate(`/lobby/${newLobby.id}`);
-        }
-      } catch (error) {
-        console.error('Failed to create lobby:', error);
+    try {
+      const newLobby = await AuthService.createLobby(newLobbyName.trim());
+      if (newLobby) {
+        setIsDialogOpen(false);
+        navigate(`/lobby/${newLobby.id}`);
       }
+    } catch (error) {
+      console.error('Failed to create lobby:', error);
+    } finally {
+      setIsCreating(false);
     }
-    setIsCreating(false);
   };
 
   if (loading) {
@@ -75,8 +79,8 @@ export const DashboardView: React.FC = () => {
 
       <main className={styles.main}>
         <div className={styles.controlsBar}>
-          <Button onClick={handleCreateLobby} disabled={isCreating}>
-            {isCreating ? 'CREATING...' : '+ CREATE_NEW_LOBBY'}
+          <Button onClick={() => setIsDialogOpen(true)} disabled={isCreating}>
+            + CREATE_NEW_LOBBY
           </Button>
         </div>
 
@@ -96,6 +100,39 @@ export const DashboardView: React.FC = () => {
           )}
         </div>
       </main>
+
+      <Dialog
+        isOpen={isDialogOpen}
+        onClose={() => setIsDialogOpen(false)}
+        title="CREATE_NEW_WHITEBOARD"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setIsDialogOpen(false)} disabled={isCreating}>
+              CANCEL
+            </Button>
+            <Button onClick={handleCreateLobby} disabled={isCreating || !newLobbyName.trim()}>
+              {isCreating ? 'CREATING...' : 'INITIATE_LOBBY'}
+            </Button>
+          </>
+        }
+      >
+        <div className={styles.dialogContent}>
+          <label htmlFor="lobby-name">WHITEBOARD_DESIGNATION</label>
+          <input
+            id="lobby-name"
+            type="text"
+            value={newLobbyName}
+            onChange={(e) => setNewLobbyName(e.target.value)}
+            placeholder="Enter whiteboard name..."
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !isCreating && newLobbyName.trim()) {
+                handleCreateLobby();
+              }
+            }}
+          />
+        </div>
+      </Dialog>
     </div>
   );
 };

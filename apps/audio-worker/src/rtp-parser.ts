@@ -35,16 +35,16 @@ export function parseRtpHeader(
     return { ok: false, error: 'too_short' };
   }
 
-  const version = (msg[0] >> 6) & 0x03;
+  const version = (msg[0]! >> 6) & 0x03;
   if (version !== 2) {
     return { ok: false, error: 'bad_version' };
   }
 
-  const padding = (msg[0] >> 5) & 0x01;
-  const extensionBit = (msg[0] >> 4) & 0x01;
-  const csrcCount = msg[0] & 0x0f;
-  const marker = !!(msg[1] & 0x80);
-  const payloadType = msg[1] & 0x7f;
+  const padding = (msg[0]! >> 5) & 0x01;
+  const extensionBit = (msg[0]! >> 4) & 0x01;
+  const csrcCount = msg[0]! & 0x0f;
+  const marker = !!(msg[1]! & 0x80);
+  const payloadType = msg[1]! & 0x7f;
   const sequenceNumber = msg.readUInt16BE(2);
   const timestamp = msg.readUInt32BE(4);
   const ssrc = msg.readUInt32BE(8);
@@ -78,7 +78,7 @@ export function parseRtpHeader(
   // number of padding bytes (including itself). Must be >= 1.
   let paddingLength = 0;
   if (padding) {
-    paddingLength = msg[msg.length - 1];
+    paddingLength = msg[msg.length - 1]!;
     if (paddingLength === 0 || offset + paddingLength > msg.length) {
       return { ok: false, error: 'bad_padding' };
     }

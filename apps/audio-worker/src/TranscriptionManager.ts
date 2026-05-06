@@ -1,4 +1,4 @@
-import { opus } from 'prism-media';
+import { OpusEncoder } from '@discordjs/opus';
 import { AssemblyAIProvider } from './AssemblyAIProvider';
 import { logger } from '@caroline/shared';
 import dgram from 'dgram';
@@ -6,11 +6,12 @@ import Redis from 'ioredis';
 import { WaveFile } from 'wavefile';
 import { activeTranscriptions, rtpPacketsReceived, rtpParseErrors, decodingDuration, utteranceLatency } from './metrics';
 import { parseRtpHeader } from './rtp-parser';
+import { AUDIO_CONFIG, OPUS_FRAME_SIZE, DOWNSAMPLE_FACTOR, BYTES_PER_INPUT_SAMPLE, DOWNSAMPLE_STRIDE } from './audio-config';
 
 export class TranscriptionManager {
   private activeTranscriptionsMap: Map<string, {
     udpSocket: dgram.Socket;
-    decoder: any;
+    decoder: OpusEncoder;
     buffer: Buffer[];
     lastEmitTime: number;
     lobbyId: string;
@@ -18,12 +19,11 @@ export class TranscriptionManager {
   }> = new Map();
 
   private redis: Redis;
-  private readonly CHUNK_DURATION_MS = 4000;
 
   constructor(
     private transcriptionProvider: AssemblyAIProvider
   ) {
-    this.redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+    this.redis = new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379');
   }
 
   async startTranscription(
@@ -51,50 +51,31 @@ export class TranscriptionManager {
       logger.error('UDP Socket error', { error: { message: err.message }, extra: { producerId } });
     });
 
-    const decoder = new opus.Decoder({ frameSize: 960, channels: 2, rate: 48000 });
+    const decoder = new OpusEncoder(AUDIO_CONFIG.opus.sampleRate, AUDIO_CONFIG.opus.channels);
 
     const session = {
       udpSocket,
       decoder,
-      buffer: [],
+      buffer: [] as Buffer[],
       lastEmitTime: Date.now(),
       lobbyId,
       participantId
     };
 
-    decoder.on('error', (err: any) => {
-      logger.error('Opus decoder error', { 
-        error: { message: err.message }, 
-        extra: { producerId, lobbyId, participantId } 
-      });
-    });
-
-    let pcmCount = 0;
-    decoder.on('data', (pcm: Buffer) => {
-      pcmCount++;
-      if (pcmCount % 100 === 0) {
-         logger.debug(`Decoded ${pcmCount} PCM frames for producer ${producerId}`);
-      }
-      session.buffer.push(pcm);
-      
-      const now = Date.now();
-      if (now - session.lastEmitTime >= this.CHUNK_DURATION_MS) {
-        const totalSize = session.buffer.reduce((acc, b) => acc + b.length, 0);
-        logger.debug(`Emitting chunk for producer ${producerId}, frames: ${session.buffer.length}, total pcm bytes: ${totalSize}`);
-        this.emitChunk(producerId);
-      }
-    });
-
     let packetCount = 0;
-    let currentOpusPT = opusPT;
+    let decodeErrors = 0;
+    let decodedFrames = 0;
+    let currentOpusPT = 0; // Initialize to 0 to force locking on first audio packet
 
     udpSocket.on('message', (msg) => {
+      if (packetCount === 0) {
+        logger.info(`UDP Socket received first packet for producer ${producerId}!`, { size: msg.length });
+      }
       packetCount++;
       rtpPacketsReceived.inc();
 
       const endTimer = decodingDuration.startTimer();
       try {
-        // Parse RTP header using RFC 3550-compliant parser
         const parsed = parseRtpHeader(msg);
 
         if (!parsed.ok) {
@@ -109,47 +90,59 @@ export class TranscriptionManager {
 
         if (packetCount <= 5) {
           logger.debug(`RTP packet #${packetCount}: size=${msg.length}, PT=${payloadType}, offset=${payloadOffset}, padding=${paddingLength}, ext=${parsed.result.hasExtension}, csrc=${parsed.result.csrcCount}`);
-          logger.debug(`RTP header hex: ${msg.slice(0, Math.min(48, msg.length)).toString('hex')}`);
         }
 
-        // Ignore RTCP packets (PT 200-204)
-        if (payloadType >= 200 && payloadType <= 204) {
+        // On the first packet, lock the PT if it's not RTCP
+        if (packetCount === 1) {
+          if (payloadType >= 72 && payloadType <= 76) {
+             logger.debug(`First packet for ${producerId} is RTCP (PT=${payloadType}), waiting for audio to lock PT.`);
+          } else {
+             logger.info(`Locking Opus PT to ${payloadType} (negotiated: ${opusPT}) for producer ${producerId}`);
+             currentOpusPT = payloadType;
+          }
+        }
+
+        // If not locked yet, try to lock to the first non-RTCP packet
+        if (currentOpusPT === 0 && (payloadType < 72 || payloadType > 76)) {
+             logger.info(`Locked Opus PT to ${payloadType} after skipping RTCP for producer ${producerId}`);
+             currentOpusPT = payloadType;
+        }
+
+        // Skip non-Opus packets (RTCP shows up as PT 72-76 due to 7-bit field)
+        if (payloadType !== currentOpusPT) {
+          if (packetCount % 500 === 0) {
+            logger.debug(`Skipping non-Opus packet: PT=${payloadType}, expected=${currentOpusPT}`);
+          }
           return;
         }
 
-        // Log payload type changes
-        if (payloadType !== currentOpusPT) {
-          if (packetCount === 1 || packetCount % 100 === 0) {
-            logger.warn(`Payload type changed for producer ${producerId}: ${currentOpusPT} → ${payloadType}. Adapting.`);
-          }
-          currentOpusPT = payloadType;
-        }
-
         if (packetCount % 100 === 0) {
-          logger.debug(`Received ${packetCount} RTP packets for producer ${producerId}`);
+          logger.debug(`Received ${packetCount} RTP packets for producer ${producerId}, decoded=${decodedFrames}, errors=${decodeErrors}`);
         }
 
-        // Extract Opus payload
-        const opusPayload = msg.slice(payloadOffset, msg.length - paddingLength);
+        const opusPayload = Buffer.from(msg.slice(payloadOffset, msg.length - paddingLength));
 
-        if (packetCount <= 5) {
-          const tocByte = opusPayload[0];
-          logger.debug(`Opus payload: size=${opusPayload.length}, TOC=0x${tocByte.toString(16)}, hex=${opusPayload.slice(0, 8).toString('hex')}...`);
+        const pcm = decoder.decode(opusPayload);
+        decodedFrames++;
+
+        if (decodedFrames === 1) {
+          logger.info(`First successful decode for producer ${producerId}: pcm=${pcm.length} bytes`);
         }
 
-        const success = decoder.write(opusPayload);
-        if (!success && packetCount <= 10) {
-          logger.warn('Decoder write returned false (backpressure)');
+        session.buffer.push(pcm);
+
+        const now = Date.now();
+        if (now - session.lastEmitTime >= AUDIO_CONFIG.chunkDurationMs) {
+          this.emitChunk(producerId);
         }
       } catch (err: any) {
-        logger.error('Error decoding RTP packet', { error: { message: err.message } });
+        decodeErrors++;
+        if (decodeErrors <= 5) {
+          logger.warn(`Opus decode error #${decodeErrors} at packet ${packetCount}: ${err.message}`);
+        }
       } finally {
         endTimer();
       }
-    });
-
-    decoder.on('drain', () => {
-      logger.debug('Decoder drained');
     });
 
     this.activeTranscriptionsMap.set(producerId, session);
@@ -165,7 +158,7 @@ export class TranscriptionManager {
     }, 5000);
 
     return {
-      ip: process.env.MEDIASOUP_ANNOUNCED_IP || '127.0.0.1',
+      ip: process.env['MEDIASOUP_ANNOUNCED_IP'] || '127.0.0.1',
       port,
     };
   }
@@ -183,18 +176,15 @@ export class TranscriptionManager {
       return;
     }
 
-    if (pcmData.length % 4 !== 0) {
-      logger.warn(`PCM buffer length ${pcmData.length} not aligned to stereo sample boundary (4 bytes), may indicate decoder issues`);
+    if (pcmData.length % BYTES_PER_INPUT_SAMPLE !== 0) {
+      logger.warn(`PCM buffer length ${pcmData.length} not aligned to sample boundary (${BYTES_PER_INPUT_SAMPLE} bytes)`);
     }
 
-    // Downsample 48kHz Stereo to 16kHz Mono
-    // 48kHz → 16kHz = take every 3rd sample
-    // Stereo → Mono = take left channel only
-    // Each stereo sample pair = 4 bytes (2x int16). Stride = 3 pairs = 12 bytes input → 2 bytes output.
-    const outputSamples = Math.floor(pcmData.length / 12);
-    const mono16k = Buffer.alloc(outputSamples * 2);
+    const outputSamples = Math.floor(pcmData.length / DOWNSAMPLE_STRIDE);
+    const outBytesPerSample = AUDIO_CONFIG.output.bitDepth / 8;
+    const mono16k = Buffer.alloc(outputSamples * outBytesPerSample);
     let maxAmp = 0;
-    for (let i = 0, j = 0; i + 1 < pcmData.length && j + 1 < mono16k.length; i += 12, j += 2) {
+    for (let i = 0, j = 0; i + 1 < pcmData.length && j + 1 < mono16k.length; i += DOWNSAMPLE_STRIDE, j += outBytesPerSample) {
       const val = pcmData.readInt16LE(i);
       const absVal = Math.abs(val);
       if (absVal > maxAmp) maxAmp = absVal;
@@ -208,9 +198,10 @@ export class TranscriptionManager {
       return;
     }
 
-    // Create WAV buffer
+    // Create WAV buffer — pass Int16Array so wavefile treats each 16-bit value as one sample
+    const samples = new Int16Array(mono16k.buffer, mono16k.byteOffset, mono16k.length / outBytesPerSample);
     const wav = new WaveFile();
-    wav.fromScratch(1, 16000, '16', mono16k);
+    wav.fromScratch(AUDIO_CONFIG.output.channels, AUDIO_CONFIG.output.sampleRate, String(AUDIO_CONFIG.output.bitDepth), samples);
     const wavBuffer = Buffer.from(wav.toBuffer());
 
     if (wavBuffer.length > 44) {
@@ -248,7 +239,6 @@ export class TranscriptionManager {
       await this.emitChunk(producerId);
       
       session.udpSocket.close();
-      session.decoder.destroy();
       this.activeTranscriptionsMap.delete(producerId);
       activeTranscriptions.dec();
       logger.info(`Stopped transcription for producer ${producerId}`);

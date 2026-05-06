@@ -38,6 +38,8 @@ export class LobbyRepository {
         .values(data)
         .returning();
       
+      if (!lobby) throw new Error('Failed to create lobby');
+
       await tx.insert(lobbyMemberships)
         .values({
           lobbyId: lobby.id,

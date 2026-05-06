@@ -8,12 +8,13 @@ export interface LogPayload {
   lobby_id?: string;
   user_id?: string;
   userId?: string; // Adding camelCase to match DB field names in some contexts
-  extra?: Record<string, any>;
+  extra?: Record<string, unknown>;
   error?: {
     message: string;
     stack?: string;
     code?: string;
   };
+  [key: string]: unknown;
 }
 
 export type LogLevel = LogPayload['level'];

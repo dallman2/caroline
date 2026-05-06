@@ -5,7 +5,7 @@
   "main": "src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsup && node copy-wasm.js",
+    "build": "tsc --noEmit && tsup && node copy-wasm.js",
     "start": "node dist/index.js",
     "test": "vitest"
   },

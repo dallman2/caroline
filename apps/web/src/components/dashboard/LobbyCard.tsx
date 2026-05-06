@@ -24,7 +24,7 @@ export const LobbyCard: React.FC<LobbyCardProps> = ({ lobby, onJoin }) => {
       <div className={styles.meta}>
         <div className={styles.metaItem}>
           <span className={styles.label}>ID:</span>
-          <span className={styles.value}>{lobby.id.split('-')[0].toUpperCase()}</span>
+          <span className={styles.value}>{(lobby.id.split('-')[0] ?? '').toUpperCase()}</span>
         </div>
         <div className={styles.metaItem}>
           <span className={styles.label}>DATE:</span>

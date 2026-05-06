@@ -22,10 +22,11 @@ export function createLobbyRouter(
    */
   router.get('/', authMiddleware, async (req, res) => {
     try {
-      const lobbies = await lobbyRepository.findByMember(req.user!.id);
+      const userId = req.user!.id;
+      const lobbies = await lobbyRepository.findByMember(userId);
       res.json(lobbies);
     } catch (error) {
-      logger.error('Failed to list lobbies', { error: error as Error, userId: req.user!.id });
+      logger.error('Failed to list lobbies', { error: error as Error, userId: req.user?.id });
       res.status(500).json({ error: 'Internal server error' });
     }
   });
@@ -36,13 +37,14 @@ export function createLobbyRouter(
   router.post('/', authMiddleware, async (req, res) => {
     const { name } = req.body;
     try {
+      const userId = req.user!.id;
       const lobby = await lobbyRepository.create({
         name: name || 'New Whiteboard',
-        creatorId: req.user!.id
+        creatorId: userId
       });
       res.status(201).json(lobby);
     } catch (error) {
-      logger.error('Failed to create lobby', { error: error as Error, userId: req.user!.id });
+      logger.error('Failed to create lobby', { error: error as Error, userId: req.user?.id });
       res.status(500).json({ error: 'Internal server error' });
     }
   });
@@ -54,10 +56,13 @@ export function createLobbyRouter(
     const { id } = req.params;
     const metadata = req.body;
 
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
+
     try {
+      const userId = req.user!.id;
       await redisService.appendToStream(id, {
         ...metadata,
-        userId: req.user!.id,
+        userId: userId,
         lobbyId: id,
         timestamp: metadata.timestamp || new Date().toISOString()
       });
@@ -77,7 +82,9 @@ export function createLobbyRouter(
    */
   router.get('/:id/buffer', authMiddleware, async (req, res) => {
     const { id } = req.params;
-    const windowMs = parseInt(req.query.windowMs as string) || 5 * 60 * 1000;
+    const windowMs = parseInt(req.query['windowMs'] as string) || 5 * 60 * 1000;
+
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
 
     try {
       const buffer = await redisService.getBufferWindow(id, windowMs);
@@ -101,6 +108,7 @@ export function createLobbyRouter(
    */
   router.get('/:id/snapshot', authMiddleware, async (req, res) => {
     const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
 
     try {
       const doc = await automergeService.loadSnapshot(id);
@@ -127,6 +135,7 @@ export function createLobbyRouter(
    */
   router.post('/:id/invite', authMiddleware, async (req, res) => {
     const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
     try {
       const token = await authService.generateInviteToken(id);
       res.json({ token, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() });
@@ -142,7 +151,8 @@ export function createLobbyRouter(
   router.post('/join', authMiddleware, async (req, res) => {
     const { token } = req.body;
     try {
-      const lobbyId = await authService.acceptInvite(req.user!.id, token);
+      const userId = req.user!.id;
+      const lobbyId = await authService.acceptInvite(userId, token);
       res.json({ status: 'joined', lobbyId });
     } catch (error) {
       logger.error('Failed to join lobby', { error: error as Error });
@@ -155,6 +165,7 @@ export function createLobbyRouter(
    */
   router.delete('/:id/member/:userId', authMiddleware, async (req, res) => {
     const { id, userId } = req.params;
+    if (!id || !userId) return res.status(400).json({ error: 'Missing parameters' });
     try {
       await authService.revokeMembership(id, userId);
       syncService.kickUser(id, userId);

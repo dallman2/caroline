@@ -13,7 +13,7 @@ export class RedisService {
   private client: Redis;
 
   constructor(client?: Redis) {
-    this.client = client || new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+    this.client = client || new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379');
     
     this.client.on('error', (err) => {
       logger.error('Redis connection error', { error: err });
@@ -37,6 +37,7 @@ export class RedisService {
 
     // Maintain a window of ~10,000 events per lobby for the distiller
     const id = await this.client.xadd(streamKey, 'MAXLEN', '~', 10000, '*', ...record);
+    if (!id) throw new Error('Failed to append to stream');
     logger.debug('Appended to ambient stream', { lobbyId, userId: data.userId, streamId: id });
     return id;
   }
@@ -58,17 +59,23 @@ export class RedisService {
 
     return results.map(([id, fields]) => {
       const data: Record<string, string> = {};
-      for (let i = 0; i < fields.length; i += 2) {
-        data[fields[i]] = fields[i + 1];
+      if (fields) {
+        for (let i = 0; i < fields.length; i += 2) {
+          const key = fields[i];
+          const val = fields[i + 1];
+          if (key !== undefined && val !== undefined) {
+            data[key] = val;
+          }
+        }
       }
 
       return {
         id,
-        userId: data.userId,
+        userId: data.userId || '',
         lobbyId,
-        type: data.type as AmbientMetadata['type'],
-        content: data.content,
-        timestamp: data.timestamp
+        type: (data.type || 'transcript') as AmbientMetadata['type'],
+        content: data.content || '',
+        timestamp: data.timestamp || ''
       } as AmbientMetadata;
     });
   }
@@ -87,17 +94,23 @@ export class RedisService {
     return results.map(([id, fields]) => {
       // Redis returns fields as [key1, val1, key2, val2...]
       const data: Record<string, string> = {};
-      for (let i = 0; i < fields.length; i += 2) {
-        data[fields[i]] = fields[i + 1];
+      if (fields) {
+        for (let i = 0; i < fields.length; i += 2) {
+          const key = fields[i];
+          const val = fields[i + 1];
+          if (key !== undefined && val !== undefined) {
+            data[key] = val;
+          }
+        }
       }
 
       return {
         id, // The Redis Stream ID (timestamp-seq)
-        userId: data.userId,
+        userId: data.userId || '',
         lobbyId,
-        type: data.type as AmbientMetadata['type'],
-        content: data.content,
-        timestamp: data.timestamp
+        type: (data.type || 'transcript') as AmbientMetadata['type'],
+        content: data.content || '',
+        timestamp: data.timestamp || ''
       } as AmbientMetadata;
     });
   }

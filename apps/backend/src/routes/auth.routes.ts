@@ -23,7 +23,7 @@ export function createAuthRouter(authService: AuthService): Router {
           return decoded;
         }
       } catch (e) {
-        logger.error('Failed to decode state for frontend URL', { error: e });
+        logger.error('Failed to decode state for frontend URL', { error: e as any });
       }
     }
 
@@ -41,14 +41,14 @@ export function createAuthRouter(authService: AuthService): Router {
     }
 
     // 4. Fallback
-    return process.env.FRONTEND_URL || 'http://localhost:5050';
+    return process.env['FRONTEND_URL'] || 'http://localhost:5050';
   };
 
   const getCallbackUrl = (req: Request, provider: string) => {
     // Check for explicit callback URLs in environment
     const envUrl = provider === 'google' 
-      ? (process.env.BACKEND_GOOGLE_CALLBACK_URL || process.env.GOOGLE_CALLBACK_URL)
-      : (process.env.BACKEND_GITHUB_CALLBACK_URL || process.env.GITHUB_CALLBACK_URL);
+      ? (process.env['BACKEND_GOOGLE_CALLBACK_URL'] || process.env['GOOGLE_CALLBACK_URL'])
+      : (process.env['BACKEND_GITHUB_CALLBACK_URL'] || process.env['GITHUB_CALLBACK_URL']);
       
     if (envUrl && envUrl.startsWith('http')) {
       return envUrl;
@@ -67,12 +67,12 @@ export function createAuthRouter(authService: AuthService): Router {
     const callbackURL = getCallbackUrl(req, 'google');
     
     logger.debug('Initiating Google login', { callbackURL, frontendUrl });
-    passport.authenticate('google', { scope: ['profile', 'email'], state, callbackURL })(req, res, next);
+    passport.authenticate('google', { scope: ['profile', 'email'], state, callbackURL } as any)(req, res, next);
   });
   
   router.get('/google/callback', (req, res, next) => {
     const callbackURL = getCallbackUrl(req, 'google');
-    passport.authenticate('google', { session: false, callbackURL })(req, res, next);
+    passport.authenticate('google', { session: false, callbackURL } as any)(req, res, next);
   }, (req, res) => {
     const frontendUrl = getFrontendUrl(req);
     const token = authService.generateToken(req.user as User);
@@ -86,12 +86,12 @@ export function createAuthRouter(authService: AuthService): Router {
     const callbackURL = getCallbackUrl(req, 'github');
 
     logger.debug('Initiating GitHub login', { callbackURL, frontendUrl });
-    passport.authenticate('github', { scope: ['user:email'], state, callbackURL })(req, res, next);
+    passport.authenticate('github', { scope: ['user:email'], state, callbackURL } as any)(req, res, next);
   });
 
   router.get('/github/callback', (req, res, next) => {
     const callbackURL = getCallbackUrl(req, 'github');
-    passport.authenticate('github', { session: false, callbackURL })(req, res, next);
+    passport.authenticate('github', { session: false, callbackURL } as any)(req, res, next);
   }, (req, res) => {
     const frontendUrl = getFrontendUrl(req);
     const token = authService.generateToken(req.user as User);
@@ -102,7 +102,7 @@ export function createAuthRouter(authService: AuthService): Router {
     const authHeader = req.headers.authorization;
     if (!authHeader) return res.status(401).json({ error: 'No token provided' });
 
-    const token = authHeader.split(' ')[1];
+    const token = authHeader.split(' ')[1] as string;
     try {
       const payload = authService.verifyToken(token);
       const user = await authService.getUserById(payload.sub);

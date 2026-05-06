@@ -21,13 +21,14 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
         const audioInputs = allDevices.filter(d => d.kind === 'audioinput' && d.deviceId);
         setDevices(audioInputs);
         if (audioInputs.length > 0 && !selectedDeviceId) {
-          setSelectedDeviceId(audioInputs[0].deviceId);
+          const first = audioInputs[0];
+          if (first) setSelectedDeviceId(first.deviceId);
         }
       } catch (e) {
         console.error('Failed to list devices', e);
       }
     }
-    getDevices();
+    void getDevices();
   }, [selectedDeviceId]);
 
   const service = useMemo(() => {
@@ -51,14 +52,16 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
   useEffect(() => {
     const unsubscribeTranscript = service.onTranscript((event) => {
       setTranscripts((prev) => {
-        // With rolling buffer, we always treat the latest result as an interim update
-        // until we detect a significant pause or the user stops.
-        // For now, let's replace the last entry if it's from the same session.
         const lastEntry = prev[prev.length - 1];
-        if (lastEntry && !lastEntry.isFinal && lastEntry.speaker === event.speaker) {
-          return [...prev.slice(0, -1), event];
+        if (lastEntry && lastEntry.speaker === event.speaker) {
+          return [...prev.slice(0, -1), {
+            ...lastEntry,
+            text: lastEntry.text + ' ' + event.text,
+            timestamp: event.timestamp,
+            isFinal: event.isFinal,
+          }];
         }
-        return [...prev, event].slice(-10);
+        return [...prev, event].slice(-50);
       });
     });
 

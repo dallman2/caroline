@@ -14,7 +14,12 @@ export function createIngressRouter(redisService: RedisService, authService: Aut
    */
   router.post('/lobby/:id/telemetry', authMiddleware, async (req, res) => {
     const lobbyId = req.params.id;
-    const userId = req.user!.id;
+    const user = req.user;
+    
+    if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+
+    const userId = user.id;
     const { type, content } = req.body;
 
     if (!type || !content) {

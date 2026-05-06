@@ -5,7 +5,7 @@
   "main": "src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsup",
+    "build": "tsc --noEmit && tsup",
     "start": "node dist/index.js",
     "test": "vitest"
   },

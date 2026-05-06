@@ -11,7 +11,7 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
     try {
       const { lobbyId } = req.params;
       const capabilities = await webrtcService.getRouterRtpCapabilities(lobbyId);
-      res.json(capabilities);
+      res.json({ routerRtpCapabilities: capabilities });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

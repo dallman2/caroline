@@ -1,6 +1,6 @@
 import type { LogLevel, LogPayload } from './types';
 
-const serviceName = process.env.SERVICE_NAME || 'unknown-service';
+const serviceName = process.env['SERVICE_NAME'] || 'unknown-service';
 
 /**
  * A lightweight wrapper around console.log to enforce structured JSON output
