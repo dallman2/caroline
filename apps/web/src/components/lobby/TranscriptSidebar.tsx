@@ -6,6 +6,7 @@ interface TranscriptEntry {
   text: string;
   isFinal: boolean;
   speaker?: string;
+  timestamp?: string | number;
 }
 
 interface TranscriptSidebarProps {
@@ -60,7 +61,7 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
           <div key={i} className={styles.entry}>
             <div className={styles.meta}>
               <span className={styles.timestamp}>
-                {new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                {new Date(t.timestamp ? Number(t.timestamp) : Date.now()).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
               <span className={`${styles.tag} ${t.speaker === userId ? styles.user : ''}`}>
                 [{t.speaker === userId ? 'SELF' : 'PEER'}]

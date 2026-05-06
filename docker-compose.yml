@@ -70,6 +70,8 @@ services:
       - IS_DOCKER=true
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
+      - BACKEND_URL=http://backend:4050
+      - DISTILLER_PSK=caroline-internal-secret
       - SERVICE_NAME=caroline-distiller
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
     depends_on:

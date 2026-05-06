@@ -13,7 +13,14 @@ export function createSyncRouter(syncService: SyncService, authService: AuthServ
    */
   router.get('/lobby/:id/connect', authMiddleware, async (req, res) => {
     const lobbyId = req.params.id;
-    const userId = req.user!.id;
+    const user = req.user;
+
+    if (!lobbyId || !user) {
+      res.status(400).json({ error: 'Missing lobby ID or unauthorized' });
+      return;
+    }
+
+    const userId = user.id;
 
     // Set SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
@@ -47,7 +54,14 @@ export function createSyncRouter(syncService: SyncService, authService: AuthServ
    */
   router.post('/lobby/:id/sync', authMiddleware, (req, res) => {
     const lobbyId = req.params.id;
-    const userId = req.user!.id;
+    const user = req.user;
+    
+    if (!lobbyId || !user) {
+      res.status(400).json({ error: 'Missing lobby ID or unauthorized' });
+      return;
+    }
+
+    const userId = user.id;
     
     try {
       // Body will be binary from client, base64 encoded for JSON or raw

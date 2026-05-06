@@ -63,13 +63,13 @@ describe('AuthService', () => {
       const githubProfile = {
         provider: 'github',
         id: 'github-id-456',
+        displayName: 'GitHub User',
         emails: [{ value: 'github@example.com' }],
         username: 'githubuser',
         photos: [{ value: 'https://github.com/photo.png' }]
       };
 
-      const user = await authService.handleSSOCallback(githubProfile);
-      
+      const user = await authService.handleSSOCallback(githubProfile as any);
       expect(user).toEqual(mockUser);
       expect(mockUserRepo.findOrCreateFromProfile).toHaveBeenCalledWith({
         provider: 'github',

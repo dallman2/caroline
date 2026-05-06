@@ -72,65 +72,75 @@ export class TranscriptionService {
 
       // 1. Get Router Capabilities
       console.log('[TranscriptionService] Fetching router capabilities...');
-      const { data: routerRtpCapabilities } = await axios.get(`/api/v1/webrtc/${this.lobbyId}/capabilities`, { headers });
+      const { data: routerRtpCapabilities } = await axios.get<{ routerRtpCapabilities: mediasoupTypes.RtpCapabilities }>(`/api/v1/webrtc/${this.lobbyId}/capabilities`, { headers });
       console.log('[TranscriptionService] Router capabilities received');
 
       // 2. Initialize Mediasoup Device
       this.device = new Device();
-      await this.device.load({ routerRtpCapabilities });
+      await this.device.load({ routerRtpCapabilities: routerRtpCapabilities.routerRtpCapabilities });
       console.log('[TranscriptionService] Mediasoup device loaded');
 
       // 3. Create Server-side Transport
-      const { data: transportInfo } = await axios.post(`/api/v1/webrtc/${this.lobbyId}/transport`, {}, { headers });
+      const { data: transportInfo } = await axios.post<mediasoupTypes.TransportOptions>(`/api/v1/webrtc/${this.lobbyId}/transport`, {}, { headers });
       console.log('[TranscriptionService] Server transport created', { transportId: transportInfo.id });
 
       // 4. Create Client-side Send Transport
       this.transport = this.device.createSendTransport(transportInfo);
 
-      this.transport.on('connect', async ({ dtlsParameters }: { dtlsParameters: mediasoupTypes.DtlsParameters }, callback: () => void, errback: (error: Error) => void) => {
-        try {
-          console.log('[TranscriptionService] Connecting transport...');
-          await axios.post(`/api/v1/webrtc/transport/${this.transport!.id}/connect`, { dtlsParameters }, { headers });
-          console.log('[TranscriptionService] Transport connected');
-          callback();
-        } catch (error: any) {
-          console.error('[TranscriptionService] Transport connection failed', error);
-          errback(error);
-        }
+      this.transport.on('connect', ({ dtlsParameters }: { dtlsParameters: mediasoupTypes.DtlsParameters }, callback: () => void, errback: (error: Error) => void) => {
+        const t = this.transport;
+        if (!t) return errback(new Error('Transport is missing'));
+        
+        console.log('[TranscriptionService] Connecting transport...');
+        axios.post(`/api/v1/webrtc/transport/${t.id}/connect`, { dtlsParameters }, { headers })
+          .then(() => {
+            console.log('[TranscriptionService] Transport connected');
+            callback();
+          })
+          .catch(err => {
+            console.error('[TranscriptionService] Transport connection failed', err);
+            errback(err instanceof Error ? err : new Error(String(err)));
+          });
       });
 
-      this.transport.on('produce', async ({ kind, rtpParameters, appData }: { kind: mediasoupTypes.MediaKind, rtpParameters: mediasoupTypes.RtpParameters, appData: Record<string, unknown> }, callback: (data: { id: string }) => void, errback: (error: Error) => void) => {
-        try {
-          console.log('[TranscriptionService] Starting production...', { kind });
-          const { data } = await axios.post(`/api/v1/webrtc/transport/${this.transport!.id}/produce`, {
+      this.transport.on('produce', ({ kind, rtpParameters, appData }: { kind: mediasoupTypes.MediaKind, rtpParameters: mediasoupTypes.RtpParameters, appData: Record<string, unknown> }, callback: (data: { id: string }) => void, errback: (error: Error) => void) => {
+        const t = this.transport;
+        if (!t) return errback(new Error('Transport is missing'));
+
+        console.log('[TranscriptionService] Starting production...', { kind });
+        axios.post<{ id: string }>(`/api/v1/webrtc/transport/${t.id}/produce`, {
             kind,
             rtpParameters,
             appData: { ...appData, lobbyId: this.lobbyId, userId: this.userId },
             lobbyId: this.lobbyId
-          }, { headers });
-          console.log('[TranscriptionService] Production started', { producerId: data.id });
-          callback({ id: data.id });
-        } catch (error: any) {
-          console.error('[TranscriptionService] Production failed', error);
-          errback(error);
-        }
+          }, { headers })
+          .then(({ data }) => {
+            console.log('[TranscriptionService] Production started', { producerId: data.id });
+            callback({ id: data.id });
+          })
+          .catch(err => {
+            console.error('[TranscriptionService] Production failed', err);
+            errback(err instanceof Error ? err : new Error(String(err)));
+          });
       });
 
       // 5. Capture Audio and Produce
-      const baseAudioConstraints = { 
+      const baseAudioConstraints: MediaTrackConstraints = { 
         sampleRate: 16000, 
         channelCount: 1,
         echoCancellation: true,
         noiseSuppression: true
       };
       
-      const constraints = (deviceId && deviceId !== '') 
+      const constraints: MediaStreamConstraints = (deviceId && deviceId !== '') 
         ? { audio: { ...baseAudioConstraints, deviceId: { exact: deviceId } } } 
         : { audio: baseAudioConstraints };
         
       console.log('[TranscriptionService] Requesting mic access...', constraints);
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       const track = stream.getAudioTracks()[0];
+      if (!track) throw new Error('No audio track found in stream');
+
       console.log('[TranscriptionService] Mic access granted', { trackLabel: track.label });
       
       // We clone the track for the producer so that pausing the producer 
@@ -150,7 +160,8 @@ export class TranscriptionService {
 
       this.onStatusCallbacks.forEach(cb => cb('ready', 'Connected'));
       console.log('[TranscriptionService] Start sequence complete');
-    } catch (error: any) {
+    } catch (err) {
+      const error = err as Error;
       console.error('[TranscriptionService] Failed to start transcription', error);
       this.onStatusCallbacks.forEach(cb => cb('error', error.message || 'Connection failed'));
     }
@@ -160,7 +171,7 @@ export class TranscriptionService {
     if (volume > this.SILENCE_THRESHOLD) {
       if (!this.vadActive) {
         this.vadActive = true;
-        this.producer?.resume();
+        void this.producer?.resume();
         console.log('[TranscriptionService] VAD: Speech detected, resuming producer');
       }
       if (this.silenceTimer) {
@@ -171,7 +182,7 @@ export class TranscriptionService {
       if (this.vadActive && !this.silenceTimer) {
         this.silenceTimer = setTimeout(() => {
           this.vadActive = false;
-          this.producer?.pause();
+          void this.producer?.pause();
           console.log('[TranscriptionService] VAD: Silence detected, pausing producer');
           this.silenceTimer = null;
         }, this.SILENCE_DELAY);
@@ -182,6 +193,8 @@ export class TranscriptionService {
   private async setupVolumeMonitoring(stream: MediaStream) {
     try {
       const track = stream.getAudioTracks()[0];
+      if (!track) return;
+
       console.log('[TranscriptionService] Monitoring Track Diagnostics:', {
         label: track.label,
         enabled: track.enabled,
@@ -223,12 +236,13 @@ export class TranscriptionService {
       let iteration = 0;
       this.volumeInterval = setInterval(() => {
         iteration++;
-        if (this.analyser) {
-          this.analyser.getByteTimeDomainData(dataArray);
+        const a = this.analyser;
+        if (a) {
+          a.getByteTimeDomainData(dataArray);
           
           let sumOfSquares = 0;
           for (let i = 0; i < bufferLength; i++) {
-            const amplitude = (dataArray[i] - 128) / 128;
+            const amplitude = ((dataArray[i] ?? 128) - 128) / 128;
             sumOfSquares += amplitude * amplitude;
           }
           const rms = Math.sqrt(sumOfSquares / bufferLength);
@@ -256,17 +270,81 @@ export class TranscriptionService {
   }
 
 
+  private async fetchTranscriptionHistory(headers: Record<string, string>) {
+    try {
+      console.log('[TranscriptionService] Fetching history to fill gaps...');
+      const { data } = await axios.get<{ data: Array<{ userId: string; content: string; timestamp: string }> }>(
+        `/api/v1/lobby/${this.lobbyId}/buffer?windowMs=60000`, 
+        { headers }
+      );
+      
+      console.log('[TranscriptionService] History gap-fill received', { count: data.data.length });
+      
+      for (const item of data.data) {
+        const transcriptEvent: TranscriptionEvent = {
+          text: item.content,
+          isFinal: true,
+          confidence: 1,
+          participantId: item.userId,
+          speaker: item.userId,
+          timestamp: item.timestamp,
+          tier: 'cloud-provider',
+          mode: this.mode
+        };
+        // The UI should handle de-duplication based on timestamp/content
+        this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
+      }
+    } catch (e) {
+      console.error('[TranscriptionService] Failed to fetch history gap-fill', e);
+    }
+  }
+
   private startSSE(token: string | null) {
     const url = `/api/v1/transcript/${this.lobbyId}/stream${token ? `?token=${token}` : ''}`;
+    const headers = { Authorization: `Bearer ${token}` };
+    
     console.log('[TranscriptionService] Connecting to SSE...', { url });
     this.eventSource = new EventSource(url);
 
-    this.eventSource.onopen = () => console.log('[TranscriptionService] SSE Connection opened');
+    this.eventSource.onopen = () => {
+      console.log('[TranscriptionService] SSE Connection opened');
+      void this.fetchTranscriptionHistory(headers);
+    };
     this.eventSource.onerror = (e) => console.error('[TranscriptionService] SSE Error', e);
+
+    this.eventSource.addEventListener('history', (event: MessageEvent) => {
+      try {
+        const history = JSON.parse(event.data) as Array<{ userId: string; content: string; timestamp: string }>;
+        console.log('[TranscriptionService] History received', { count: history.length });
+        
+        for (const data of history) {
+           const transcriptEvent: TranscriptionEvent = {
+            text: data.content,
+            isFinal: true,
+            confidence: 1,
+            participantId: data.userId,
+            speaker: data.userId,
+            timestamp: data.timestamp,
+            tier: 'cloud-provider',
+            mode: this.mode
+          };
+          this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
+        }
+      } catch (e) {
+        console.error('[TranscriptionService] Failed to parse SSE history', e);
+      }
+    });
 
     this.eventSource.addEventListener('utterance', (event: MessageEvent) => {
       try {
-        const data = JSON.parse(event.data);
+        const data = JSON.parse(event.data) as { 
+          text: string; 
+          isFinal?: boolean; 
+          confidence?: number; 
+          participantId?: string; 
+          speaker?: string; 
+          timestamp?: string 
+        };
         console.log('[TranscriptionService] Transcript received', data);
         const transcriptEvent: TranscriptionEvent = {
           text: data.text,
@@ -297,7 +375,7 @@ export class TranscriptionService {
     this.eventSource?.close();
     
     if (this.volumeInterval) clearInterval(this.volumeInterval);
-    this.audioContext?.close().catch(() => {});
+    void this.audioContext?.close().catch(() => {});
     this.audioContext = null;
     this.analyser = null;
 

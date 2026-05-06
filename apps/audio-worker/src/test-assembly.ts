@@ -5,7 +5,7 @@ import { AssemblyAIProvider } from './AssemblyAIProvider';
 import { logger } from '@caroline/shared';
 
 async function main() {
-  const apiKey = process.env.ASSEMBLYAI_API_KEY;
+  const apiKey = process.env['ASSEMBLYAI_API_KEY'];
   if (!apiKey) {
     console.error('ASSEMBLYAI_API_KEY is not set');
     process.exit(1);

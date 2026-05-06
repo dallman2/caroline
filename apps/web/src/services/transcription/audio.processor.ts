@@ -10,7 +10,7 @@ declare class AudioWorkletProcessor {
 
 declare function registerProcessor(
   name: string,
-  processorCtor: new (options?: any) => AudioWorkletProcessor
+  processorCtor: new (options?: Record<string, unknown>) => AudioWorkletProcessor
 ): void;
 
 class AudioProcessor extends AudioWorkletProcessor {
@@ -20,16 +20,18 @@ class AudioProcessor extends AudioWorkletProcessor {
 
   process(inputs: Float32Array[][]) {
     const input = inputs[0];
-    if (!input || input.length === 0) return true;
+    if (!input) return true;
+    const firstChannel = input[0];
+    if (!firstChannel) return true;
 
     // Convert to mono by averaging channels if necessary
-    const channelData = input[0];
-    const samples = channelData.length;
+    const samples = firstChannel.length;
 
     for (let i = 0; i < samples; i++) {
       let sample = 0;
       for (let j = 0; j < input.length; j++) {
-        sample += input[j][i];
+        const channel = input[j];
+        if (channel) sample += channel[i] ?? 0;
       }
       this.buffer[this.writeIndex++] = sample / input.length;
 

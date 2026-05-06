@@ -25,6 +25,14 @@ export class SseService {
     });
   }
 
+  /**
+   * Replays historical messages to a specific client.
+   */
+  replayHistory(res: Response, history: any[]) {
+    const payload = `event: history\ndata: ${JSON.stringify(history)}\n\n`;
+    res.write(payload);
+  }
+
   broadcast(lobbyId: string, event: string, data: unknown) {
     const lobbyClients = this.clients.get(lobbyId);
     if (!lobbyClients) return;

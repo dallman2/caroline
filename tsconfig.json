@@ -5,6 +5,8 @@
     "moduleResolution": "Bundler",
     "ignoreDeprecations": "6.0",
     "strict": true,
+    "noImplicitAny": true,
+    "noUncheckedIndexedAccess": true,
     "declaration": true,
     "skipLibCheck": true,
     "esModuleInterop": true,

@@ -225,8 +225,9 @@ describe('parseRtpHeader', () => {
 
   it('rejects non-RTPv2 packets', () => {
     const pkt = buildRtpPacket({ payload: Buffer.from([0x78]) });
-    pkt[0] = (1 << 6) | (pkt[0] & 0x3f); // version = 1
+    pkt[0] = (1 << 6) | (pkt[0]! & 0x3f); // version = 1
     const r = parseRtpHeader(pkt);
+
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.error).toBe('bad_version');

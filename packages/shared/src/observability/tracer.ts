@@ -13,7 +13,7 @@ export function initTracer(serviceName: string) {
       [SEMRESATTRS_SERVICE_NAME]: serviceName,
     }),
     traceExporter: new OTLPTraceExporter({
-      url: process.env.OTEL_EXPORTER_OTLP_ENDPOINT || 'http://tempo:4317',
+      url: process.env['OTEL_EXPORTER_OTLP_ENDPOINT'] || 'http://tempo:4317',
     }),
     instrumentations: [getNodeAutoInstrumentations()],
   });
