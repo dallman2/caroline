@@ -6,7 +6,7 @@ import Redis from 'ioredis';
 import { WaveFile } from 'wavefile';
 import { activeTranscriptions, rtpPacketsReceived, rtpParseErrors, decodingDuration, utteranceLatency } from './metrics';
 import { parseRtpHeader } from './rtp-parser';
-import { AUDIO_CONFIG, OPUS_FRAME_SIZE, DOWNSAMPLE_FACTOR, BYTES_PER_INPUT_SAMPLE, DOWNSAMPLE_STRIDE } from './audio-config';
+import { AUDIO_CONFIG, BYTES_PER_INPUT_SAMPLE, DOWNSAMPLE_STRIDE } from './audio-config';
 
 export class TranscriptionManager {
   private activeTranscriptionsMap: Map<string, {
@@ -30,12 +30,12 @@ export class TranscriptionManager {
     lobbyId: string,
     producerId: string,
     participantId: string,
-    rtpParameters: any
+    rtpParameters: { codecs: Array<{ mimeType: string; payloadType: number }> }
   ) {
     logger.info(`Starting transcription for producer ${producerId}`, { extra: { lobbyId, participantId } });
     logger.debug('RTP Parameters:', { extra: { rtpParameters } });
 
-    const opusCodec = rtpParameters.codecs.find((c: any) => c.mimeType.toLowerCase() === 'audio/opus');
+    const opusCodec = rtpParameters.codecs.find((c) => c.mimeType.toLowerCase() === 'audio/opus');
     const opusPT = opusCodec ? opusCodec.payloadType : 100;
     logger.debug(`Detected Opus Payload Type: ${opusPT} for producer ${producerId}`);
 
@@ -135,10 +135,11 @@ export class TranscriptionManager {
         if (now - session.lastEmitTime >= AUDIO_CONFIG.chunkDurationMs) {
           this.emitChunk(producerId);
         }
-      } catch (err: any) {
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
         decodeErrors++;
         if (decodeErrors <= 5) {
-          logger.warn(`Opus decode error #${decodeErrors} at packet ${packetCount}: ${err.message}`);
+          logger.warn(`Opus decode error #${decodeErrors} at packet ${packetCount}: ${message}`);
         }
       } finally {
         endTimer();

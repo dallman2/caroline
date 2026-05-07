@@ -4,8 +4,10 @@ import { logger, User as SharedUser } from '@caroline/shared';
 
 // Align with Passport's 'User' type but use our shared interface
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
-    // eslint-disable-next-line @typescript-eslint/no-empty-interface
+     
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
     interface User extends SharedUser {}
   }
 }
@@ -33,7 +35,7 @@ export function createAuthMiddleware(authService: AuthService) {
       req.user = {
         id: payload.sub,
         email: payload.email,
-      } as any; 
+      } as SharedUser; 
 
       next();
     } catch (error) {

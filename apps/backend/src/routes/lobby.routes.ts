@@ -88,11 +88,13 @@ export function createLobbyRouter(
 
     try {
       const buffer = await redisService.getBufferWindow(id, windowMs);
+      const filterType = req.query['type'] as string | undefined;
+      const result = filterType ? buffer.filter(item => item.type === filterType) : buffer;
       res.json({
         lobby_id: id,
         windowMs,
-        count: buffer.length,
-        data: buffer
+        count: result.length,
+        data: result
       });
     } catch (error) {
       logger.error('Failed to retrieve ambient buffer', { 
@@ -116,6 +118,7 @@ export function createLobbyRouter(
         return res.status(404).json({ error: 'Lobby not found or has no state' });
       }
 
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const Automerge = require('@automerge/automerge');
       const binary = Automerge.save(doc);
       

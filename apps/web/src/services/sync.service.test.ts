@@ -14,7 +14,7 @@ describe('AutomergeSyncService', () => {
 
   it('should connect to SSE with token', () => {
     syncService.connect();
-    // @ts-ignore
+    // @ts-expect-error - accessing private eventSource for testing
     const es = syncService.eventSource;
     expect(es).not.toBeNull();
     if (es) {
@@ -24,7 +24,7 @@ describe('AutomergeSyncService', () => {
 
   it('should handle disconnect', () => {
     syncService.connect();
-    // @ts-ignore
+    // @ts-expect-error - accessing private eventSource for testing
     const es = syncService.eventSource;
     syncService.disconnect();
     if (es) {

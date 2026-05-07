@@ -61,6 +61,7 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
           <div key={i} className={styles.entry}>
             <div className={styles.meta}>
               <span className={styles.timestamp}>
+                {/* eslint-disable-next-line react-hooks/purity */}
                 {new Date(t.timestamp ? Number(t.timestamp) : Date.now()).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </span>
               <span className={`${styles.tag} ${t.speaker === userId ? styles.user : ''}`}>

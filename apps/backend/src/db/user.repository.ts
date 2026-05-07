@@ -28,7 +28,7 @@ export class UserRepository {
       },
     });
 
-    return (result as any)?.user || null;
+    return (result?.user as SharedUser | undefined) ?? null;
   }
 
   /**

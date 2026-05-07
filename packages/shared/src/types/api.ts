@@ -8,7 +8,7 @@ export type ExtractRouteParams<T extends string> =
     ? { [K in Param | keyof ExtractRouteParams<Rest>]: string }
     : T extends `${string}:${infer Param}`
     ? { [K in Param]: string }
-    : {};
+    : Record<string, never>;
 
 /**
  * The central contract defining our API surfaces.

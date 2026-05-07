@@ -2,7 +2,6 @@ import './env';
 import fs from 'fs';
 import path from 'path';
 import { AssemblyAIProvider } from './AssemblyAIProvider';
-import { logger } from '@caroline/shared';
 
 async function main() {
   const apiKey = process.env['ASSEMBLYAI_API_KEY'];

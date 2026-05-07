@@ -27,6 +27,7 @@ export class TranscriptionService {
 
   private vadActive: boolean = false;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private seenTranscripts: Set<string> = new Set();
   private readonly SILENCE_THRESHOLD = 0.015; // RMS volume threshold
   private readonly SILENCE_DELAY = 1200; // Delay in ms before pausing producer
 
@@ -274,15 +275,18 @@ export class TranscriptionService {
     try {
       console.log('[TranscriptionService] Fetching history to fill gaps...');
       const { data } = await axios.get<{ data: Array<{ userId: string; content: string; timestamp: string; type: string }> }>(
-        `/api/v1/lobby/${this.lobbyId}/buffer?windowMs=60000`, 
+        `/api/v1/lobby/${this.lobbyId}/buffer?windowMs=60000&type=transcript`, 
         { headers }
       );
       
       console.log('[TranscriptionService] History gap-fill received', { count: data.data.length });
       
       for (const item of data.data) {
-        // Only pull transcripts, ignore telemetry heartbeats etc
         if (item.type !== 'transcript') continue;
+
+        const dedupKey = `${item.content}|${item.timestamp}`;
+        if (this.seenTranscripts.has(dedupKey)) continue;
+        this.seenTranscripts.add(dedupKey);
 
         const transcriptEvent: TranscriptionEvent = {
           text: item.content,
@@ -290,12 +294,10 @@ export class TranscriptionService {
           confidence: 1,
           participantId: item.userId,
           speaker: item.userId,
-          // Convert ISO string to numeric timestamp for UI sorting/display
-          timestamp: new Date(item.timestamp).getTime(),
+          timestamp: item.timestamp,
           tier: 'cloud-provider',
           mode: this.mode
         };
-        // The UI should handle de-duplication based on timestamp/content
         this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
       }
     } catch (e) {
@@ -318,10 +320,19 @@ export class TranscriptionService {
 
     this.eventSource.addEventListener('history', (event: MessageEvent) => {
       try {
-        const history = JSON.parse(event.data) as Array<{ userId: string; content: string; timestamp: string }>;
+        const history = JSON.parse(event.data) as Array<{ userId: string; content: string; timestamp: string; type?: string }>;
         console.log('[TranscriptionService] History received', { count: history.length });
         
         for (const data of history) {
+          if ('type' in data && data.type !== 'transcript') {
+            console.warn('[TranscriptionService] Skipping non-transcript entry in history', { type: data.type, content: data.content.slice(0, 50) });
+            continue;
+          }
+
+          const dedupKey = `${data.content}|${data.timestamp}`;
+          if (this.seenTranscripts.has(dedupKey)) continue;
+          this.seenTranscripts.add(dedupKey);
+
            const transcriptEvent: TranscriptionEvent = {
             text: data.content,
             isFinal: true,
@@ -382,6 +393,7 @@ export class TranscriptionService {
     void this.audioContext?.close().catch(() => {});
     this.audioContext = null;
     this.analyser = null;
+    this.seenTranscripts = new Set();
 
     this.onStatusCallbacks.forEach(cb => cb('stopped', 'Disconnected'));
   }

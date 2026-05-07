@@ -16,7 +16,7 @@ export function serializeWhiteboard(doc: WhiteboardDoc): string {
   const records = doc.records;
   const entries = Object.entries(records);
   const shapes = entries
-    .filter(([_, r]) => (r as Record<string, unknown>).typeName === 'shape')
+    .filter(([, r]) => (r as Record<string, unknown>).typeName === 'shape')
     .map(([id, r]) => ({ id, shape: r as TLShape }));
   
   if (shapes.length === 0) {

@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import { TLDefaultFillStyle } from 'tldraw'
 import { z } from 'zod'

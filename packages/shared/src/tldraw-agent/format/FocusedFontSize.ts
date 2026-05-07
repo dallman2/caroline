@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import { FONT_SIZES } from 'tldraw'
 import { z } from 'zod'
@@ -11,7 +12,7 @@ export const FocusedFontSize = z.number()
  */
 export function convertFocusedFontSizeToTldrawFontSizeAndScale(targetFontSize: number) {
 	const fontSizeEntries = Object.entries(FONT_SIZES)
-	if (fontSizeEntries.length === 0) return { textSize: 's' as any, scale: 1 }
+	if (fontSizeEntries.length === 0) return { textSize: 's' as const, scale: 1 }
 	
 	let closestSize = fontSizeEntries[0]!
 	let minDifference = Math.abs(targetFontSize - closestSize[1])

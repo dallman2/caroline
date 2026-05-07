@@ -1,9 +1,8 @@
 import { Router } from 'express';
 import { WebRtcService } from '../services/webrtc.service';
-import { AuthService } from '../services/auth.service';
 import { logger } from '@caroline/shared';
 
-export function createWebRtcRouter(webrtcService: WebRtcService, authService: AuthService) {
+export function createWebRtcRouter(webrtcService: WebRtcService) {
   const router = Router();
 
   // Get Router RTP Capabilities
@@ -12,8 +11,9 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
       const { lobbyId } = req.params;
       const capabilities = await webrtcService.getRouterRtpCapabilities(lobbyId);
       res.json({ routerRtpCapabilities: capabilities });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({ error: message });
     }
   });
 
@@ -29,9 +29,10 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
         iceCandidates: transport.iceCandidates,
         dtlsParameters: transport.dtlsParameters,
       });
-    } catch (error: any) {
-      logger.error('Failed to create transport', { error: { message: error.message }, extra: { lobbyId: req.params.lobbyId } });
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      logger.error('Failed to create transport', { error: { message }, extra: { lobbyId: req.params.lobbyId } });
+      res.status(500).json({ error: message });
     }
   });
 
@@ -42,8 +43,9 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
       const { dtlsParameters } = req.body;
       await webrtcService.connectTransport(transportId, dtlsParameters);
       res.json({ success: true });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({ error: message });
     }
   });
 
@@ -56,9 +58,10 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
       const producer = await webrtcService.produce(lobbyId, transportId, kind, rtpParameters, { ...appData, lobbyId });
       
       res.json({ id: producer.id });
-    } catch (error: any) {
-      logger.error('Failed to produce', { error: { message: error.message }, extra: { transportId: req.params.transportId } });
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      logger.error('Failed to produce', { error: { message }, extra: { transportId: req.params.transportId } });
+      res.status(500).json({ error: message });
     }
   });
 

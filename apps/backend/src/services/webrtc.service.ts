@@ -87,7 +87,7 @@ export class WebRtcService extends EventEmitter {
 
     this.transports.set(transport.id, transport);
 
-    transport.on('dtlsstatechange', (dtlsState: any) => {
+    transport.on('dtlsstatechange', (dtlsState: mediasoup.types.DtlsState) => {
       if (dtlsState === 'closed') {
         transport.close();
       }
@@ -112,7 +112,7 @@ export class WebRtcService extends EventEmitter {
     transportId: string, 
     kind: mediasoup.types.MediaKind, 
     rtpParameters: mediasoup.types.RtpParameters,
-    appData: any = {}
+    appData: Record<string, unknown> = {}
   ): Promise<mediasoup.types.Producer> {
     const transport = this.transports.get(transportId);
     if (!transport) throw new Error(`Transport ${transportId} not found`);

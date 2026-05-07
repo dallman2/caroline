@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { SyncService, DistillerToolCall } from '../services/sync.service';
-import { logger, validateToolCall } from '@caroline/shared';
+import { SyncService, type DistillerToolCall } from '../services/sync.service';
+import { logger, validateToolCall, type ValidatedToolCall } from '@caroline/shared';
 
 export function createDistillerRouter(syncService: SyncService) {
   const router = Router();
@@ -24,8 +24,11 @@ export function createDistillerRouter(syncService: SyncService) {
       return res.status(400).json({ error: 'Invalid toolCalls' });
     }
 
-    // Sanity Layer Validation
-    const validCalls = toolCalls.filter(call => validateToolCall(call.name, call.args as Record<string, unknown>));
+    // Sanity Layer: validate and coerce using distiller Zod schemas
+    const validCalls: DistillerToolCall[] = toolCalls
+      .map(call => validateToolCall(call.name, call.args as Record<string, unknown>))
+      .filter((result): result is Extract<ValidatedToolCall, { success: true }> => result.success)
+      .map(result => ({ name: result.name, args: result.data as Record<string, unknown> }));
 
     if (validCalls.length === 0) {
       return res.status(400).json({ error: 'No valid tool calls provided' });

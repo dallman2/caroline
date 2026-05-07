@@ -2,6 +2,7 @@ import './env';
 import { logger, WHITEBOARD_TOOLS } from '@caroline/shared';
 import { initTracer } from '@caroline/shared/node';
 import Redis from 'ioredis';
+import type { OpenAI } from 'openai';
 import { createLLMClient } from './llm';
 import { constructDistillerContext } from './context';
 import type { LobbyDoc } from '@caroline/shared';
@@ -15,6 +16,34 @@ const BACKEND_URL = process.env['BACKEND_URL'] || 'http://localhost:4050';
 const DISTILLER_PSK = process.env['DISTILLER_PSK'] || 'caroline-internal-secret';
 
 logger.info('Caroline Distiller starting up...', { backendUrl: BACKEND_URL });
+
+const MAX_RETRIES = 3;
+
+/**
+ * Safely parses tool calls from the LLM response, skipping any with malformed JSON.
+ */
+export function parseToolCalls(
+  toolCalls: OpenAI.Chat.Completions.ChatCompletionMessageToolCall[],
+  lobbyId: string
+): Array<{ name: string; args: Record<string, unknown> }> {
+  const parsed: Array<{ name: string; args: Record<string, unknown> }> = [];
+  for (const tc of toolCalls) {
+    if (tc.type !== 'function') continue;
+    try {
+      parsed.push({
+        name: tc.function.name,
+        args: JSON.parse(tc.function.arguments),
+      });
+    } catch {
+      logger.warn('Skipping malformed tool call arguments', {
+        lobbyId,
+        name: tc.function.name,
+        raw: tc.function.arguments,
+      });
+    }
+  }
+  return parsed;
+}
 
 interface StreamEntry {
   id: string;
@@ -118,31 +147,47 @@ async function workerLoop() {
         });
 
         const toolCalls = response.choices[0]?.message.tool_calls;
+        const newLastId = buffer[buffer.length - 1]?.id;
+        const retryKey = `lobby:${lobbyId}:distiller:retries`;
 
         if (toolCalls && toolCalls.length > 0) {
-          const distillRes = await fetch(`${BACKEND_URL}/api/v1/internal/distiller/lobby/${lobbyId}/distill`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-distiller-psk': DISTILLER_PSK
-            },
-            body: JSON.stringify({
-              toolCalls: toolCalls.map(tc => ({
-                name: (tc as any).function.name,
-                args: JSON.parse((tc as any).function.arguments)
-              }))
-            })
-          });
+          const parsedCalls = parseToolCalls(toolCalls, lobbyId);
 
-          if (distillRes.ok) {
-            logger.info(`Successfully applied ${toolCalls.length} distillation updates`, { lobbyId });
+          if (parsedCalls.length > 0) {
+            const distillRes = await fetch(`${BACKEND_URL}/api/v1/internal/distiller/lobby/${lobbyId}/distill`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-distiller-psk': DISTILLER_PSK
+              },
+              body: JSON.stringify({ toolCalls: parsedCalls })
+            });
+
+            if (distillRes.ok) {
+              logger.info(`Successfully applied ${parsedCalls.length} distillation updates`, { lobbyId });
+              if (newLastId) await redis.set(lastIdKey, newLastId);
+              await redis.del(retryKey);
+            } else {
+              const retries = parseInt(await redis.get(retryKey) || '0', 10) + 1;
+              await redis.set(retryKey, retries.toString());
+              if (retries >= MAX_RETRIES) {
+                logger.error('Dead-lettering failed distillation after max retries', { lobbyId, retries });
+                if (newLastId) await redis.set(lastIdKey, newLastId);
+                await redis.del(retryKey);
+              } else {
+                logger.error('Failed to apply distillation updates, will retry', { status: distillRes.status, lobbyId, retries });
+              }
+            }
           } else {
-            logger.error('Failed to apply distillation updates', { status: distillRes.status, lobbyId });
+            // All tool calls had malformed JSON — advance cursor to avoid infinite loop
+            if (newLastId) await redis.set(lastIdKey, newLastId);
+            await redis.del(retryKey);
           }
+        } else {
+          // LLM chose not to act — advance cursor
+          if (newLastId) await redis.set(lastIdKey, newLastId);
+          await redis.del(retryKey);
         }
-
-        const newLastId = buffer[buffer.length - 1]?.id;
-        if (newLastId) await redis.set(lastIdKey, newLastId);
       }
 
       await new Promise(resolve => setTimeout(resolve, 15000));

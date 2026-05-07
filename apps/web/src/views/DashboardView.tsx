@@ -10,7 +10,7 @@ import styles from './DashboardView.module.css';
 
 export const DashboardView: React.FC = () => {
   const { user } = useAuth();
-  const [lobbies, setLobbies] = useState<any[]>([]);
+  const [lobbies, setLobbies] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -30,6 +30,7 @@ export const DashboardView: React.FC = () => {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchLobbies();
   }, []);
 
@@ -87,8 +88,8 @@ export const DashboardView: React.FC = () => {
         <div className={styles.grid}>
           {lobbies.map((lobby) => (
             <LobbyCard 
-              key={lobby.id} 
-              lobby={lobby} 
+              key={(lobby.id as string)} 
+              lobby={lobby as { id: string; createdAt: string }} 
               onJoin={(id) => navigate(`/lobby/${id}`)} 
             />
           ))}

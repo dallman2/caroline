@@ -4,7 +4,7 @@ import { pipeline, env } from '@huggingface/transformers';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-type TransformerPipeline = (...args: any[]) => Promise<any>;
+type TransformerPipeline = (...args: unknown[]) => Promise<unknown>;
 let transcriptionPipeline: TransformerPipeline | null = null;
 let isInitializing = false;
 let isProcessing = false;
@@ -182,7 +182,7 @@ self.onmessage = async (event) => {
           let newFinalizedTimestamp = lastFinalizedTimestamp;
 
           for (const chunk of result.chunks) {
-            const [_start, end] = chunk.timestamp;
+            const [, end] = chunk.timestamp;
             if (end === null || end === undefined) continue;
             const absoluteEnd = bufferStartTimestamp + end;
 
