@@ -156,20 +156,24 @@ export function applyToolCall(
         const text = (focusedShape as any).text || '';
         shape.props = {
           ...shape.props,
-          richText: {
-            type: 'doc',
-            content: [
-              {
-                type: 'paragraph',
-                content: text ? [{ type: 'text', text }] : []
-              }
-            ]
-          },
+          text,
           font: 'draw',
           textAlign: 'middle',
           autoSize: true,
           scale: 1,
           w: 200,
+        };
+      } else if (focusedShape._type === 'note') {
+        const text = (focusedShape as any).text || '';
+        shape.props = {
+          ...shape.props,
+          text,
+          font: 'draw',
+          textAlign: 'middle',
+          growY: 0,
+          fontSize: 'm',
+          w: 200,
+          h: 200,
         };
       } else if (focusedShape._type === 'geo') {
          shape.props = {
@@ -189,11 +193,8 @@ export function applyToolCall(
       const id = `shape:${update.shapeId}`;
       const existing = doc.records[id] as any;
       if (existing) {
-         if (update.text !== undefined && existing.type === 'text') {
-            existing.props.richText = {
-              type: 'doc',
-              content: [{ type: 'paragraph', content: [{ type: 'text', text: update.text }] }]
-            };
+         if (update.text !== undefined && (existing.type === 'text' || existing.type === 'note')) {
+            existing.props.text = update.text;
          }
          if (update.x !== undefined) existing.x = update.x;
          if (update.y !== undefined) existing.y = update.y;

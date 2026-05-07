@@ -63,14 +63,12 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       
       const shape = records[0] as any;
       expect(shape.type).toBe('text');
-      expect(shape.props.text).toBeUndefined(); // Obsolete in TLDraw v3
+      expect(shape.props.text).toBe('Test Node');
       
       // Critical tldraw validation fields
       expect(shape.rotation).toBe(0);
       expect(shape.meta.note).toBe('Summary of the discussion');
-      expect(shape.props.richText).toBeDefined();
-      expect(shape.props.richText.type).toBe('doc');
-      expect(shape.props.richText.content[0].content[0].text).toBe('Test Node');
+      expect(shape.props.font).toBe('draw');
     });
 
     it('should handle missing optional properties gracefully', () => {
@@ -88,8 +86,8 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const records = Object.values(doc.records);
       expect(records.length).toBe(1);
       const shape = records[0] as any;
-      expect(shape.props.text).toBeUndefined();
-      expect(shape.props.richText).toBeDefined();
+      expect(shape.props.text).toBe('');
+      expect(shape.props.font).toBe('draw');
     });
   });
 });

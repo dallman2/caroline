@@ -273,7 +273,7 @@ export class TranscriptionService {
   private async fetchTranscriptionHistory(headers: Record<string, string>) {
     try {
       console.log('[TranscriptionService] Fetching history to fill gaps...');
-      const { data } = await axios.get<{ data: Array<{ userId: string; content: string; timestamp: string }> }>(
+      const { data } = await axios.get<{ data: Array<{ userId: string; content: string; timestamp: string; type: string }> }>(
         `/api/v1/lobby/${this.lobbyId}/buffer?windowMs=60000`, 
         { headers }
       );
@@ -281,13 +281,17 @@ export class TranscriptionService {
       console.log('[TranscriptionService] History gap-fill received', { count: data.data.length });
       
       for (const item of data.data) {
+        // Only pull transcripts, ignore telemetry heartbeats etc
+        if (item.type !== 'transcript') continue;
+
         const transcriptEvent: TranscriptionEvent = {
           text: item.content,
           isFinal: true,
           confidence: 1,
           participantId: item.userId,
           speaker: item.userId,
-          timestamp: item.timestamp,
+          // Convert ISO string to numeric timestamp for UI sorting/display
+          timestamp: new Date(item.timestamp).getTime(),
           tier: 'cloud-provider',
           mode: this.mode
         };
