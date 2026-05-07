@@ -74,7 +74,7 @@ export class TranscriptionService {
       const transport = await router.createPlainTransport({
         // Bind to all interfaces. In container environments, 0.0.0.0 is usually best.
         listenIp: { ip: '0.0.0.0', announcedIp: process.env['MEDIASOUP_ANNOUNCED_IP'] || '127.0.0.1' },
-        rtcpMux: false, // Set to false to simplify; worker doesn't use RTCP
+        rtcpMux: true, 
         comedia: false,
       });
 

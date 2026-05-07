@@ -27,10 +27,11 @@ Current Whiteboard State:
 ${serializedState}
 
 Instructions:
-1. Use 'create_node' to add new insights or action items.
-2. Use 'link_nodes' to show relationships between ideas.
-3. Use 'update_node' to refine existing nodes if the conversation provides more detail.
-4. Use 'group_elements' to organize nodes into logical frames.
+1. Use 'create_shape' to add new insights, notes, or action items (use _type: 'text' or 'note').
+2. Use 'create_shape' with _type 'arrow' or 'line' to connect ideas, or _type 'rectangle' for structure.
+3. Use 'update_shape' to refine existing shapes if the conversation provides more detail.
+4. Use 'delete_shape' to remove obsolete or redundant information.
+5. Always provide an 'intent' string explaining why you are taking the action.
 
 Only respond with tool calls if there is something meaningful to add or update. Otherwise, stay silent.`
     },
