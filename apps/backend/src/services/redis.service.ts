@@ -4,7 +4,7 @@ import { logger } from '@caroline/shared';
 export interface AmbientMetadata {
   userId: string;
   lobbyId: string;
-  type: 'transcript' | 'physical' | 'emotion';
+  type: 'transcript' | 'physical' | 'emotion' | 'telemetry';
   content: string;
   timestamp: string;
 }
@@ -73,7 +73,7 @@ export class RedisService {
         id,
         userId: data.userId || '',
         lobbyId,
-        type: (data.type || 'transcript') as AmbientMetadata['type'],
+        type: (data.type || 'unknown') as AmbientMetadata['type'],
         content: data.content || '',
         timestamp: data.timestamp || ''
       } as AmbientMetadata;
@@ -108,7 +108,7 @@ export class RedisService {
         id, // The Redis Stream ID (timestamp-seq)
         userId: data.userId || '',
         lobbyId,
-        type: (data.type || 'transcript') as AmbientMetadata['type'],
+        type: (data.type || 'unknown') as AmbientMetadata['type'],
         content: data.content || '',
         timestamp: data.timestamp || ''
       } as AmbientMetadata;

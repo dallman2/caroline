@@ -1,0 +1,19 @@
+{
+  "name": "automerge-inspector",
+  "version": "1.0.0",
+  "description": "CLI tool to inspect binary .automerge files",
+  "main": "index.js",
+  "bin": {
+    "automerge-inspector": "./index.js"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@automerge/automerge": "^3.2.6"
+  }
+}

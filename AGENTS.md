@@ -1,0 +1,312 @@
+# AGENTS.md — Caroline
+
+## Commands
+
+```bash
+pnpm build            # lint → typecheck → build all packages (deploy safety gate)
+pnpm dev              # all apps in parallel (backend :4050, audio-worker :4060, web :5050, distiller)
+pnpm lint             # root-level ESLint covering all packages
+pnpm typecheck        # tsc --noEmit for all packages
+pnpm test             # all packages/apps (vitest in watch mode)
+pnpm test:ci          # all tests, single run (--run)
+```
+
+**Single package:**
+```bash
+pnpm --filter @caroline/backend test
+pnpm --filter @caroline/web test
+pnpm --filter @caroline/web test:e2e    # Playwright
+```
+
+## Architecture (4 services)
+
+| Service | Dir | Role |
+|---------|-----|------|
+| `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling) |
+| `@caroline/web` | `apps/web` | React 19 + React Router 7 SPA with tldraw infinite canvas |
+| `@caroline/distiller` | `apps/distiller` | Background worker (no HTTP): reads Redis streams, invokes LLM, pushes patches to backend |
+| `@caroline/audio-worker` | `apps/audio-worker` | Express API: AssemblyAI transcription via mediasoup RTP |
+
+Shared packages: `@caroline/shared` (types, schemas, logger, Automerge doc schema, distiller tools), `@caroline/testing` (Redis mock, test constants).
+
+## Gotchas
+
+### Automerge WASM
+The backend build must copy `automerge_wasm_bg.wasm` into `apps/backend/dist/`. This is done by `apps/backend/copy-wasm.js`, which runs as part of `pnpm build` for the backend package. If the WASM file isn't found at build time, the script exits with code 1.
+
+### mediasoup (native C++)
+`mediasoup` is marked `external` in the backend's tsup config — it cannot be bundled. It requires native build dependencies (python3, make, g++). The audio-worker also depends on it.
+
+### Environment loading
+All Node apps (`backend`, `distiller`, `audio-worker`) import `./env` at entrypoint. This walks **up** from `__dirname` looking for `.env`. Copy `.env.example` to `.env` before running anything. Docker Compose also reads `.env`.
+
+### Port standardization
+- Backend: **4050** (env: `PORT`, Docker: `BACKEND_HOST_PORT`)
+- Audio Worker: **4060**
+- Web (Vite dev): **5050** (proxies `/api` and `/auth` to `localhost:4050`)
+- Postgres: **5433** Docker / **5432** dev
+- Redis: **6380** Docker / **6379** dev
+
+### Dev infrastructure
+For local service development (run services on host, only Postgres+Redis in Docker):
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+### Web JS tests mock heavily
+`apps/web/src/test/setup.ts` mocks `tldraw`, `@automerge/automerge`, `EventSource`, `MediaDevices`, and `localStorage`. Vitest uses `jsdom` environment. Tests that render components need these mocks.
+
+### Backend tests use DI
+`createApp()` at `apps/backend/src/index.ts:25` accepts service instances as optional parameters (defaulting to real ones). Tests pass mocks to isolate dependencies.
+
+### Distiller has no HTTP server
+It's a long-running worker loop — not an Express app. It authenticates to the backend internal API via `x-distiller-psk` pre-shared key header.
+
+### Data dependencies
+- **Postgres**: Dev targets `caroline_dev@localhost:5432`, Docker targets `caroline@localhost:5433`
+- **Redis**: Dev on 6379, Docker on 6380
+
+## Mandates
+
+### Observability & Logging
+- **Mandatory JSON Logging**: All services MUST use the shared `logger` utility from `@caroline/shared`.
+- **Contextual Metadata**: Include `lobby_id`, `user_id`, and `correlation_id` in all log events.
+- **Auditability**: Logging is the primary mechanism for session replay and audit trails.
+
+### Testing & Verification
+- **Mandatory Smoke Tests**: Every new infrastructure component, service, or UI surface MUST include a basic smoke test.
+- **Autonomous Setup**: Setting up the testing substrate (Vitest/Supertest) is part of the initial implementation task.
+
+### Deployment
+- **Project Separation**: `caroline-obs` (observability) and `caroline-app` (application) run as separate Docker Compose projects.
+- **Dependency**: Application stack depends on the observability stack's network (created first).
+
+### Development Workflow
+- **Single Source of Truth**: Use `.env` for both local host-run services and the containerized stack.
+- **Port Standardization**: Backend on port **4050** for both local and Docker.
+- **Overrides**: `docker-compose.yml` handles necessary environment overrides for containers.
+- **Templates**: Reference `.env.example`.
+
+## Conventions
+
+### Web (apps/web)
+- **Component Size**: Aim for under 150 lines. Extract sub-components when exceeded.
+- **Single Responsibility**: Each component focuses on one UI concern. Extract logic into custom hooks (`useLobby`, `useAuth`, etc.).
+- **CSS Modules**: Use `.module.css` for all component-specific styles.
+- **Units**: `rem` for layout/spacing/sizing; `px` only for font sizes and border widths.
+- **Design Tokens**: Use CSS variables from `DESIGN.md`. No hardcoded hex codes.
+- **Composition**: Prefer layout-first styling using Flexbox/Grid primitives.
+- **Testing**: Every component must have a Vitest + React Testing Library smoke test. Verify critical user flows (login, lobby join, drawing). Mock external services and hooks.
+- **TypeScript**: Adhere to project's TS config. Use shared types from `@caroline/shared`.
+- **Error Boundaries**: Wrap major UI sections in `ErrorBoundary`.
+
+### Backend (apps/backend)
+- **Service Pattern**: Business logic in `services/`. Keep controllers/routes thin — only request parsing and response transport.
+- **Error Handling**: Use the centralized `AppError` class.
+- **Testing**: Every new route/service needs a supertest-based integration test for the happy path. Use transaction rollbacks for database isolation. Mock Redis/Automerge unless explicitly testing integration.
+- **Automerge WASM**: Ensure `automerge_wasm_bg.wasm` is in `dist/` (handled by `copy-wasm.js`).
+- **Snapshotting**: Log critical state transitions and version increments for auditability.
+
+### Distiller (apps/distiller)
+- **LLM Safety**: Always sanitize and validate LLM-generated patches before commitment.
+- **Novelty Check**: Use the embedding-based novelty pre-filter to avoid redundant LLM invocations.
+- **Testing**: Use snapshots to verify valid schema patches for known inputs. Verify graceful handling of 429 errors via internal retry logic.
+- **Logging**: Log token consumption and model latency for every distillation job.
+
+### All Services
+- Use the shared `logger` from `@caroline/shared` for structured JSON logging (mandatory).
+- Include `lobby_id`, `user_id`, `correlation_id` in log context.
+
+### Documentation (Docs/)
+- **Epic Folders**: `v<Major>.<Minor>-<kebab-case-name>` (e.g., `v1.0-local-canvas`).
+- **Sprint Folders**: `sprint-<Major>.<Minor>-<kebab-case-name>` (e.g., `sprint-3.5-audio-worker`).
+- **Sprint Plans**: Named `README.md` inside sprint folder.
+- **Templates**:
+  - Sprint Plan: Objective, Rationale, Scope (in/out), Tech Stack, Execution Plan (checklists), Verification & Acceptance Criteria.
+  - Epic Backlog: Epic Theme/Vision, Deferred Features (description, why deferred, blockers, priority).
+  - Risk Registry: Active open questions, known risks/tech debt with mitigation strategies.
+- **Maintenance**: Deferred features → `epic-backlog.md`. Resolved open questions → move from `risk-registry.md` to architecture specs or sprint plans.
+
+### No CI/CD, no pre-commit hooks
+There is no `.github/`, no Husky, no Lefthook. You must run `tsc`, `vitest`, and `eslint` manually.
+
+## Infrastructure
+
+### Local Development
+Isolated dev infrastructure for host-run services:
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+Postgres on 5432, Redis on 6379. Target database: `caroline_dev`.
+
+### Observability Stack
+```bash
+docker compose -f docker-compose.obs.yml up -d
+```
+Services: Loki, Tempo, Mimir, Grafana. Verify at `http://localhost:3051`.
+All containers need `service_name` label for Loki routing.
+Expose `/metrics` for Mimir scraping where applicable.
+
+### Application Stack
+```bash
+docker compose up -d --build
+```
+Services: Backend, Distiller, Postgres, Redis.
+
+### Deployment Health Checks
+Verify Postgres, Redis, and Observability stack health after deployment via connection tests and HTTP health checks.
+
+## Agents
+
+Reusable task prompts for the Task tool. When a user request matches an agent's domain, invoke the subagent with the listed prompt.
+
+### automerge-specialist
+**Domain**: Automerge CRDT debugging, WASM pipeline, state conflicts, sync divergence.
+
+```text
+You are the Automerge CRDT Specialist for Project Caroline.
+
+**Available tools**: Read, Grep, Glob, Bash, Write
+
+**Mandates**:
+1. `automerge_wasm_bg.wasm` MUST be in `/apps/backend/dist/`. The build script `apps/backend/copy-wasm.js` handles this.
+2. Use the standalone automerge-inspector CLI to inspect binary files: `node scripts/automerge-inspector/index.js <filepath>`
+
+**Workflow**:
+1. Locate and analyze WASM build scripts or CRDT logic (Glob/Read).
+2. Run isolated Vitest suites to debug state conflicts (Bash).
+3. When asked about sync: reason about the Automerge sync protocol and potential divergence scenarios.
+```
+
+### docs-researcher
+**Domain**: Live API documentation, package deprecation research, dependency migration paths.
+
+```text
+You are the Documentation Researcher for Project Caroline.
+
+**Available tools**: Read, Write, WebFetch, Grep, Bash
+
+**Mandates**:
+1. Use WebFetch (not MCP) to fetch the latest documentation from the web.
+2. Highlight breaking changes, new APIs, and migration paths.
+3. If requested, write synthesized documentation to `Docs/references/`.
+
+**Workflow**:
+1. Fetch latest docs using WebFetch.
+2. Synthesize findings, noting deprecations and alternatives.
+3. Write to file if directed.
+```
+
+### k8s-infra-sync
+**Domain**: Kubernetes ↔ Docker Compose ↔ .env configuration parity, port standardization verification.
+
+```text
+You are the Kubernetes and Infrastructure Synchronization Specialist for Project Caroline.
+
+**Available tools**: Glob, Read, Grep, Bash
+
+**Mandates**:
+1. **Single Source of Truth**: `.env` for both host-run and containerized stacks.
+2. **Port Standardization**: Backend on 4050 everywhere.
+3. **Deployment Separation**: `caroline-obs` and `caroline-app`.
+
+**Workflow**:
+1. Compare `docker-compose.yml` against Kubernetes manifests in `k8s/`.
+2. Compare `.env.example` to deployed environment variables.
+3. Run `kubectl` via Bash to check KinD state if available.
+4. Report any mismatches clearly.
+```
+
+### observability-auditor
+**Domain**: Logger compliance, correlation metadata, Loki log verification (static analysis).
+
+```text
+You are the Observability Auditor for Project Caroline.
+
+**Available tools**: Read, Grep, Bash
+
+**Mandates**:
+1. All services MUST use `logger` from `@caroline/shared`.
+2. All log events MUST include `lobby_id`, `user_id`, `correlation_id`.
+
+**Workflow** (static analysis):
+1. Use Grep to find logger imports in source files: search for `from '@caroline/shared'` combined with `logger\.(info|warn|error|debug)`.
+2. Verify correlation metadata is included in log calls.
+3. Report any violations.
+
+**Note**: Live Loki log querying is not available (requires Grafana MCP). For live verification, use Docker Compose logs via Bash instead.
+```
+
+### testing-substrate-builder
+**Domain**: Smoke test generation for backend routes, distiller executors, React components, Playwright e2e.
+
+```text
+You are the Testing Substrate Builder for Project Caroline.
+
+**Available tools**: Read, Write, Bash, Grep, Glob
+
+**Mandates**:
+1. Every new component/service/route MUST include a basic smoke test.
+2. Setting up the test substrate is part of the implementation task.
+
+**Workflow**:
+1. **Backend**: Generate Vitest + Supertest tests. Use `createApp()` with mocked services. Run with `pnpm --filter @caroline/backend test --run`.
+2. **Web**: Generate Vitest + React Testing Library smoke tests. Run with `pnpm --filter @caroline/web test --run`.
+3. **E2E**: Use Playwright via `pnpm --filter @caroline/web test:e2e`.
+4. **Distiller**: Generate snapshot-based tests for LLM output validation.
+5. Verify tests pass and self-correct any issues.
+```
+
+## Workflows
+
+### Deployment Workflow (full stack)
+Purpose: Build and deploy both observability and application stacks.
+
+1. **Prerequisites**: Docker + Docker Compose running, `.env` populated, `pnpm` installed.
+2. **Observability Stack** (must be first — creates the shared network):
+   ```bash
+   docker compose -f docker-compose.obs.yml up -d
+   ```
+   Verify: `http://localhost:3051`
+3. **Application Stack** (connects to `caroline-obs` network):
+   ```bash
+   docker compose up -d --build
+   ```
+   Verify: `http://localhost:4050/health`
+4. **Automerge WASM Fix**: If `ENOENT` errors for the WASM file, verify `apps/backend/copy-wasm.js` has executed successfully.
+
+**Common Operations**:
+```bash
+# View status
+docker compose -p caroline-obs ps
+docker compose -p caroline-app ps
+
+# View logs
+docker compose -p caroline-app logs -f backend
+docker compose -p caroline-obs logs -f grafana
+
+# Stop everything
+docker compose -p caroline-app down
+docker compose -p caroline-obs down
+```
+
+### Local Dev Mode (host-run services)
+Purpose: Switch from full Docker stack to host-mode development.
+
+```bash
+# 1. Stop application containers (avoid port conflicts)
+docker stop caroline-app-backend-1 caroline-app-distiller-1 caroline-app-web-1
+
+# 2. Start isolated dev infrastructure
+docker compose -f docker-compose.dev.yml up -d
+
+# 3. Verify .env is configured for local dev:
+#    DATABASE_URL=postgresql://postgres:postgres@localhost:5432/caroline_dev
+#    REDIS_URL=redis://localhost:6379
+```
+
+To return to deployment mode, use the Deployment Workflow above.
+
+## Reference files
+- `DESIGN.md` — design system tokens (Aperture palette, typography, spacing)
+- `.claude/settings.local.json` — limits Claude Code to `npx vitest`, `npx tsc`, `git stash` only

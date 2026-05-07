@@ -1,10 +1,11 @@
 import RedisMock from 'ioredis-mock';
+import type { Redis } from 'ioredis';
 
 /**
  * Creates a mocked Redis instance for unit testing.
  */
-export function createRedisMock() {
-  return new RedisMock();
+export function createRedisMock(): Redis {
+  return new RedisMock() as unknown as Redis;
 }
 
 /**

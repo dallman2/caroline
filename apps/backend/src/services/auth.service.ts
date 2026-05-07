@@ -1,6 +1,6 @@
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
-import { Strategy as GitHubStrategy } from 'passport-github2';
+import { Strategy as GitHubStrategy, StrategyOptions as GitHubStrategyOptions } from 'passport-github2';
 import jwt from 'jsonwebtoken';
 import { 
   NormalizedProfile, 
@@ -30,7 +30,7 @@ export class AuthService {
       _accessToken: string, 
       _refreshToken: string, 
       profile: passport.Profile, 
-      done: (error: any, user?: User | false | null) => void
+      done: (error?: unknown, user?: User | false | null) => void
     ) => {
       try {
         const user = await this.handleSSOCallback(profile);
@@ -41,17 +41,18 @@ export class AuthService {
       }
     };
 
-    passport.use(new GoogleStrategy({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    passport.use(new (GoogleStrategy as any)({
       clientID: process.env['GOOGLE_CLIENT_ID'] || 'dummy',
       clientSecret: process.env['GOOGLE_CLIENT_SECRET'] || 'dummy',
       callbackURL: process.env['GOOGLE_CALLBACK_URL'] || "/auth/google/callback"
-    } as any, callback as any));
+    }, callback));
 
     passport.use(new GitHubStrategy({
       clientID: process.env['GITHUB_CLIENT_ID'] || 'dummy',
       clientSecret: process.env['GITHUB_CLIENT_SECRET'] || 'dummy',
       callbackURL: process.env['GITHUB_CALLBACK_URL'] || "/auth/github/callback"
-    } as any, callback as any));
+    } as GitHubStrategyOptions, callback));
 
     passport.serializeUser((user, done) => done(null, user));
     passport.deserializeUser((user: User, done) => done(null, user));

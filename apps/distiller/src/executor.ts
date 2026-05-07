@@ -7,7 +7,7 @@ import { WhiteboardDoc } from '@caroline/shared/schemas/automerge';
 export function executeToolCall(
   doc: WhiteboardDoc,
   name: string,
-  args: any
+  args: Record<string, unknown>
 ): void {
   // Note: In a real implementation, this would use automerge.change()
   // For now, we are defining the structural transformations.
@@ -30,9 +30,10 @@ export function executeToolCall(
     }
 
     case 'update_node': {
-      const shape = doc.records[args.id] as any;
+      const shape = doc.records[args.id as string] as Record<string, unknown>;
       if (shape && shape.typeName === 'shape') {
-        if (args.text) shape.props.text = args.text;
+        const props = shape.props as Record<string, unknown>;
+        if (args.text) props.text = args.text;
       }
       break;
     }
@@ -63,8 +64,8 @@ export function executeToolCall(
         }
       };
       // Reparent children
-      for (const childId of args.ids) {
-        const child = doc.records[childId] as any;
+      for (const childId of (args.ids as string[])) {
+        const child = doc.records[childId] as Record<string, unknown>;
         if (child) child.parentId = id;
       }
       break;

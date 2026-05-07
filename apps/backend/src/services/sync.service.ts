@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
-import { logger } from '@caroline/shared';
-import type { LobbyDoc, CreateNodeArgs, UpdateNodeArgs, LinkNodesArgs, GroupElementsArgs } from '@caroline/shared';
+import { logger, applyToolCall } from '@caroline/shared';
+import type { LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
 
 interface SSEClient {
@@ -13,7 +13,7 @@ interface SSEClient {
 
 export interface DistillerToolCall {
   name: string;
-  args: CreateNodeArgs | UpdateNodeArgs | LinkNodesArgs | GroupElementsArgs;
+  args: Record<string, unknown>;
 }
 
 export class SyncService {
@@ -80,7 +80,7 @@ export class SyncService {
    * Receives a sync message from a client (via POST).
    */
   async receiveUpdate(lobbyId: string, userId: string, data: Uint8Array) {
-    let doc = await this.getDoc(lobbyId);
+    const doc = await this.getDoc(lobbyId);
 
     // Find the specific client's sync state to process the message
     const client = Array.from(this.clients).find(c => c.userId === userId && c.lobbyId === lobbyId);
@@ -161,9 +161,6 @@ export class SyncService {
    */
   async applyDistillation(lobbyId: string, toolCalls: DistillerToolCall[]) {
     const doc = await this.getDoc(lobbyId);
-    
-    // We import applyToolCall from @caroline/shared
-    const { applyToolCall } = await import('@caroline/shared');
 
     const newDoc = Automerge.change(doc, (d) => {
       if (!d.whiteboard) {

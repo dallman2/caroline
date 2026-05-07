@@ -23,7 +23,7 @@ export function useAmbientIngress(lobbyId: string) {
     return () => clearInterval(interval);
   }, [ingressService]);
 
-  const sendAmbient = useCallback((type: IngressType, content: any) => {
+  const sendAmbient = useCallback((type: IngressType, content: unknown) => {
     ingressService.sendTelemetry(type, content);
   }, [ingressService]);
 

@@ -28,7 +28,7 @@ export class SseService {
   /**
    * Replays historical messages to a specific client.
    */
-  replayHistory(res: Response, history: any[]) {
+  replayHistory(res: Response, history: unknown[]) {
     const payload = `event: history\ndata: ${JSON.stringify(history)}\n\n`;
     res.write(payload);
   }

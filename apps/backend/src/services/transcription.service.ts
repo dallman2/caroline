@@ -27,8 +27,9 @@ export class TranscriptionService {
     sub.on('message', (channel, message) => {
       if (channel === 'transcription:utterance') {
         try {
-          const utterance = JSON.parse(message) as Record<string, unknown> & { lobbyId: string, text: string };
+          const utterance = JSON.parse(message) as { lobbyId: string; text: string };
           logger.debug('Received utterance from Redis', { lobbyId: utterance.lobbyId, textLength: utterance.text.length });
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           this.sseService.broadcastUtterance(utterance.lobbyId, utterance as any);
         } catch (e) {
           logger.error('Failed to process utterance from Redis', { error: e as Error, message });
@@ -69,6 +70,17 @@ export class TranscriptionService {
       const { ip, port } = response;
       logger.debug('Audio worker responded with transport info', { workerIp: ip, workerPort: port, producerId: producer.id });
 
+      // Force-resume the producer in case the frontend paused it immediately after creation.
+      // The consumer must be created while the producer is active so mediasoup properly
+      // establishes the producer→consumer RTP pipeline. If the producer is paused at
+      // consumer creation time, mediasoup may never deliver the resume event to the consumer.
+      if (producer.paused) {
+        logger.info('Resuming paused producer before creating consumer', {
+          extra: { producerId: producer.id }
+        });
+        await producer.resume();
+      }
+
       // Create a PlainTransport on OUR side to pipe the media to the worker
       const router = await this.webrtcService.getOrCreateRouter(lobbyId);
       const transport = await router.createPlainTransport({
@@ -97,19 +109,22 @@ export class TranscriptionService {
         port,
       });
 
+      // Log the current producer state for debugging
+      logger.info('Checking producer state before consume', {
+        extra: { producerId: producer.id, paused: producer.paused }
+      });
+
       // Consume the producer and pipe it to the PlainTransport
-      const opusCodec = producer.rtpParameters.codecs.find((c: any) => c.mimeType.toLowerCase() === 'audio/opus');
-
-      const routerCapabilities = router.rtpCapabilities;
-      const audioExtensions = (routerCapabilities.headerExtensions || []).filter(
-        (ext: any) => ext.kind === 'audio' || ext.kind === undefined
-      );
-
+      const routerRtpCaps = router.rtpCapabilities;
       const consumer = await transport.consume({
         producerId: producer.id,
         rtpCapabilities: {
-          codecs: (opusCodec ? [opusCodec] : producer.rtpParameters.codecs) as unknown as mediasoup.types.RtpCodecCapability[],
-          headerExtensions: audioExtensions as any[],
+           codecs: (routerRtpCaps.codecs || []).filter(
+            (c: mediasoup.types.RtpCodecCapability) => c.kind === 'audio'
+          ),
+          headerExtensions: (routerRtpCaps.headerExtensions || []).filter(
+            (ext) => ext.kind === 'audio' || ext.kind === undefined
+          ),
         },
       });
 
@@ -143,6 +158,25 @@ export class TranscriptionService {
       
       consumer.on('producerresume', () => {
          logger.info(`Consumer producer resumed`, { extra: { consumerId: consumer.id } });
+      });
+
+      // Detect when RTP data starts flowing through the PlainTransport
+      let rtpFlowing = false;
+      const flowCheck = setTimeout(() => {
+        if (!rtpFlowing) {
+          logger.warn('No RTP data flowing through PlainTransport consumer after 5s', {
+            extra: { consumerId: consumer.id, producerId: producer.id }
+          });
+        }
+      }, 5000);
+      consumer.on('rtp', () => {
+        if (!rtpFlowing) {
+          rtpFlowing = true;
+          clearTimeout(flowCheck);
+          logger.info('RTP data now flowing through PlainTransport', {
+            extra: { consumerId: consumer.id, producerId: producer.id }
+          });
+        }
       });
 
       producer.on('@close', () => {

@@ -49,9 +49,10 @@ async function init() {
       );
       
       res.json(transportInfo);
-    } catch (error: any) {
-      logger.error('Failed to start transcription', { error: { message: error.message } });
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      logger.error('Failed to start transcription', { error: { message } });
+      res.status(500).json({ error: message });
     }
   });
 
@@ -61,8 +62,9 @@ async function init() {
       const { producerId } = req.body;
       await transcriptionManager.stopTranscription(producerId);
       res.json({ success: true });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({ error: message });
     }
   });
 

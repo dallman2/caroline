@@ -43,11 +43,12 @@ async function main() {
     logger.info(`Received ${toolCalls.length} tool calls from LLM.`);
 
     for (const call of toolCalls) {
-      const { name } = (call as any).function;
-      const args = JSON.parse((call as any).function.arguments);
+      const fn = (call as unknown as Record<string, unknown>).function as Record<string, unknown>;
+      const name = fn.name as string;
+      const args = JSON.parse(fn.arguments as string);
       
       logger.info(`Executing tool: ${name}`, { args });
-      executeToolCall(doc, name, args as any);
+      executeToolCall(doc, name, args as Record<string, unknown>);
     }
 
     // 3. Validation

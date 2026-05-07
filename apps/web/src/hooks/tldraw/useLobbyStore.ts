@@ -21,6 +21,7 @@ export function useLobbyStore(lobbyId: string) {
   }, [lobbyId]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus('loading');
     syncService.connect();
 
@@ -66,7 +67,7 @@ export function useLobbyStore(lobbyId: string) {
         Object.values(event.changes.added).forEach((record) => {
           doc.whiteboard.records[record.id] = record as TLRecord;
         });
-        Object.values(event.changes.updated).forEach(([_from, to]) => {
+        Object.values(event.changes.updated).forEach(([, to]) => {
           doc.whiteboard.records[to.id] = to as TLRecord;
         });
         // Handle removals

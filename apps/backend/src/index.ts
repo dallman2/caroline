@@ -17,7 +17,6 @@ import { createIngressRouter } from './routes/ingress.routes';
 import { createWebRtcRouter } from './routes/webrtc.routes';
 import { createTranscriptRouter } from './routes/transcript.routes';
 import { createDistillerRouter } from './routes/distiller.routes';
-import { createAuthMiddleware } from './middleware/auth.middleware';
 
 // Initialize tracing
 initTracer('caroline-backend');
@@ -64,7 +63,7 @@ export function createApp(
   app.use('/api/v1/sync', createSyncRouter(syncService, authService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
-  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService, authService));
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService));
   app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
   app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
 
@@ -77,7 +76,8 @@ export function createApp(
   });
 
   // Global Error Handler
-  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     logger.error('Unhandled application error', { 
       error: {
         message: err.message,
@@ -111,8 +111,9 @@ if (process.env['NODE_ENV'] !== 'test') {
     app.listen(port, () => {
       logger.info(`Caroline Backend listening on port ${port}`);
     });
-  }).catch((err: any) => {
-    logger.error('Failed to initialize WebRtcService', { error: { message: err.message } });
+  }).catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    logger.error('Failed to initialize WebRtcService', { error: { message } });
     process.exit(1);
   });
 

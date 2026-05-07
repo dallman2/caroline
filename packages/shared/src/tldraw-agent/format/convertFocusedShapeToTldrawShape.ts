@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import {
 	Box,
@@ -634,7 +635,7 @@ function convertUnknownShapeToTldrawShape(
 			parentId: defaultShape.parentId ?? editor.getCurrentPageId(),
 			isLocked: defaultShape.isLocked ?? false,
 			opacity: defaultShape.opacity ?? 1,
-			props: defaultShape.props ?? ({} as any),
+			props: defaultShape.props ?? ({} as Record<string, unknown>),
 			meta: {
 				note: focusedShape.note ?? defaultShape.meta?.note ?? '',
 			},
@@ -759,7 +760,7 @@ export function convertPartialFocusedShapeToTldrawShape(
 		const fullShape: FocusedTextShape = {
 			...partial,
 			_type: 'text',
-			shapeId: partial.shapeId ?? ('streaming-shape' as any),
+			shapeId: partial.shapeId ?? ('streaming-shape' as string),
 			note: partial.note ?? '',
 			anchor: partial.anchor ?? 'top-left',
 			color: partial.color ?? 'black',
@@ -784,7 +785,7 @@ export function convertPartialFocusedShapeToTldrawShape(
 		const fullShape: FocusedGeoShape = {
 			...partial,
 			_type: focusedShape._type as FocusedGeoShape['_type'],
-			shapeId: partial.shapeId ?? ('streaming-shape' as any),
+			shapeId: partial.shapeId ?? ('streaming-shape' as string),
 			note: partial.note ?? '',
 			color: partial.color ?? 'black',
 			textAlign: partial.textAlign || 'middle',

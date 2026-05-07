@@ -54,9 +54,10 @@ export class AssemblyAIProvider {
         timestamp: Date.now(),
         isFinal: true
       }];
-    } catch (error: any) {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
       logger.error('AssemblyAI Batch Transcription error', { 
-        error: { message: error.message }, 
+        error: { message }, 
         extra: { lobbyId, participantId } 
       });
       return [];

@@ -12,7 +12,7 @@ export class IngressService {
   /**
    * Sends metadata/telemetry to the backend ingress route.
    */
-  async sendTelemetry(type: IngressType, content: any): Promise<void> {
+  async sendTelemetry(type: IngressType, content: unknown): Promise<void> {
     try {
       await apiClient('/api/v1/ingress/lobby/:id/telemetry', {
         method: 'POST',

@@ -22,7 +22,7 @@ export function createTranscriptRouter(
 
     try {
         authService.verifyToken(token);
-    } catch (e) {
+    } catch {
         logger.warn('SSE connection attempt with invalid token', { extra: { lobbyId } });
         return res.status(401).end();
     }

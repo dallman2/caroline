@@ -28,7 +28,7 @@ export class AuthService {
         method: 'GET',
         params: {}
       });
-    } catch (error) {
+    } catch {
       this.removeToken();
       return null;
     }
