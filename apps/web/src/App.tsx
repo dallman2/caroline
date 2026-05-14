@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth';
 import { ThemeProvider } from './hooks/useTheme';
+import { AudioDeviceProvider } from './contexts/AudioDeviceContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { LoginView } from './views/LoginView';
 import { LobbyView } from './views/LobbyView';
@@ -12,6 +13,7 @@ function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
+          <AudioDeviceProvider>
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<LoginView />} />
@@ -22,6 +24,7 @@ function App() {
               </Route>
             </Routes>
           </BrowserRouter>
+          </AudioDeviceProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

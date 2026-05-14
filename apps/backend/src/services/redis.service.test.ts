@@ -9,8 +9,9 @@ describe('RedisService', () => {
   const TEST_LOBBY_ID = 'test-lobby';
   const TEST_USER_ID = 'user-123';
 
-  beforeEach(() => {
+  beforeEach(async () => {
     mockRedis = new Redis();
+    await mockRedis.flushall();
     redisService = new RedisService(mockRedis);
   });
 

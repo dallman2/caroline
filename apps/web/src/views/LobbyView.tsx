@@ -26,9 +26,6 @@ export const LobbyView: React.FC = () => {
     language,
     setLanguage,
     volume,
-    devices,
-    selectedDeviceId,
-    setSelectedDeviceId,
     startRecording, 
     stopRecording 
   } = useTranscription(lobbyId, user?.id);
@@ -59,9 +56,6 @@ export const LobbyView: React.FC = () => {
           onModeToggle={() => setMode(mode === 'per-mic' ? 'shared-mic' : 'per-mic')}
           language={language}
           onLanguageChange={setLanguage}
-          devices={devices}
-          selectedDeviceId={selectedDeviceId}
-          onDeviceChange={setSelectedDeviceId}
           volume={volume}
           onStartRecording={startRecording}
           onStopRecording={stopRecording}

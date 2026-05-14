@@ -16,6 +16,7 @@ export class TranscriptionManager {
     lastEmitTime: number;
     lobbyId: string;
     participantId: string;
+    flushTimer?: NodeJS.Timeout;
   }> = new Map();
 
   private redis: Redis;
@@ -53,13 +54,21 @@ export class TranscriptionManager {
 
     const decoder = new OpusEncoder(AUDIO_CONFIG.opus.sampleRate, AUDIO_CONFIG.opus.channels);
 
-    const session = {
+    const session: {
+      udpSocket: dgram.Socket;
+      decoder: OpusEncoder;
+      buffer: Buffer[];
+      lastEmitTime: number;
+      lobbyId: string;
+      participantId: string;
+      flushTimer?: NodeJS.Timeout;
+    } = {
       udpSocket,
       decoder,
-      buffer: [] as Buffer[],
+      buffer: [],
       lastEmitTime: Date.now(),
       lobbyId,
-      participantId
+      participantId,
     };
 
     let packetCount = 0;
@@ -133,7 +142,9 @@ export class TranscriptionManager {
 
         const now = Date.now();
         if (now - session.lastEmitTime >= AUDIO_CONFIG.chunkDurationMs) {
-          this.emitChunk(producerId);
+          this.emitChunk(producerId).catch(err => {
+            logger.error('emitChunk failed on RTP message', { error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId } });
+          });
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -148,6 +159,12 @@ export class TranscriptionManager {
 
     this.activeTranscriptionsMap.set(producerId, session);
     activeTranscriptions.inc();
+
+    session.flushTimer = setInterval(() => {
+      this.emitChunk(producerId).catch(err => {
+        logger.error('Flush timer emitChunk failed', { error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId } });
+      });
+    }, AUDIO_CONFIG.chunkDurationMs);
 
     setTimeout(() => {
       const activeSession = this.activeTranscriptionsMap.get(producerId);
@@ -166,16 +183,21 @@ export class TranscriptionManager {
 
   private async emitChunk(producerId: string) {
     const session = this.activeTranscriptionsMap.get(producerId);
-    if (!session || session.buffer.length === 0) return;
+    if (!session) {
+      logger.debug(`emitChunk called for unknown producer ${producerId}`);
+      return;
+    }
+    if (session.buffer.length === 0) {
+      logger.debug(`emitChunk called for ${producerId} with empty buffer, skipping`);
+      return;
+    }
 
+    const bufferCount = session.buffer.length;
     const pcmData = Buffer.concat(session.buffer);
     session.buffer = [];
     session.lastEmitTime = Date.now();
 
-    if (pcmData.length === 0) {
-      logger.debug(`Empty PCM buffer for ${producerId}, skipping chunk`);
-      return;
-    }
+    logger.info(`Flushing chunk for ${producerId}: ${bufferCount} buffers, ${pcmData.length} PCM bytes`);
 
     if (pcmData.length % BYTES_PER_INPUT_SAMPLE !== 0) {
       logger.warn(`PCM buffer length ${pcmData.length} not aligned to sample boundary (${BYTES_PER_INPUT_SAMPLE} bytes)`);
@@ -195,7 +217,7 @@ export class TranscriptionManager {
     logger.debug(`Chunk stats for ${producerId}: total_pcm=${pcmData.length}, mono16k=${mono16k.length}, max_amp=${maxAmp}`);
 
     if (maxAmp === 0) {
-      logger.debug(`Silent chunk for ${producerId} (maxAmp=0), skipping transcription`);
+      logger.info(`Silent chunk for ${producerId} (maxAmp=0), skipping transcription`);
       return;
     }
 
@@ -209,6 +231,10 @@ export class TranscriptionManager {
       logger.debug(`WAV Header: ${wavBuffer.slice(0, 44).toString('hex')}`);
     }
 
+    logger.info(`Sending ${wavBuffer.length} byte WAV chunk to AssemblyAI for ${producerId}`, {
+      extra: { lobbyId: session.lobbyId, participantId: session.participantId }
+    });
+
     const startTime = Date.now();
     const utterances = await this.transcriptionProvider.transcribeChunk(
       wavBuffer,
@@ -219,6 +245,10 @@ export class TranscriptionManager {
     for (const utterance of utterances) {
       utteranceLatency.observe((Date.now() - startTime) / 1000);
       
+      logger.info(`Published utterance (${utterance.text.length} chars) for ${producerId}`, {
+        extra: { lobbyId: session.lobbyId, text: utterance.text.slice(0, 100) }
+      });
+
       this.redis.publish('transcription:utterance', JSON.stringify(utterance));
       
       this.redis.xadd(
@@ -236,9 +266,11 @@ export class TranscriptionManager {
   async stopTranscription(producerId: string) {
     const session = this.activeTranscriptionsMap.get(producerId);
     if (session) {
+      if (session.flushTimer) clearInterval(session.flushTimer);
+
       // Flush remaining buffer
       await this.emitChunk(producerId);
-      
+
       session.udpSocket.close();
       this.activeTranscriptionsMap.delete(producerId);
       activeTranscriptions.dec();

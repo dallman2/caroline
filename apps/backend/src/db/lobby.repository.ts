@@ -56,4 +56,8 @@ export class LobbyRepository {
       .set({ ...data, updatedAt: new Date() })
       .where(eq(lobbies.id, id));
   }
+
+  async delete(id: string) {
+    await db.delete(lobbies).where(eq(lobbies.id, id));
+  }
 }

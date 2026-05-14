@@ -136,6 +136,164 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const result = validateToolCall('unknown_tool', { intent: 'x' });
       expect(result.success).toBe(false);
     });
+
+    it('should coerce cased tool name and _type and include warnings', () => {
+      const result = validateToolCall('CreateShape', {
+        intent: 'test',
+        shape: { _type: 'Text', x: 0, y: 0, shapeId: 'a' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('create_shape');
+        expect(result.warnings).toBeDefined();
+        expect(result.warnings!.map(w => w.path)).toContain('toolName');
+        expect(result.warnings!.map(w => w.path)).toContain('shape._type');
+      }
+    });
+
+    it('should coerce numeric strings and include warnings', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'text', x: '100', y: '200', shapeId: 'a' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const data = result.data as any;
+        expect(data.shape.x).toBe(100);
+        expect(data.shape.y).toBe(200);
+        expect(result.warnings).toBeDefined();
+        expect(result.warnings!.map(w => w.path)).toContain('shape.x');
+        expect(result.warnings!.map(w => w.path)).toContain('shape.y');
+      }
+    });
+
+    it('should coerce cased text shape enum values and include warnings', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'text', x: 0, y: 0, shapeId: 'a', color: 'Blue', anchor: 'Top-Left' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const data = result.data as any;
+        expect(data.shape.color).toBe('blue');
+        expect(data.shape.anchor).toBe('top-left');
+        expect(result.warnings).toBeDefined();
+        expect(result.warnings!.map(w => w.path)).toContain('shape.color');
+      }
+    });
+
+    it('should coerce cased fill enum on geo shapes', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'rectangle', x: 0, y: 0, shapeId: 'a', fill: 'Solid' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const data = result.data as any;
+        expect(data.shape.fill).toBe('solid');
+        expect(result.warnings).toBeDefined();
+        expect(result.warnings!.map(w => w.path)).toContain('shape.fill');
+      }
+    });
+
+    it('should still reject missing required fields even with coercion', () => {
+      const result = validateToolCall('create_shape', { intent: 'hi' });
+      expect(result.success).toBe(false);
+    });
+
+    it('should include error details when validation fails', () => {
+      const result = validateToolCall('create_shape', { intent: 'hi' });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toBeDefined();
+        expect(result.error!.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('should default x and y to 0 for text shapes when omitted', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'text', shapeId: 'no-coords' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const shape = (result.data as any).shape;
+        expect(shape.x).toBe(0);
+        expect(shape.y).toBe(0);
+        expect(shape.shapeId).toBe('no-coords');
+      }
+    });
+
+    it('should default x and y to 0 for note shapes when omitted', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'note', shapeId: 'note-no-coords' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const shape = (result.data as any).shape;
+        expect(shape.x).toBe(0);
+        expect(shape.y).toBe(0);
+      }
+    });
+
+    it('should default x and y to 0 for geo shapes when omitted', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'rectangle', shapeId: 'rect-no-coords' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        const shape = (result.data as any).shape;
+        expect(shape.x).toBe(0);
+        expect(shape.y).toBe(0);
+      }
+    });
+
+    it('should coerce create_shape tool name and include error details on bad data', () => {
+      const result = validateToolCall('CreateShape', { intent: 'hi' });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toBeDefined();
+      }
+    });
+
+    it('should coerce update_shape tool name and include error details on bad data', () => {
+      const result = validateToolCall('UpdateShape', { intent: 'move' });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toBeDefined();
+      }
+    });
+
+    it('should coerce update_shape tool name and numeric update args', () => {
+      const result = validateToolCall('UpdateShape', {
+        intent: 'move',
+        update: { shapeId: 'abc', x: '50', y: '100', color: 'Red' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('update_shape');
+        const data = result.data as any;
+        expect(data.update.x).toBe(50);
+        expect(data.update.y).toBe(100);
+        expect(data.update.color).toBe('red');
+        expect(result.warnings).toBeDefined();
+      }
+    });
+
+    it('should coerce delete_shape tool name', () => {
+      const result = validateToolCall('DeleteShape', {
+        intent: 'remove',
+        shapeId: 'abc',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('delete_shape');
+        expect(result.warnings).toBeDefined();
+        expect(result.warnings!.map(w => w.path)).toContain('toolName');
+      }
+    });
   });
 
   describe('applyToolCall', () => {
@@ -178,7 +336,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
 
       const shape = doc.records['shape:note-1'] as any;
       expect(shape.type).toBe('note');
-      expect(shape.props.text).toBe('Note text');
+      expect(shape.props.text).toBeUndefined();
       expect(shape.props.color).toBe('blue');
       expect(shape.props.align).toBe('middle');
       expect(shape.props.labelColor).toBe('black');
@@ -187,6 +345,29 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(shape.props.richText.content[0].content[0].text).toBe('Note text');
       expect(shape.props.fontSizeAdjustment).toBe(0);
       expect(shape.props.url).toBe('');
+    });
+
+    it('should strip LLM-emitted arrow-only fields from note shape', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Add note with wrong fields',
+        shape: {
+          _type: 'note', text: 'Note with extra', x: 50, y: 60, color: 'green', note: '', shapeId: 'note-extra',
+          x1: 100, y1: 200, x2: 300, y2: 400, fromId: 'rect-1', toId: 'rect-2'
+        }
+      });
+
+      const shape = doc.records['shape:note-extra'] as any;
+      expect(shape).toBeDefined();
+      expect(shape.type).toBe('note');
+      expect(shape.x).toBe(50);
+      expect(shape.y).toBe(60);
+      expect(shape.props.text).toBeUndefined();
+      expect(shape.props.richText.content[0].content[0].text).toBe('Note with extra');
+      expect((shape as any).x1).toBeUndefined();
+      expect((shape as any).y1).toBeUndefined();
+      expect((shape as any).fromId).toBeUndefined();
+      expect((shape as any).toId).toBeUndefined();
     });
 
     it('should create a geo shape (rectangle) with correct tldraw type mapping', () => {
@@ -203,9 +384,32 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(shape.props.h).toBe(150);
       expect(shape.props.color).toBe('red');
       expect(shape.props.labelColor).toBe('black');
+      expect(shape.props.text).toBeUndefined();
+      expect(shape.props.richText).toBeDefined();
       expect(shape.props.richText.type).toBe('doc');
       expect(shape.props.fontSizeAdjustment).toBe(0);
       expect(shape.props.url).toBe('');
+    });
+
+    it('should strip LLM-emitted arrow-only fields from geo shape', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Add geo with wrong fields',
+        shape: {
+          _type: 'rectangle', x: 10, y: 20, w: 200, h: 100, color: 'blue', fill: 'none', note: '', shapeId: 'geo-extra',
+          x1: 50, y1: 60, x2: 250, y2: 160, fromId: 'a', toId: 'b'
+        }
+      });
+
+      const shape = doc.records['shape:geo-extra'] as any;
+      expect(shape).toBeDefined();
+      expect(shape.type).toBe('geo');
+      expect(shape.x).toBe(10);
+      expect(shape.y).toBe(20);
+      expect(shape.props.text).toBeUndefined();
+      expect((shape as any).x1).toBeUndefined();
+      expect((shape as any).x2).toBeUndefined();
+      expect((shape as any).fromId).toBeUndefined();
     });
 
     it('should create an ellipse as geo shape', () => {
@@ -230,11 +434,13 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
 
       const shape = doc.records['shape:arr-1'] as any;
       expect(shape.type).toBe('arrow');
+      expect(shape.props.text).toBeUndefined();
       expect(shape.props.start).toEqual({ x: 0, y: 0 });
       expect(shape.props.end).toEqual({ x: 200, y: 100 });
       expect(shape.props.arrowheadEnd).toBe('arrow');
       expect(shape.props.labelColor).toBe('black');
       expect(shape.props.richText).toBeDefined();
+      expect(shape.props.richText.type).toBe('doc');
       expect(shape.props.fontSizeAdjustment).toBe(0);
     });
 
@@ -267,8 +473,30 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
 
       const shape = doc.records['shape:existing'] as any;
       expect(shape.props.text).toBe('new text');
+      expect(shape.props.richText).toBeDefined();
+      expect(shape.props.richText.content[0].content[0].text).toBe('new text');
       expect(shape.x).toBe(50);
       expect(shape.props.color).toBe('red');
+    });
+
+    it('should update a note shape text via richText, not text prop', () => {
+      const doc = makeDoc();
+      doc.records['shape:my-note'] = {
+        id: 'shape:my-note',
+        type: 'note',
+        x: 0, y: 0,
+        props: { richText: '', color: 'black' }
+      };
+
+      applyToolCall(doc, 'update_shape', {
+        intent: 'Update note',
+        update: { shapeId: 'my-note', text: 'updated note content' }
+      });
+
+      const shape = doc.records['shape:my-note'] as any;
+      expect(shape.props.text).toBeUndefined();
+      expect(shape.props.richText).toBeDefined();
+      expect(shape.props.richText.content[0].content[0].text).toBe('updated note content');
     });
 
     it('should silently skip update for non-existent shape', () => {

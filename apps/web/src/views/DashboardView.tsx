@@ -13,8 +13,10 @@ export const DashboardView: React.FC = () => {
   const [lobbies, setLobbies] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [newLobbyName, setNewLobbyName] = useState('My Whiteboard');
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name?: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const navigate = useNavigate();
 
   const fetchLobbies = async () => {
@@ -34,6 +36,17 @@ export const DashboardView: React.FC = () => {
     fetchLobbies();
   }, []);
 
+  const handleDeleteLobby = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    const deleted = await AuthService.deleteLobby(deleteTarget.id);
+    if (deleted) {
+      setLobbies(prev => prev.filter(l => l.id !== deleteTarget.id));
+    }
+    setIsDeleting(false);
+    setDeleteTarget(null);
+  };
+
   const handleCreateLobby = async () => {
     if (!newLobbyName.trim()) return;
     
@@ -41,7 +54,7 @@ export const DashboardView: React.FC = () => {
     try {
       const newLobby = await AuthService.createLobby(newLobbyName.trim());
       if (newLobby) {
-        setIsDialogOpen(false);
+        setIsCreateDialogOpen(false);
         navigate(`/lobby/${newLobby.id}`);
       }
     } catch (error) {
@@ -80,7 +93,7 @@ export const DashboardView: React.FC = () => {
 
       <main className={styles.main}>
         <div className={styles.controlsBar}>
-          <Button onClick={() => setIsDialogOpen(true)} disabled={isCreating}>
+          <Button onClick={() => setIsCreateDialogOpen(true)} disabled={isCreating}>
             + CREATE_NEW_LOBBY
           </Button>
         </div>
@@ -91,6 +104,7 @@ export const DashboardView: React.FC = () => {
               key={(lobby.id as string)} 
               lobby={lobby as { id: string; createdAt: string }} 
               onJoin={(id) => navigate(`/lobby/${id}`)} 
+              onDeleteRequest={() => setDeleteTarget(lobby as { id: string; name?: string })}
             />
           ))}
 
@@ -103,12 +117,30 @@ export const DashboardView: React.FC = () => {
       </main>
 
       <Dialog
-        isOpen={isDialogOpen}
-        onClose={() => setIsDialogOpen(false)}
+        isOpen={!!deleteTarget}
+        onClose={() => { if (!isDeleting) setDeleteTarget(null); }}
+        title="DELETE_LOBBY"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
+              CANCEL
+            </Button>
+            <Button variant="danger" onClick={handleDeleteLobby} disabled={isDeleting}>
+              {isDeleting ? 'DELETING...' : 'DELETE'}
+            </Button>
+          </>
+        }
+      >
+        <p>CONFIRM_DELETION_OF_{((deleteTarget?.name || 'UNTITLED_BOARD') as string).toUpperCase()}?</p>
+      </Dialog>
+
+      <Dialog
+        isOpen={isCreateDialogOpen}
+        onClose={() => setIsCreateDialogOpen(false)}
         title="CREATE_NEW_WHITEBOARD"
         footer={
           <>
-            <Button variant="ghost" onClick={() => setIsDialogOpen(false)} disabled={isCreating}>
+            <Button variant="ghost" onClick={() => setIsCreateDialogOpen(false)} disabled={isCreating}>
               CANCEL
             </Button>
             <Button onClick={handleCreateLobby} disabled={isCreating || !newLobbyName.trim()}>

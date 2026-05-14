@@ -38,6 +38,12 @@ export interface ApiContract {
     };
   };
 
+  '/api/v1/lobby/:id': {
+    DELETE: {
+      response: void;
+    };
+  };
+
   '/api/v1/lobby/:id/stream': {
     POST: {
       body: unknown; // Metadata to append

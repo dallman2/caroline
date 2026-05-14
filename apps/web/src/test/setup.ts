@@ -33,6 +33,12 @@ if (typeof navigator !== 'undefined') {
       getUserMedia: vi.fn().mockResolvedValue({
         getTracks: () => [{ stop: vi.fn() }],
       }),
+      enumerateDevices: vi.fn().mockResolvedValue([
+        { deviceId: 'default-mic', kind: 'audioinput', label: 'Default Mic', groupId: 'g1' },
+        { deviceId: 'external-mic', kind: 'audioinput', label: 'External Mic', groupId: 'g2' },
+      ]),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
     },
     configurable: true,
   });

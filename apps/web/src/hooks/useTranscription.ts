@@ -1,35 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TranscriptionService, type TranscriptionEvent, type DiarizationMode } from '../services/transcription/TranscriptionService';
+import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
 
 /**
  * Hook to use the transcription service in a component.
  */
 export function useTranscription(lobbyId: string, userId: string = 'unknown') {
+  const { selectedDeviceId } = useAudioDeviceContext();
   const [transcripts, setTranscripts] = useState<TranscriptionEvent[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [mode, setModeState] = useState<DiarizationMode>('per-mic');
   const [language, setLanguageState] = useState('en');
   const [volume, setVolume] = useState(0);
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [loadingStatus, setLoadingStatus] = useState<{ status: string; message: string; progress?: number } | null>(null);
-
-  useEffect(() => {
-    async function getDevices() {
-      try {
-        const allDevices = await navigator.mediaDevices.enumerateDevices();
-        const audioInputs = allDevices.filter(d => d.kind === 'audioinput' && d.deviceId);
-        setDevices(audioInputs);
-        if (audioInputs.length > 0 && !selectedDeviceId) {
-          const first = audioInputs[0];
-          if (first) setSelectedDeviceId(first.deviceId);
-        }
-      } catch (e) {
-        console.error('Failed to list devices', e);
-      }
-    }
-    void getDevices();
-  }, [selectedDeviceId]);
 
   const service = useMemo(() => {
     const s = new TranscriptionService(lobbyId);
@@ -106,6 +89,15 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     setVolume(0);
   };
 
+  // Auto-start transcription when the lobby mounts — no button click needed
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current) return;
+    autoStarted.current = true;
+    startRecording();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return {
     transcripts,
     isRecording,
@@ -115,9 +107,6 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     language,
     setLanguage,
     volume,
-    devices,
-    selectedDeviceId,
-    setSelectedDeviceId,
     startRecording,
     stopRecording
   };

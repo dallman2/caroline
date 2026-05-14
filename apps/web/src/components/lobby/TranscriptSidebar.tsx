@@ -17,9 +17,6 @@ interface TranscriptSidebarProps {
   onModeToggle: () => void;
   language: string;
   onLanguageChange: (lang: string) => void;
-  devices?: MediaDeviceInfo[];
-  selectedDeviceId?: string;
-  onDeviceChange?: (id: string) => void;
   volume?: number;
   onStartRecording: () => void;
   onStopRecording: () => void;
@@ -34,9 +31,6 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
   onModeToggle,
   language,
   onLanguageChange,
-  devices = [],
-  selectedDeviceId,
-  onDeviceChange,
   volume = 0,
   onStartRecording,
   onStopRecording,
@@ -113,19 +107,6 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
               <option value="ja">Japanese</option>
               <option value="ko">Korean</option>
               <option value="zh">Chinese</option>
-            </select>
-
-            <select 
-              className={styles.deviceSelect}
-              value={selectedDeviceId}
-              onChange={(e) => onDeviceChange?.(e.target.value)}
-              disabled={isRecording || isLoading}
-            >
-              {devices.map(d => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || `Mic ${d.deviceId.slice(0, 4)}`}
-                </option>
-              ))}
             </select>
           </div>
 

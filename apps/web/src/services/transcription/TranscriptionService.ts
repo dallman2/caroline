@@ -25,11 +25,7 @@ export class TranscriptionService {
   private onStatusCallbacks: Set<(status: string, message: string, progress?: number) => void> = new Set();
   private onVolumeCallbacks: Set<(volume: number) => void> = new Set();
 
-  private vadActive: boolean = false;
-  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private seenTranscripts: Set<string> = new Set();
-  private readonly SILENCE_THRESHOLD = 0.015; // RMS volume threshold
-  private readonly SILENCE_DELAY = 1200; // Delay in ms before pausing producer
 
   constructor(lobbyId: string) {
     this.lobbyId = lobbyId;
@@ -144,14 +140,10 @@ export class TranscriptionService {
 
       console.log('[TranscriptionService] Mic access granted', { trackLabel: track.label });
       
-      // We clone the track for the producer so that pausing the producer 
-      // (which disables the track) doesn't kill our local volume monitoring.
+      // We clone the track for the producer so that we can independently
+      // monitor volume without affecting the producer's track.
       const producerTrack = track.clone();
       this.producer = await this.transport.produce({ track: producerTrack });
-
-      // Start with producer paused (VAD will resume it)
-      await this.producer.pause();
-      this.vadActive = false;
 
       // Start volume monitoring using the ORIGINAL track
       await this.setupVolumeMonitoring(stream);
@@ -165,29 +157,6 @@ export class TranscriptionService {
       const error = err as Error;
       console.error('[TranscriptionService] Failed to start transcription', error);
       this.onStatusCallbacks.forEach(cb => cb('error', error.message || 'Connection failed'));
-    }
-  }
-
-  private monitorVAD(volume: number) {
-    if (volume > this.SILENCE_THRESHOLD) {
-      if (!this.vadActive) {
-        this.vadActive = true;
-        void this.producer?.resume();
-        console.log('[TranscriptionService] VAD: Speech detected, resuming producer');
-      }
-      if (this.silenceTimer) {
-        clearTimeout(this.silenceTimer);
-        this.silenceTimer = null;
-      }
-    } else {
-      if (this.vadActive && !this.silenceTimer) {
-        this.silenceTimer = setTimeout(() => {
-          this.vadActive = false;
-          void this.producer?.pause();
-          console.log('[TranscriptionService] VAD: Silence detected, pausing producer');
-          this.silenceTimer = null;
-        }, this.SILENCE_DELAY);
-      }
     }
   }
 
@@ -261,7 +230,6 @@ export class TranscriptionService {
             });
           }
           
-          this.monitorVAD(normalizedVolume);
           this.onVolumeCallbacks.forEach(cb => cb(normalizedVolume));
         }
       }, 100);
@@ -379,8 +347,6 @@ export class TranscriptionService {
   }
 
   stop() {
-    if (this.silenceTimer) clearTimeout(this.silenceTimer);
-    
     if (this.producer) {
       this.producer.track?.stop();
       this.producer.close();

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { OpenAI } from 'openai';
 import type { WhiteboardDoc } from '../schemas/automerge';
 import { FOCUSED_TO_GEO_TYPES } from '../tldraw-agent/format/convertFocusedShapeToTldrawShape';
@@ -10,6 +11,7 @@ import {
   type DistillerUpdateActionType,
   type DistillerDeleteActionType,
 } from './DistillerShapeSchema';
+import { coerceDistillerArgs, type CoercionWarning } from './coerce';
 
 function stringToRichText(text: string) {
   return {
@@ -37,11 +39,13 @@ export {
   type DistillerDeleteActionType,
 } from './DistillerShapeSchema';
 
+export { coerceDistillerArgs, type CoercionWarning, type CoercionResult } from './coerce';
+
 export type ValidatedToolCall =
-  | { success: true; name: 'create_shape'; data: DistillerCreateActionType }
-  | { success: true; name: 'update_shape'; data: DistillerUpdateActionType }
-  | { success: true; name: 'delete_shape'; data: DistillerDeleteActionType }
-  | { success: false };
+  | { success: true; name: 'create_shape'; data: DistillerCreateActionType; warnings?: CoercionWarning[] }
+  | { success: true; name: 'update_shape'; data: DistillerUpdateActionType; warnings?: CoercionWarning[] }
+  | { success: true; name: 'delete_shape'; data: DistillerDeleteActionType; warnings?: CoercionWarning[] }
+  | { success: false; error?: string };
 
 /**
  * Definitions for the tools the LLM can use to manipulate the whiteboard.
@@ -64,8 +68,8 @@ export const WHITEBOARD_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
                 enum: ['text', 'note', 'rectangle', 'ellipse', 'triangle', 'arrow', 'line'],
                 description: 'Shape type. For geometric shapes (rectangle, ellipse, triangle), provide w and h.'
               },
-              x: { type: 'number', description: 'X position. For arrows/lines, use x1/y1/x2/y2 instead.' },
-              y: { type: 'number', description: 'Y position. For arrows/lines, use x1/y1/x2/y2 instead.' },
+              x: { type: 'number', description: 'X position. REQUIRED for text, note, and geo shapes. DO NOT use for arrows/lines.' },
+              y: { type: 'number', description: 'Y position. REQUIRED for text, note, and geo shapes. DO NOT use for arrows/lines.' },
               text: { type: 'string', description: 'Text content for text, note, or geo shapes.' },
               color: {
                 type: 'string',
@@ -77,12 +81,12 @@ export const WHITEBOARD_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
               w: { type: 'number', description: 'Width for geo shapes (rectangle, ellipse, triangle). Defaults to 200.' },
               h: { type: 'number', description: 'Height for geo shapes. Defaults to 100.' },
               fill: { type: 'string', enum: ['none', 'tint', 'solid', 'background', 'pattern'], description: 'Fill style for geo shapes. Defaults to none.' },
-              x1: { type: 'number', description: 'Start X for arrows and lines.' },
-              y1: { type: 'number', description: 'Start Y for arrows and lines.' },
-              x2: { type: 'number', description: 'End X for arrows and lines.' },
-              y2: { type: 'number', description: 'End Y for arrows and lines.' },
-              fromId: { type: 'string', description: 'Shape ID that the arrow starts from (for arrows only).', nullable: true },
-              toId: { type: 'string', description: 'Shape ID that the arrow points to (for arrows only).', nullable: true },
+              x1: { type: 'number', description: 'Start X for arrows and lines. DO NOT use for text/note/geo shapes.' },
+              y1: { type: 'number', description: 'Start Y for arrows and lines. DO NOT use for text/note/geo shapes.' },
+              x2: { type: 'number', description: 'End X for arrows and lines. DO NOT use for text/note/geo shapes.' },
+              y2: { type: 'number', description: 'End Y for arrows and lines. DO NOT use for text/note/geo shapes.' },
+              fromId: { type: 'string', description: 'Shape ID that the arrow starts from. ONLY for arrows.', nullable: true },
+              toId: { type: 'string', description: 'Shape ID that the arrow points to. ONLY for arrows.', nullable: true },
             },
             required: ['_type', 'shapeId']
           }
@@ -134,29 +138,35 @@ export const WHITEBOARD_TOOLS: OpenAI.Chat.ChatCompletionTool[] = [
 ];
 
 /**
- * Sanity Layer: Validates and coerces LLM-emitted tool calls using distiller-specific schemas.
+ * Sanity Layer: Coerces and validates LLM-emitted tool calls using distiller-specific schemas.
  * Returns the validated/defaulted data on success, or { success: false } on failure.
+ * Includes coercion warnings when data was normalized (e.g., case fixes, string→number).
  */
 export function validateToolCall(name: string, args: Record<string, unknown>): ValidatedToolCall {
   try {
-    switch (name) {
+    const { coerced, warnings, coercedToolName } = coerceDistillerArgs(name, args);
+
+    const formatZodError = (err: z.ZodError): string =>
+      err.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; ');
+
+    switch (coercedToolName) {
       case 'create_shape': {
-        const result = DistillerCreateAction.safeParse(args);
-        if (result.success) return { success: true, name: 'create_shape', data: result.data };
-        return { success: false };
+        const result = DistillerCreateAction.safeParse(coerced);
+        if (result.success) return { success: true, name: 'create_shape', data: result.data, ...(warnings.length > 0 ? { warnings } : {}) };
+        return { success: false, error: formatZodError(result.error) };
       }
       case 'update_shape': {
-        const result = DistillerUpdateAction.safeParse(args);
-        if (result.success) return { success: true, name: 'update_shape', data: result.data };
-        return { success: false };
+        const result = DistillerUpdateAction.safeParse(coerced);
+        if (result.success) return { success: true, name: 'update_shape', data: result.data, ...(warnings.length > 0 ? { warnings } : {}) };
+        return { success: false, error: formatZodError(result.error) };
       }
       case 'delete_shape': {
-        const result = DistillerDeleteAction.safeParse(args);
-        if (result.success) return { success: true, name: 'delete_shape', data: result.data };
-        return { success: false };
+        const result = DistillerDeleteAction.safeParse(coerced);
+        if (result.success) return { success: true, name: 'delete_shape', data: result.data, ...(warnings.length > 0 ? { warnings } : {}) };
+        return { success: false, error: formatZodError(result.error) };
       }
       default:
-        return { success: false };
+        return { success: false, error: `Unknown tool: ${coercedToolName}` };
     }
   } catch {
     return { success: false };
@@ -220,7 +230,6 @@ export function applyToolCall(
           opacity: 1,
           meta: { note: shape.note },
           props: {
-            text: shape.text,
             color: shape.color,
             font: 'draw',
             align: 'middle',
@@ -266,7 +275,6 @@ export function applyToolCall(
             start: { x: x1 - minX, y: y1 - minY },
             end: { x: x2 - minX, y: y2 - minY },
             bend: 0,
-            text: shape.text || '',
             labelColor: 'black',
             richText: stringToRichText(shape.text || ''),
             fontSizeAdjustment: 0,
@@ -329,7 +337,6 @@ export function applyToolCall(
             size: 's',
             scale: 1,
             font: 'draw',
-            text: shape.text || '',
             align: 'middle',
             verticalAlign: 'middle',
             growY: 0,
@@ -350,7 +357,10 @@ export function applyToolCall(
       if (existing) {
         const props = existing.props as Record<string, unknown> | undefined;
         if (update.text !== undefined && props) {
-          props.text = update.text;
+          props.richText = stringToRichText(update.text);
+          if (existing.type === 'text') {
+            props.text = update.text;
+          }
         }
         if (update.x !== undefined) existing.x = update.x;
         if (update.y !== undefined) existing.y = update.y;

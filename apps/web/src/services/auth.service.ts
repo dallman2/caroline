@@ -59,6 +59,19 @@ export class AuthService {
     }
   }
 
+  static async deleteLobby(id: string) {
+    try {
+      await apiClient('/api/v1/lobby/:id', {
+        method: 'DELETE',
+        params: { id }
+      });
+      return true;
+    } catch (error) {
+      console.error('Failed to delete lobby', error);
+      return false;
+    }
+  }
+
   static getLoginUrl(provider: 'google' | 'github'): string {
     const origin = encodeURIComponent(window.location.origin);
     return `${API_URL}/auth/${provider}?origin=${origin}`;
