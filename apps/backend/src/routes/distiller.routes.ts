@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { SyncService, type DistillerToolCall } from '../services/sync.service';
-import { logger, validateToolCall, type ValidatedToolCall } from '@caroline/shared';
+import { logger, validateToolCall } from '@caroline/shared';
 
 export function createDistillerRouter(syncService: SyncService) {
   const router = Router();
@@ -25,13 +25,36 @@ export function createDistillerRouter(syncService: SyncService) {
     }
 
     // Sanity Layer: validate and coerce using distiller Zod schemas
-    const validCalls: DistillerToolCall[] = toolCalls
-      .map(call => validateToolCall(call.name, call.args as Record<string, unknown>))
-      .filter((result): result is Extract<ValidatedToolCall, { success: true }> => result.success)
-      .map(result => ({ name: result.name, args: result.data as Record<string, unknown> }));
+    const results = toolCalls.map(call => {
+      const result = validateToolCall(call.name, call.args as Record<string, unknown>);
+      return { name: call.name, ...result };
+    });
+
+    const validCalls: DistillerToolCall[] = results
+      .filter((r): r is Extract<typeof r, { success: true }> => r.success)
+      .map(result => {
+        if (result.warnings?.length) {
+          logger.warn('Coerced distiller tool call', {
+            lobbyId,
+            name: result.name,
+            warnings: result.warnings,
+          });
+        }
+        return { name: result.name, args: result.data as Record<string, unknown> };
+      });
 
     if (validCalls.length === 0) {
-      return res.status(400).json({ error: 'No valid tool calls provided' });
+      const failures = results.map(r => ({
+        name: 'name' in r ? r.name : undefined,
+        success: r.success,
+        ...('error' in r && r.error ? { error: r.error } : {}),
+        ...('warnings' in r && r.warnings ? { warnings: r.warnings } : {}),
+      }));
+      logger.warn('All tool calls failed validation', { lobbyId, failures });
+      return res.status(400).json({
+        error: 'No valid tool calls provided',
+        failures,
+      });
     }
 
     try {

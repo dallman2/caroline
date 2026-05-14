@@ -164,6 +164,30 @@ export function createLobbyRouter(
   });
 
   /**
+   * Delete: Remove an entire lobby (creator only).
+   */
+  router.delete('/:id', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
+
+    try {
+      const userId = req.user!.id;
+      const lobby = await lobbyRepository.findById(id);
+      if (!lobby) return res.status(404).json({ error: 'Lobby not found' });
+      if (lobby.creatorId !== userId) {
+        return res.status(403).json({ error: 'Only the creator can delete a lobby' });
+      }
+
+      await lobbyRepository.delete(id);
+      logger.info('Deleted lobby', { lobbyId: id, userId });
+      res.status(204).end();
+    } catch (error) {
+      logger.error('Failed to delete lobby', { error: error as Error, lobbyId: id });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
    * Revocation: Remove a member and drop their active connections.
    */
   router.delete('/:id/member/:userId', authMiddleware, async (req, res) => {

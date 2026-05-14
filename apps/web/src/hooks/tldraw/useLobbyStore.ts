@@ -44,7 +44,7 @@ export function useLobbyStore(lobbyId: string) {
       }
 
       // Bulk update tldraw store with records from Automerge
-      const recordsToPut = Object.values(doc.whiteboard.records) as TLRecord[];
+      const recordsToPut = structuredClone(Object.values(doc.whiteboard.records)) as TLRecord[];
       if (recordsToPut.length > 0) {
         store.mergeRemoteChanges(() => {
           store.put(recordsToPut);
@@ -65,10 +65,10 @@ export function useLobbyStore(lobbyId: string) {
         
         // Handle additions and updates
         Object.values(event.changes.added).forEach((record) => {
-          doc.whiteboard.records[record.id] = record as TLRecord;
+          doc.whiteboard.records[record.id] = structuredClone(record) as TLRecord;
         });
         Object.values(event.changes.updated).forEach(([, to]) => {
-          doc.whiteboard.records[to.id] = to as TLRecord;
+          doc.whiteboard.records[to.id] = structuredClone(to) as TLRecord;
         });
         // Handle removals
         Object.values(event.changes.removed).forEach((record) => {

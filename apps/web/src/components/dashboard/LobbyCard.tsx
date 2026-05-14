@@ -11,9 +11,10 @@ interface Lobby {
 interface LobbyCardProps {
   lobby: Lobby;
   onJoin: (id: string) => void;
+  onDeleteRequest: (id: string) => void;
 }
 
-export const LobbyCard: React.FC<LobbyCardProps> = ({ lobby, onJoin }) => {
+export const LobbyCard: React.FC<LobbyCardProps> = ({ lobby, onJoin, onDeleteRequest }) => {
   return (
     <div className={styles.card} onClick={() => onJoin(lobby.id)}>
       <div className={styles.header}>
@@ -32,9 +33,18 @@ export const LobbyCard: React.FC<LobbyCardProps> = ({ lobby, onJoin }) => {
         </div>
       </div>
 
-      <Button className={styles.joinBtn} variant="outline">
-        JOIN_SESSION
-      </Button>
+      <div className={styles.actions}>
+        <Button className={styles.joinBtn} variant="outline">
+          JOIN_SESSION
+        </Button>
+        <Button
+          className={styles.deleteBtn}
+          variant="danger"
+          onClick={(e) => { e.stopPropagation(); onDeleteRequest(lobby.id); }}
+        >
+          DELETE
+        </Button>
+      </div>
     </div>
   );
 };

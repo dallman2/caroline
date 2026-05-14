@@ -75,7 +75,7 @@ describe('AuthService', () => {
         provider: 'github',
         providerUserId: 'github-id-456',
         email: 'github@example.com',
-        displayName: 'githubuser',
+        displayName: 'GitHub User',
         avatarUrl: 'https://github.com/photo.png'
       });
     });

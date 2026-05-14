@@ -18,14 +18,14 @@
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
-  "id": 2,
+  "id": null,
   "links": [],
   "liveNow": false,
   "panels": [
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "PAE45454D0EDB9216"
+        "uid": "mimir"
       },
       "fieldConfig": {
         "defaults": {
@@ -104,7 +104,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PAE45454D0EDB9216"
+            "uid": "mimir"
           },
           "editorMode": "code",
           "expr": "audio_worker_active_transcriptions",
@@ -120,7 +120,7 @@
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "PAE45454D0EDB9216"
+        "uid": "mimir"
       },
       "fieldConfig": {
         "defaults": {
@@ -168,7 +168,8 @@
                 "value": null
               }
             ]
-          }
+          },
+          "unit": "s"
         },
         "overrides": []
       },
@@ -195,7 +196,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PAE45454D0EDB9216"
+            "uid": "mimir"
           },
           "editorMode": "code",
           "expr": "rate(audio_worker_rtp_packets_total[1m])",
@@ -211,7 +212,7 @@
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "PAE45454D0EDB9216"
+        "uid": "mimir"
       },
       "fieldConfig": {
         "defaults": {
@@ -287,7 +288,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "PAE45454D0EDB9216"
+            "uid": "mimir"
           },
           "editorMode": "code",
           "expr": "rate(audio_worker_decoding_duration_seconds_sum[1m]) / rate(audio_worker_decoding_duration_seconds_count[1m])",
@@ -303,7 +304,7 @@
     {
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "gridPos": {
         "h": 10,
@@ -326,10 +327,10 @@
         {
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "editorMode": "code",
-          "expr": "{service=\"caroline-audio-worker\"}",
+          "expr": "{service=\"caroline-audio-worker\"} | json | level =~ \"$logLevel\"",
           "queryType": "range",
           "refId": "A"
         }
@@ -346,7 +347,24 @@
     "audio"
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "logLevel",
+        "type": "custom",
+        "query": "error, warn, info, debug",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "includeAll": true,
+        "allValue": ".*",
+        "hide": 0,
+        "label": "Log Level",
+        "skipUrlSync": false,
+        "sort": 0
+      }
+    ]
   },
   "time": {
     "from": "now-15m",

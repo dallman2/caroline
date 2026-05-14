@@ -1,24 +1,26 @@
-import axios from 'axios';
 import { expect, test, vi } from 'vitest';
 import { IngressService } from './ingress.service';
+import { apiClient } from './api.client';
 
-vi.mock('axios');
+vi.mock('./api.client');
 vi.mock('./auth.service', () => ({
   AuthService: {
     getToken: vi.fn(() => 'test-token')
   }
 }));
 
-test('IngressService.sendTelemetry sends data via axios', async () => {
+test('IngressService.sendTelemetry sends data via apiClient', async () => {
   const service = new IngressService('test-lobby');
-  const mockPost = vi.mocked(axios.post);
-  mockPost.mockResolvedValue({ status: 202 });
+  vi.mocked(apiClient).mockResolvedValue(undefined);
 
   await service.sendTelemetry('telemetry', { foo: 'bar' });
 
-  expect(mockPost).toHaveBeenCalledWith(
-    '/api/v1/ingress/lobby/test-lobby/telemetry',
-    { type: 'telemetry', content: { foo: 'bar' } },
-    { headers: { Authorization: 'Bearer test-token' } }
+  expect(apiClient).toHaveBeenCalledWith(
+    '/api/v1/ingress/lobby/:id/telemetry',
+    {
+      method: 'POST',
+      params: { id: 'test-lobby' },
+      body: { type: 'telemetry', content: { foo: 'bar' } }
+    }
   );
 });

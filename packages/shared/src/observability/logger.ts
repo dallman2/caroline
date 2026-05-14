@@ -2,10 +2,20 @@ import type { LogLevel, LogPayload } from './types';
 
 const serviceName = process.env['SERVICE_NAME'] || 'unknown-service';
 
-/**
- * A lightweight wrapper around console.log to enforce structured JSON output
- * using standard primitives.
- */
+const LEVEL_HIERARCHY: Record<LogLevel, number> = {
+  error: 0,
+  warn: 1,
+  info: 2,
+  debug: 3,
+};
+
+const configuredLevel = (process.env['LOG_LEVEL'] || 'debug').toLowerCase() as LogLevel;
+const minLevel = LEVEL_HIERARCHY[configuredLevel] ?? 3;
+
+function shouldLog(level: LogLevel): boolean {
+  return LEVEL_HIERARCHY[level] <= minLevel;
+}
+
 export const logger = {
   info: (message: string, context: Partial<LogPayload> = {}) => log('info', message, context),
   error: (message: string, context: Partial<LogPayload> = {}) => log('error', message, context),
@@ -14,6 +24,8 @@ export const logger = {
 };
 
 function log(level: LogLevel, message: string, context: Partial<LogPayload>) {
+  if (!shouldLog(level)) return;
+
   const payload: LogPayload = {
     level,
     message,
@@ -22,7 +34,6 @@ function log(level: LogLevel, message: string, context: Partial<LogPayload>) {
     ...context,
   };
 
-  // Ensure errors are properly serialized
   if (context.error instanceof Error) {
     payload.error = {
       message: context.error.message,

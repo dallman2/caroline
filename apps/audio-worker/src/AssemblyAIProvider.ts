@@ -1,5 +1,6 @@
 import { AssemblyAI } from 'assemblyai';
 import { logger } from '@caroline/shared';
+import { transcriptionErrors } from './metrics';
 
 export interface TranscriptionUtterance {
   text: string;
@@ -26,6 +27,10 @@ export class AssemblyAIProvider {
     participantId: string
   ): Promise<TranscriptionUtterance[]> {
     try {
+      logger.info('Calling AssemblyAI transcribe', {
+        extra: { lobbyId, participantId, audioBytes: audioBuffer.length }
+      });
+
       const transcript = await this.client.transcripts.transcribe({
         audio: audioBuffer,
         language_code: 'en',
@@ -33,7 +38,7 @@ export class AssemblyAIProvider {
       });
 
       if (!transcript.text) {
-        logger.debug('AssemblyAI returned empty transcript', { extra: { lobbyId, participantId } });
+        logger.warn('AssemblyAI returned empty transcript', { extra: { lobbyId, participantId } });
         return [];
       }
 
@@ -55,8 +60,9 @@ export class AssemblyAIProvider {
         isFinal: true
       }];
     } catch (error) {
+      transcriptionErrors.inc({ type: 'batch_transcribe' });
       const message = error instanceof Error ? error.message : 'Unknown error';
-      logger.error('AssemblyAI Batch Transcription error', { 
+      logger.error('AssemblyAI transcription error', { 
         error: { message }, 
         extra: { lobbyId, participantId } 
       });

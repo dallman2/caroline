@@ -42,6 +42,7 @@ services:
       - .env
     environment:
       - IS_DOCKER=true
+      - LOG_LEVEL=${LOG_LEVEL}
       - PORT=${BACKEND_HOST_PORT}
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
@@ -68,6 +69,7 @@ services:
       - .env
     environment:
       - IS_DOCKER=true
+      - LOG_LEVEL=${LOG_LEVEL}
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
       - REDIS_URL=redis://redis:6379
       - BACKEND_URL=http://backend:4050
@@ -93,6 +95,7 @@ services:
       - .env
     environment:
       - IS_DOCKER=true
+      - LOG_LEVEL=${LOG_LEVEL}
       - PORT=4060
       - REDIS_URL=redis://redis:6379
       - SERVICE_NAME=caroline-audio-worker
@@ -111,6 +114,8 @@ services:
       dockerfile: apps/web/Dockerfile
     ports:
       - "${WEB_HOST_PORT:-5050}:80"
+    labels:
+      service_name: "caroline-web"
     depends_on:
       - backend
     networks:

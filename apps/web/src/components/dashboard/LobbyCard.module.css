@@ -60,7 +60,16 @@
   color: var(--text);
 }
 
-.joinBtn {
+.actions {
+  display: flex;
+  gap: 0.5rem;
   margin-top: auto;
-  width: 100%;
+}
+
+.joinBtn {
+  flex: 1;
+}
+
+.deleteBtn {
+  flex-shrink: 0;
 }

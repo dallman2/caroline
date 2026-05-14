@@ -17,8 +17,8 @@ const DistillerFill = z.enum(['none', 'tint', 'background', 'solid', 'pattern'])
 const DistillerTextShape = z.object({
   _type: z.literal('text'),
   shapeId: z.string(),
-  x: z.number(),
-  y: z.number(),
+  x: z.number().default(0),
+  y: z.number().default(0),
   text: z.string().default(''),
   color: DistillerColor,
   anchor: DistillerAnchor,
@@ -30,8 +30,8 @@ const DistillerTextShape = z.object({
 const DistillerNoteShape = z.object({
   _type: z.literal('note'),
   shapeId: z.string(),
-  x: z.number(),
-  y: z.number(),
+  x: z.number().default(0),
+  y: z.number().default(0),
   text: z.string().default(''),
   color: DistillerColor,
   note: z.string().default(''),
@@ -40,8 +40,8 @@ const DistillerNoteShape = z.object({
 const DistillerGeoShape = z.object({
   _type: FocusedGeoShapeTypeSchema,
   shapeId: z.string(),
-  x: z.number(),
-  y: z.number(),
+  x: z.number().default(0),
+  y: z.number().default(0),
   w: z.number().default(200),
   h: z.number().default(100),
   text: z.string().optional(),

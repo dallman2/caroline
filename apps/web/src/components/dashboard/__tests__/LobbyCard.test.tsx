@@ -10,15 +10,22 @@ describe('LobbyCard', () => {
   };
 
   it('renders lobby name and formatted ID', () => {
-    render(<LobbyCard lobby={mockLobby} onJoin={vi.fn()} />);
+    render(<LobbyCard lobby={mockLobby} onJoin={vi.fn()} onDeleteRequest={vi.fn()} />);
     expect(screen.getByText('Test Lobby')).toBeDefined();
     expect(screen.getByText('TEST')).toBeDefined();
   });
 
   it('calls onJoin when clicked', () => {
     const onJoin = vi.fn();
-    render(<LobbyCard lobby={mockLobby} onJoin={onJoin} />);
+    render(<LobbyCard lobby={mockLobby} onJoin={onJoin} onDeleteRequest={vi.fn()} />);
     screen.getByText('JOIN_SESSION').click();
     expect(onJoin).toHaveBeenCalledWith('test-id-123');
+  });
+
+  it('calls onDeleteRequest when delete button is clicked', () => {
+    const onDeleteRequest = vi.fn();
+    render(<LobbyCard lobby={mockLobby} onJoin={vi.fn()} onDeleteRequest={onDeleteRequest} />);
+    screen.getByText('DELETE').click();
+    expect(onDeleteRequest).toHaveBeenCalledWith('test-id-123');
   });
 });
