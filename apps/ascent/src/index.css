@@ -1,0 +1,118 @@
+/* ============================================
+   Caroline — The Ascent
+   Design tokens from Caroline Ascent Manifesto
+   ============================================ */
+
+:root {
+  /* --- Depth 03: The Deep Foundation (Sodium Vapor Sepia) --- */
+  --depth-03-bg: #1a1408;
+  --depth-03-amber: #c8840a;
+  --depth-03-orange: #f37021;
+  --depth-03-grime: #2b2d2f;
+  --depth-03-text: #d4c5a0;
+
+  /* --- Depth 02: The Industrial Mid-Levels (Crane Red-Orange) --- */
+  --depth-02-bg: #1c1814;
+  --depth-02-orange: #b84c2a;
+  --depth-02-silhouette: #1a1c1e;
+  --depth-02-text: #a89c8a;
+
+  /* --- Depth 01: The Surface Level (Halogen Cyan) --- */
+  --depth-01-bg: #1a1d1b;
+  --depth-01-cyan: #00aeef;
+  --depth-01-haze: #c4c8b8;
+  --depth-01-text: #d8dcd0;
+
+  /* --- Scroll-driven variable (bound by useScrollEngine) --- */
+  --scroll-y: 0;
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-heading: 'Space Grotesk', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
+}
+
+/* --- Reset --- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.45;
+  color: var(--depth-03-text);
+  background: var(--depth-03-bg);
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+}
+
+/* --- Ascent Layout --- */
+.ascent {
+  position: relative;
+}
+
+.depth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 4rem 2rem;
+  position: relative;
+}
+
+.depth--03 {
+  background: var(--depth-03-bg);
+  color: var(--depth-03-text);
+}
+
+.depth--02 {
+  background: var(--depth-02-bg);
+  color: var(--depth-02-text);
+}
+
+.depth--01 {
+  background: var(--depth-01-bg);
+  color: var(--depth-01-text);
+}
+
+.depth__content {
+  max-width: 720px;
+  text-align: center;
+}
+
+.depth__label {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  margin-bottom: 1rem;
+}
+
+.depth h2 {
+  font-family: var(--font-heading);
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1.18;
+  margin-bottom: 1rem;
+}
+
+.depth p {
+  font-size: 1.1rem;
+  opacity: 0.8;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.depth--03 h2 { color: var(--depth-03-amber); }
+.depth--02 h2 { color: var(--depth-02-orange); }
+.depth--01 h2 { color: var(--depth-01-cyan); }

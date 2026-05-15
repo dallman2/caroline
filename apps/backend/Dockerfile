@@ -21,6 +21,7 @@ COPY apps/backend/package.json ./apps/backend/
 COPY apps/distiller/package.json ./apps/distiller/
 COPY apps/audio-worker/package.json ./apps/audio-worker/
 COPY apps/web/package.json ./apps/web/
+COPY apps/ascent/package.json ./apps/ascent/
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/testing/package.json ./packages/testing/
 
