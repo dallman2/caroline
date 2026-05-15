@@ -121,5 +121,16 @@ services:
     networks:
       - caroline-app
 
+  ascent:
+    build:
+      context: .
+      dockerfile: apps/ascent/Dockerfile
+    ports:
+      - "${ASCENT_HOST_PORT:-5080}:80"
+    labels:
+      service_name: "caroline-ascent"
+    networks:
+      - caroline-app
+
 volumes:
   postgres_data:
