@@ -10,8 +10,10 @@ test('renders audio device select when open', async () => {
     </AudioDeviceProvider>
   );
 
-  expect(screen.getByText(/INPUT DEVICE/i)).toBeInTheDocument();
-  expect(await screen.findByRole('combobox')).toBeInTheDocument();
+  expect(screen.getByText(/AUDIO INPUT/i)).toBeInTheDocument();
+  expect(screen.getByText(/VIDEO INPUT/i)).toBeInTheDocument();
+  const selects = await screen.findAllByRole('combobox');
+  expect(selects.length).toBeGreaterThanOrEqual(1);
 });
 
 test('calls onClose when closed', async () => {
@@ -23,8 +25,7 @@ test('calls onClose when closed', async () => {
     </AudioDeviceProvider>
   );
 
-  // Dialog should be visible
-  expect(screen.getByText(/INPUT DEVICE/i)).toBeInTheDocument();
+  expect(screen.getByText(/AUDIO INPUT/i)).toBeInTheDocument();
 });
 
 test('does not render when closed', () => {
@@ -34,5 +35,5 @@ test('does not render when closed', () => {
     </AudioDeviceProvider>
   );
 
-  expect(screen.queryByText(/INPUT DEVICE/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/AUDIO INPUT/i)).not.toBeInTheDocument();
 });

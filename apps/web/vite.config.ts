@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import wasm from 'vite-plugin-wasm'
@@ -6,6 +7,12 @@ import topLevelAwait from 'vite-plugin-top-level-await'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), wasm(), topLevelAwait()],
+  resolve: {
+    alias: {
+      '@caroline/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+      '@caroline/testing': path.resolve(__dirname, '../../packages/testing/src/index.ts'),
+    },
+  },
   build: {
     target: 'esnext'
   },

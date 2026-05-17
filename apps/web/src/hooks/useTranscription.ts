@@ -1,26 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { TranscriptionService, type TranscriptionEvent, type DiarizationMode } from '../services/transcription/TranscriptionService';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { MediaService, type TranscriptionEvent, type DiarizationMode } from '../services/MediaService';
 import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
+import type { MuteState } from '../services/MediaService';
 
-/**
- * Hook to use the transcription service in a component.
- */
 export function useTranscription(lobbyId: string, userId: string = 'unknown') {
-  const { selectedDeviceId } = useAudioDeviceContext();
+  const { selectedDeviceId, selectedVideoDeviceId } = useAudioDeviceContext();
   const [transcripts, setTranscripts] = useState<TranscriptionEvent[]>([]);
   const [isRecording, setIsRecording] = useState(false);
   const [mode, setModeState] = useState<DiarizationMode>('per-mic');
   const [language, setLanguageState] = useState('en');
   const [volume, setVolume] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+  const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<{ status: string; message: string; progress?: number } | null>(null);
 
   const service = useMemo(() => {
-    const s = new TranscriptionService(lobbyId);
+    const s = new MediaService(lobbyId);
     s.setUserId(userId);
     s.setMode(mode);
     s.setLanguage(language);
+    s.setSelectedVideoDeviceId(selectedVideoDeviceId);
     return s;
-  }, [lobbyId, userId, mode]);
+  }, [lobbyId, userId, mode, language, selectedVideoDeviceId]);
 
   const setMode = (newMode: DiarizationMode) => {
     setModeState(newMode);
@@ -61,53 +62,57 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
       setVolume(v);
     });
 
+    const unsubscribeVideo = service.onVideoStream((stream) => {
+      setVideoStream(stream);
+    });
+
     return () => {
       unsubscribeTranscript();
       unsubscribeStatus();
       unsubscribeVolume();
+      unsubscribeVideo();
       service.stop();
     };
   }, [service]);
 
-  const startRecording = async () => {
-    setLoadingStatus({ status: 'initializing', message: 'Starting transcription...' });
-    await service.start(selectedDeviceId);
-  };
+  const toggleMute = useCallback(() => {
+    const nowMuted = service.toggleMute();
+    setIsMuted(nowMuted);
+  }, [service]);
 
-  const stopRecording = () => {
-    // When stopping, mark the last interim as final
-    setTranscripts(prev => {
-      const last = prev[prev.length - 1];
-      if (last && !last.isFinal) {
-        return [...prev.slice(0, -1), { ...last, isFinal: true }];
-      }
-      return prev;
-    });
-    service.stop();
-    setIsRecording(false);
-    setLoadingStatus(null);
-    setVolume(0);
-  };
+  const setMuted = useCallback((muted: boolean) => {
+    service.setMuted(muted);
+    setIsMuted(muted);
+  }, [service]);
 
-  // Auto-start transcription when the lobby mounts — no button click needed
+  const setGlobalMuteState = useCallback((state: MuteState) => {
+    service.setGlobalMuteState(state);
+  }, [service]);
+
+  // Auto-start when lobby mounts
   const autoStarted = useRef(false);
   useEffect(() => {
     if (autoStarted.current) return;
     autoStarted.current = true;
-    startRecording();
+
+    setLoadingStatus({ status: 'initializing', message: 'Starting media...' });
+    service.start(selectedDeviceId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {
     transcripts,
     isRecording,
+    isMuted,
     loadingStatus,
     mode,
     setMode,
     language,
     setLanguage,
     volume,
-    startRecording,
-    stopRecording
+    videoStream,
+    toggleMute,
+    setMuted,
+    setGlobalMuteState
   };
 }

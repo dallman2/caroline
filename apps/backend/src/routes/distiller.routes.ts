@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { SyncService, type DistillerToolCall } from '../services/sync.service';
-import { logger, validateToolCall } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { validateToolCall } from '@caroline/shared/node';
 
 export function createDistillerRouter(syncService: SyncService) {
   const router = Router();

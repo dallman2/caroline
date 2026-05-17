@@ -2,12 +2,16 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 
-const STORAGE_KEY = 'caroline:selectedDeviceId';
+const AUDIO_STORAGE_KEY = 'caroline:selectedDeviceId';
+const VIDEO_STORAGE_KEY = 'caroline:selectedVideoDeviceId';
 
 interface AudioDeviceContextValue {
   devices: MediaDeviceInfo[];
   selectedDeviceId: string;
   setSelectedDeviceId: (id: string) => void;
+  videoDevices: MediaDeviceInfo[];
+  selectedVideoDeviceId: string;
+  setSelectedVideoDeviceId: (id: string) => void;
   isEnumerating: boolean;
 }
 
@@ -16,32 +20,51 @@ const AudioDeviceContext = createContext<AudioDeviceContextValue | null>(null);
 export function AudioDeviceProvider({ children }: { children: React.ReactNode }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceIdState] = useState<string>('');
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedVideoDeviceId, setSelectedVideoDeviceIdState] = useState<string>('');
   const [isEnumerating, setIsEnumerating] = useState(true);
 
   const setSelectedDeviceId = useCallback((id: string) => {
     setSelectedDeviceIdState(id);
     try {
-      localStorage.setItem(STORAGE_KEY, id);
-    } catch { /* ignore quota errors */ }
+      localStorage.setItem(AUDIO_STORAGE_KEY, id);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setSelectedVideoDeviceId = useCallback((id: string) => {
+    setSelectedVideoDeviceIdState(id);
+    try {
+      localStorage.setItem(VIDEO_STORAGE_KEY, id);
+    } catch { /* ignore */ }
   }, []);
 
   const enumerate = useCallback(async () => {
     try {
       const allDevices = await navigator.mediaDevices.enumerateDevices();
       const audioInputs = allDevices.filter(d => d.kind === 'audioinput' && d.deviceId);
+      const videoInputs = allDevices.filter(d => d.kind === 'videoinput' && d.deviceId);
       setDevices(audioInputs);
+      setVideoDevices(videoInputs);
 
-      const saved = localStorage.getItem(STORAGE_KEY);
-      const stillExists = saved && audioInputs.some(d => d.deviceId === saved);
-
-      if (stillExists) {
-        setSelectedDeviceIdState(saved);
+      const savedAudio = localStorage.getItem(AUDIO_STORAGE_KEY);
+      const stillExistsAudio = savedAudio && audioInputs.some(d => d.deviceId === savedAudio);
+      if (stillExistsAudio) {
+        setSelectedDeviceIdState(savedAudio);
       } else if (audioInputs.length > 0) {
         const first = audioInputs[0];
         if (first) setSelectedDeviceIdState(first.deviceId);
       }
+
+      const savedVideo = localStorage.getItem(VIDEO_STORAGE_KEY);
+      const stillExistsVideo = savedVideo && videoInputs.some(d => d.deviceId === savedVideo);
+      if (stillExistsVideo) {
+        setSelectedVideoDeviceIdState(savedVideo);
+      } else if (videoInputs.length > 0) {
+        const first = videoInputs[0];
+        if (first) setSelectedVideoDeviceIdState(first.deviceId);
+      }
     } catch (e) {
-      console.error('Failed to enumerate audio devices', e);
+      console.error('Failed to enumerate devices', e);
     } finally {
       setIsEnumerating(false);
     }
@@ -57,7 +80,15 @@ export function AudioDeviceProvider({ children }: { children: React.ReactNode })
   }, [enumerate]);
 
   return (
-    <AudioDeviceContext.Provider value={{ devices, selectedDeviceId, setSelectedDeviceId, isEnumerating }}>
+    <AudioDeviceContext.Provider value={{
+      devices,
+      selectedDeviceId,
+      setSelectedDeviceId,
+      videoDevices,
+      selectedVideoDeviceId,
+      setSelectedVideoDeviceId,
+      isEnumerating
+    }}>
       {children}
     </AudioDeviceContext.Provider>
   );

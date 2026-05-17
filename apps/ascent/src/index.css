@@ -23,6 +23,11 @@
   --depth-01-haze: #c4c8b8;
   --depth-01-text: #d8dcd0;
 
+  /* --- Palette variables (swapped by root depth-active-N classes) --- */
+  --palette-bg: var(--depth-03-bg);
+  --palette-accent: var(--depth-03-amber);
+  --palette-text: var(--depth-03-text);
+
   /* --- Scroll-driven variable (bound by useScrollEngine) --- */
   --scroll-y: 0;
 
@@ -45,9 +50,28 @@ html {
   font-family: var(--font-sans);
   font-size: 18px;
   line-height: 1.45;
-  color: var(--depth-03-text);
-  background: var(--depth-03-bg);
+  color: var(--palette-text);
+  background: var(--palette-bg);
   scroll-behavior: smooth;
+}
+
+/* --- Dynamic Palette Switching --- */
+:root.depth-active-0 {
+  --palette-bg: var(--depth-03-bg);
+  --palette-accent: var(--depth-03-amber);
+  --palette-text: var(--depth-03-text);
+}
+
+:root.depth-active-1 {
+  --palette-bg: var(--depth-02-bg);
+  --palette-accent: var(--depth-02-orange);
+  --palette-text: var(--depth-02-text);
+}
+
+:root.depth-active-2 {
+  --palette-bg: var(--depth-01-bg);
+  --palette-accent: var(--depth-01-cyan);
+  --palette-text: var(--depth-01-text);
 }
 
 body {
@@ -66,6 +90,11 @@ body {
   min-height: 100vh;
   padding: 4rem 2rem;
   position: relative;
+  transition: background-color 0.6s ease, color 0.6s ease;
+}
+
+body {
+  transition: background-color 0.6s ease;
 }
 
 .depth--03 {
@@ -116,3 +145,40 @@ body {
 .depth--03 h2 { color: var(--depth-03-amber); }
 .depth--02 h2 { color: var(--depth-02-orange); }
 .depth--01 h2 { color: var(--depth-01-cyan); }
+
+/* --- Scroll Indicator --- */
+@keyframes scroll-pulse {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  50% { opacity: 0.7; transform: translateY(-4px); }
+}
+
+.scroll-indicator {
+  position: fixed;
+  top: 2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 10;
+  pointer-events: none;
+  color: var(--palette-accent);
+  transition: opacity 0.4s ease;
+}
+
+.scroll-indicator--hidden {
+  opacity: 0;
+}
+
+.scroll-indicator__chevron {
+  animation: scroll-pulse 2.4s ease-in-out infinite;
+}
+
+.scroll-indicator__label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.5;
+}

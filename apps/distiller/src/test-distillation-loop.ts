@@ -1,6 +1,6 @@
 import './env';
 import { createLLMClient } from './llm';
-import { WHITEBOARD_TOOLS, applyToolCall as executeToolCall } from '@caroline/shared';
+import { WHITEBOARD_TOOLS, applyToolCall as executeToolCall } from '@caroline/shared/node';
 import { constructDistillerContext } from './context';
 import { WhiteboardDoc } from '@caroline/shared';
 import { logger } from '@caroline/shared';

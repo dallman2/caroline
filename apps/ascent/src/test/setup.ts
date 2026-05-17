@@ -1,6 +1,17 @@
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
+// Mock requestAnimationFrame — calls each callback once to prevent infinite loops
+const rafCalled = new Set<FrameRequestCallback>();
+vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => {
+  if (!rafCalled.has(cb)) {
+    rafCalled.add(cb);
+    cb(0);
+  }
+  return 1;
+}));
+vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
 // Mock IntersectionObserver (not available in jsdom)
 class MockIntersectionObserver {
   static instances: MockIntersectionObserver[] = [];

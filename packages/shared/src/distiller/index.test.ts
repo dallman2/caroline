@@ -444,6 +444,68 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(shape.props.fontSizeAdjustment).toBe(0);
     });
 
+    it('should create arrow binding records when fromId and toId are set', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Connect nodes',
+        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 200, y2: 100, color: 'black', note: '', shapeId: 'arr-bound', fromId: 'src', toId: 'dst' }
+      });
+
+      const shape = doc.records['shape:arr-bound'] as any;
+      expect(shape).toBeDefined();
+      expect(shape.type).toBe('arrow');
+
+      const startBinding = doc.records['binding:arr-bound:start'] as any;
+      expect(startBinding).toBeDefined();
+      expect(startBinding.typeName).toBe('binding');
+      expect(startBinding.type).toBe('arrow');
+      expect(startBinding.fromId).toBe('shape:arr-bound');
+      expect(startBinding.toId).toBe('shape:src');
+      expect(startBinding.props.terminal).toBe('start');
+      expect(startBinding.props.normalizedAnchor).toEqual({ x: 0.5, y: 0.5 });
+
+      const endBinding = doc.records['binding:arr-bound:end'] as any;
+      expect(endBinding).toBeDefined();
+      expect(endBinding.typeName).toBe('binding');
+      expect(endBinding.fromId).toBe('shape:arr-bound');
+      expect(endBinding.toId).toBe('shape:dst');
+      expect(endBinding.props.terminal).toBe('end');
+    });
+
+    it('should create only start binding when only fromId is set', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Connect',
+        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-start', fromId: 'src', toId: null }
+      });
+
+      expect(doc.records['binding:arr-start:start']).toBeDefined();
+      expect(doc.records['binding:arr-start:end']).toBeUndefined();
+    });
+
+    it('should create only end binding when only toId is set', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Connect',
+        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-end', fromId: null, toId: 'dst' }
+      });
+
+      expect(doc.records['binding:arr-end:start']).toBeUndefined();
+      expect(doc.records['binding:arr-end:end']).toBeDefined();
+    });
+
+    it('should create no bindings when fromId and toId are null', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_shape', {
+        intent: 'Plain arrow',
+        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-plain', fromId: null, toId: null }
+      });
+
+      expect(doc.records['shape:arr-plain']).toBeDefined();
+      expect(doc.records['binding:arr-plain:start']).toBeUndefined();
+      expect(doc.records['binding:arr-plain:end']).toBeUndefined();
+    });
+
     it('should create a line shape with points', () => {
       const doc = makeDoc();
       applyToolCall(doc, 'create_shape', {

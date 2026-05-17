@@ -1,5 +1,6 @@
 import './env';
-import { logger, WHITEBOARD_TOOLS } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { WHITEBOARD_TOOLS } from '@caroline/shared/node';
 import { initTracer } from '@caroline/shared/node';
 import Redis from 'ioredis';
 import type { OpenAI } from 'openai';

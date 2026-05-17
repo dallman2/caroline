@@ -1,13 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { TranscriptionService } from './TranscriptionService';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MediaService } from '../MediaService';
 import fs from 'fs';
 import path from 'path';
 
-// This is an E2E-style service test.
-// It mocks the WebRTC transport but uses a real file for the audio "source" 
-// (simulating the data that would normally come from an AudioWorklet or MediaStreamTrack).
-
-// Mock Mediasoup to capture production calls
 const mockProducer = {
   id: 'test-producer-id',
   pause: vi.fn().mockResolvedValue(undefined),
@@ -38,29 +33,51 @@ vi.mock('mediasoup-client', () => {
   };
 });
 
-// Mock axios for WebRTC signaling
 vi.mock('axios', () => ({
   default: {
-    get: vi.fn().mockResolvedValue({ data: { rtpCapabilities: {} } }),
+    get: vi.fn().mockResolvedValue({ data: {} }),
     post: vi.fn().mockResolvedValue({ data: { id: 'test-id' } }),
   },
 }));
 
-// Mock Navigator/MediaDevices
-const mockTrack = {
+const mockAudioTrack = {
   label: 'mock-mic',
   enabled: true,
   muted: false,
   readyState: 'live',
+  kind: 'audio',
   clone: vi.fn().mockReturnThis(),
   stop: vi.fn(),
 };
 
+const mockVideoTrack = {
+  label: 'mock-cam',
+  enabled: true,
+  muted: false,
+  readyState: 'live',
+  kind: 'video',
+  clone: vi.fn().mockReturnThis(),
+  stop: vi.fn(),
+};
+
+const mockAudioStream = {
+  getAudioTracks: () => [mockAudioTrack],
+  getVideoTracks: () => [],
+  getTracks: () => [mockAudioTrack],
+};
+
+const mockVideoStream = {
+  getAudioTracks: () => [],
+  getVideoTracks: () => [mockVideoTrack],
+  getTracks: () => [mockVideoTrack],
+};
+
+let callCount = 0;
 Object.defineProperty(global.navigator, 'mediaDevices', {
   value: {
-    getUserMedia: vi.fn().mockResolvedValue({
-      getAudioTracks: () => [mockTrack],
-      getTracks: () => [mockTrack],
+    getUserMedia: vi.fn().mockImplementation(() => {
+      callCount++;
+      return Promise.resolve(callCount === 1 ? mockAudioStream : mockVideoStream);
     }),
   },
   configurable: true,
@@ -69,12 +86,12 @@ Object.defineProperty(global.navigator, 'mediaDevices', {
 const LOBBY_ID = 'e2e-test-lobby';
 
 describe('Audio Pipeline E2E (Simulated)', () => {
+  beforeEach(() => {
+    callCount = 0;
+  });
+
   it('should process audio data and simulate the flow to transcription', async () => {
-    const service = new TranscriptionService(LOBBY_ID);
-    
-    // We want to verify that when we "start", the pipeline is ready.
-    // Since we can't easily run a full backend + audio-worker in a pure frontend unit test without a lot of setup,
-    // we verify that the service correctly hooks into the SSE stream and handles the results.
+    const service = new MediaService(LOBBY_ID);
     
     let transcriptionReceived: any = null;
     service.onTranscript((ev) => {
@@ -83,8 +100,6 @@ describe('Audio Pipeline E2E (Simulated)', () => {
 
     await service.start();
 
-    // Simulate an SSE message arriving from the backend/audio-worker
-    // Wait a bit for EventSource to be initialized in startSSE
     const EventSourceMock = (global as any).EventSource;
     const mockSSE = EventSourceMock.instances[0];
     
@@ -99,8 +114,6 @@ describe('Audio Pipeline E2E (Simulated)', () => {
       })
     });
 
-    // Trigger the listener manually since we mocked EventSource
-    // In our setup.ts, we need to ensure EventSource is mockable.
     const listener = mockSSE.listeners['utterance'];
     if (listener) {
       listener(utteranceEvent);
