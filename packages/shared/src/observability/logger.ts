@@ -1,6 +1,6 @@
 import type { LogLevel, LogPayload } from './types';
 
-const serviceName = process.env['SERVICE_NAME'] || 'unknown-service';
+const serviceName = (typeof process !== 'undefined' && process.env?.['SERVICE_NAME']) || 'unknown-service';
 
 const LEVEL_HIERARCHY: Record<LogLevel, number> = {
   error: 0,
@@ -9,7 +9,7 @@ const LEVEL_HIERARCHY: Record<LogLevel, number> = {
   debug: 3,
 };
 
-const configuredLevel = (process.env['LOG_LEVEL'] || 'debug').toLowerCase() as LogLevel;
+const configuredLevel = ((typeof process !== 'undefined' && process.env?.['LOG_LEVEL']) || 'debug').toLowerCase() as LogLevel;
 const minLevel = LEVEL_HIERARCHY[configuredLevel] ?? 3;
 
 function shouldLog(level: LogLevel): boolean {

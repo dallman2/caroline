@@ -83,6 +83,40 @@ export interface ApiContract {
     };
   };
 
+  // --- Mute API ---
+  '/api/v1/lobby/:id/mute': {
+    POST: {
+      body: Record<string, never>;
+      response: {
+        status: string;
+        initiator: string;
+      };
+    };
+  };
+
+  '/api/v1/lobby/:id/unmute': {
+    POST: {
+      body: { action: 'request' | 'consent' };
+      response: {
+        status: string;
+        consented: string[];
+        remaining: string[];
+      };
+    };
+  };
+
+  '/api/v1/lobby/:id/mute/status': {
+    GET: {
+      response: {
+        muted: boolean;
+        awaitingConsent: boolean;
+        initiatorId: string;
+        consentedUserIds: string[];
+        pendingUserIds: string[];
+      };
+    };
+  };
+
   // --- Audio Worker API (Internal) ---
   '/transcribe/start': {
     POST: {

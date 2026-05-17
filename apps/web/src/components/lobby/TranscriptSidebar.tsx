@@ -12,28 +12,30 @@ interface TranscriptEntry {
 interface TranscriptSidebarProps {
   transcripts: TranscriptEntry[];
   isRecording: boolean;
+  isMuted: boolean;
+  globalMuted: boolean;
   loadingStatus?: { status: string; message: string; progress?: number } | null;
   mode: 'per-mic' | 'shared-mic';
   onModeToggle: () => void;
   language: string;
   onLanguageChange: (lang: string) => void;
   volume?: number;
-  onStartRecording: () => void;
-  onStopRecording: () => void;
+  onToggleMute: () => void;
   userId?: string;
 }
 
 export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
   transcripts,
   isRecording,
+  isMuted,
+  globalMuted,
   loadingStatus,
   mode,
   onModeToggle,
   language,
   onLanguageChange,
   volume = 0,
-  onStartRecording,
-  onStopRecording,
+  onToggleMute,
   userId
 }) => {
   const isLoading = !!loadingStatus && loadingStatus.status !== 'ready' && loadingStatus.status !== 'error';
@@ -70,7 +72,7 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
         ))}
         {transcripts.length === 0 && !isLoading && (
           <div className={styles.empty}>
-            WAITING_FOR_AUDIO_INGRESS...
+            {globalMuted ? 'OFF_THE_RECORD' : 'WAITING_FOR_AUDIO_INGRESS...'}
           </div>
         )}
         {isLoading && (
@@ -110,21 +112,22 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
             </select>
           </div>
 
-          <div className={styles.actionRow}>            <div className={styles.volumeMeter}>
+          <div className={styles.actionRow}>
+            <div className={styles.volumeMeter}>
               <div 
                 className={styles.volumeBar} 
-                style={{ height: `${volume * 100}%` }} 
+                style={{ height: `${isMuted || globalMuted ? 0 : volume * 100}%` }} 
               />
             </div>
             
             <Button
               className={styles.recordBtn}
-              variant={isRecording ? 'danger' : 'primary'}
-              recording={isRecording}
-              disabled={isLoading}
-              onClick={isRecording ? onStopRecording : onStartRecording}
+              variant={isMuted || globalMuted ? 'danger' : 'primary'}
+              recording={isRecording && !isMuted && !globalMuted}
+              disabled={isLoading || globalMuted}
+              onClick={onToggleMute}
             >
-              {isRecording ? '● STOP_TRANSCRIPTION' : isLoading ? '↻ INITIALIZING...' : '▶ START_TRANSCRIPTION'}
+              {globalMuted ? '⌧ GLOBAL_MUTE' : isMuted ? '▶ UNMUTE' : isLoading ? '↻ INITIALIZING...' : '● MUTE'}
             </Button>
           </div>
         </div>

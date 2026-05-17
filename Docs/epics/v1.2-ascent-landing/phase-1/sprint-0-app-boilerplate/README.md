@@ -4,7 +4,7 @@
 Scaffold the `@caroline/ascent` React 19 + Vite app within the monorepo's `apps/` directory, establishing the build toolchain, test substrate, type system, and lint integration to match existing app conventions.
 
 ## Rationale & Context
-Per the [Caroline Ascent Manifesto](../../../Caroline%20Ascent%20Manifesto.md), the landing experience is a standalone narrative parallax site documenting the zero-to-one development journey of the Ambient Scribe. Rather than a sibling repo, it lives as a first-class monorepo app under `apps/ascent/`, sharing `@caroline/shared` types, the root TypeScript/ESLint config, and the monorepo's build orchestration.
+Per the [Caroline Ascent Manifesto](../../../../../Caroline%20Ascent%20Manifesto.md), the landing experience is a standalone narrative parallax site documenting the zero-to-one development journey of the Ambient Scribe. Rather than a sibling repo, it lives as a first-class monorepo app under `apps/ascent/`, sharing `@caroline/shared` types, the root TypeScript/ESLint config, and the monorepo's build orchestration.
 
 The visual design uses three depth layers (Deep Foundation, Industrial Mid-Levels, Surface Level) each with distinct palettes. Scroll-driven parallax, WebGL set pieces (`@react-three/fiber`), and `IntersectionObserver` narrative triggers are deferred to subsequent sprints.
 

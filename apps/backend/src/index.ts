@@ -9,6 +9,7 @@ import { SyncService } from './services/sync.service';
 import { AutomergeService } from './services/automerge.service';
 import { WebRtcService } from './services/webrtc.service';
 import { SseService } from './services/sse.service';
+import { MuteService } from './services/mute.service';
 import { TranscriptionService } from './services/transcription.service';
 import { createAuthRouter } from './routes/auth.routes';
 import { createSyncRouter } from './routes/sync.routes';
@@ -17,6 +18,7 @@ import { createIngressRouter } from './routes/ingress.routes';
 import { createWebRtcRouter } from './routes/webrtc.routes';
 import { createTranscriptRouter } from './routes/transcript.routes';
 import { createDistillerRouter } from './routes/distiller.routes';
+import { createMuteRouter } from './routes/mute.routes';
 
 // Initialize tracing
 initTracer('caroline-backend');
@@ -27,7 +29,8 @@ export function createApp(
   automergeService = new AutomergeService(),
   syncService = new SyncService(automergeService),
   webrtcService = new WebRtcService(),
-  sseService = new SseService()
+  sseService = new SseService(),
+  muteService = new MuteService(sseService)
 ) {
   const app = express();
 
@@ -66,6 +69,7 @@ export function createApp(
   app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService));
   app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
   app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
+  app.use('/', createMuteRouter(muteService, authService));
 
   app.get('/health', (req, res) => {
     res.json({

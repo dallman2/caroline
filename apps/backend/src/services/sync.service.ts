@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
-import { logger, applyToolCall } from '@caroline/shared';
+import { logger } from '@caroline/shared';
+import { applyToolCall } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
 

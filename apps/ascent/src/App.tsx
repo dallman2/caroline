@@ -1,31 +1,38 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useScrollEngine } from './hooks/useScrollEngine';
+import { useDepthObserver } from './hooks/useDepthObserver';
+import { DepthSection } from './components/DepthSection';
+import { ScrollIndicator } from './components/ScrollIndicator';
+
+const DEPTH_DATA = [
+  { depth: '01' as const, label: 'Depth 01', title: 'The Surface Level', description: 'Breaking free. OpenCode and DeepSeek V4. High-speed execution at scale.' },
+  { depth: '02' as const, label: 'Depth 02', title: 'The Industrial Mid-Levels', description: 'Agentic scaffolding. Heavy lifting, complex refactors, fighting through the dark.' },
+  { depth: '03' as const, label: 'Depth 03', title: 'The Deep Foundation', description: 'The Genesis. Raw ideation, manual refinement, pouring the architectural concrete.' },
+];
 
 function AscentView() {
+  useScrollEngine();
+  const activeDepth = useDepthObserver();
+
+  useEffect(() => {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' });
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('depth-active-0', 'depth-active-1', 'depth-active-2');
+    if (activeDepth !== null) {
+      root.classList.add(`depth-active-${activeDepth}`);
+    }
+  }, [activeDepth]);
+
   return (
     <main className="ascent">
-      <section className="depth depth--03" data-depth="03">
-        <div className="depth__content">
-          <span className="depth__label">Depth 03</span>
-          <h2>The Deep Foundation</h2>
-          <p>The Genesis. Raw ideation, manual refinement, pouring the architectural concrete.</p>
-        </div>
-      </section>
-
-      <section className="depth depth--02" data-depth="02">
-        <div className="depth__content">
-          <span className="depth__label">Depth 02</span>
-          <h2>The Industrial Mid-Levels</h2>
-          <p>Agentic scaffolding. Heavy lifting, complex refactors, fighting through the dark.</p>
-        </div>
-      </section>
-
-      <section className="depth depth--01" data-depth="01">
-        <div className="depth__content">
-          <span className="depth__label">Depth 01</span>
-          <h2>The Surface Level</h2>
-          <p>Breaking free. OpenCode and DeepSeek V4. High-speed execution at scale.</p>
-        </div>
-      </section>
+      <ScrollIndicator />
+      {DEPTH_DATA.map((item) => (
+        <DepthSection key={item.depth} {...item} />
+      ))}
     </main>
   );
 }

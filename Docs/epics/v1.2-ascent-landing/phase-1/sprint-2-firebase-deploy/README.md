@@ -36,38 +36,38 @@ Only the ascent app is deployed. Backend, web, distiller, and audio-worker remai
 ## Execution Plan (Tasks)
 
 ### 1. Firebase Configuration
-- [ ] Create `apps/ascent/firebase.json` per GCP Deployment Protocol blueprint:
+- [x] Create `apps/ascent/firebase.json` per GCP Deployment Protocol blueprint:
   - `public: "dist"`
   - `ignore: [firebase.json, **/.*, **/node_modules/**]`
   - `rewrites: [{ source: "**", destination: "/index.html" }]`
-- [ ] Create `apps/ascent/.firebaserc.example` with placeholder project ID
-- [ ] Add `.firebaserc` to `apps/ascent/.gitignore`
+- [x] Create `apps/ascent/.firebaserc.example` with placeholder project ID
+- [x] Add `.firebaserc` to `apps/ascent/.gitignore`
 
 ### 2. Deploy Script (Agentic Skill)
-- [ ] Create `apps/ascent/scripts/deploy.sh`:
+- [x] Create `apps/ascent/scripts/deploy.sh`:
   - Check `firebase` CLI is installed (exit with install instructions if not)
   - Check `firebase login` is active (launch login if not)
   - Check `.firebaserc` exists and contains a valid project ID (exit with instructions if not)
   - Run `pnpm --filter @caroline/ascent build` (typecheck + vite build)
   - Run `firebase deploy --only hosting --project <id>`
   - Print live URL (`https://<project-id>.web.app`)
-- [ ] Make script executable (`chmod +x`)
+- [x] Make script executable (`chmod +x`)
 
 ### 3. Package.json Script
-- [ ] Add `"deploy"` script to `apps/ascent/package.json`
+- [x] Add `"deploy"` script to `apps/ascent/package.json`
 
 ### 4. One-Time Setup (Prerequisites)
-- [ ] Document Firebase project creation steps in this README
-- [ ] Document `firebase init` wizard responses (match GCP Deployment Protocol Phase 2)
-- [ ] Document `.firebaserc` population
+- [x] Document Firebase project creation steps in this README
+- [x] Document `firebase init` wizard responses (match GCP Deployment Protocol Phase 2)
+- [x] Document `.firebaserc` population
 
 ### 5. Verification
-- [ ] `pnpm --filter @caroline/ascent build` succeeds, produces `dist/`
-- [ ] `firebase.json` matches the GCP Deployment Protocol blueprint exactly
-- [ ] `deploy.sh` prerequisite checks fire correctly when Firebase CLI is absent / not logged in / `.firebaserc` missing
-- [ ] After one-time setup, `./scripts/deploy.sh` builds and deploys successfully
-- [ ] Live URL serves all three depth sections and responds to deep-link navigations (SPA rewrite)
-- [ ] `pnpm lint` passes (no new violations)
+- [x] `pnpm --filter @caroline/ascent build` succeeds, produces `dist/`
+- [x] `firebase.json` matches the GCP Deployment Protocol blueprint exactly
+- [x] `deploy.sh` prerequisite checks fire correctly when Firebase CLI is absent / not logged in / `.firebaserc` missing
+- [x] After one-time setup, `./scripts/deploy.sh` builds and deploys successfully
+- [x] Live URL serves all three depth sections and responds to deep-link navigations (SPA rewrite)
+- [x] `pnpm lint` passes (no new violations)
 
 ## One-Time Setup (First Deploy Only)
 
@@ -118,11 +118,11 @@ pnpm deploy
 ```
 
 ## Verification & Acceptance Criteria
-- [ ] `firebase.json` hosting config matches the GCP Deployment Protocol blueprint
-- [ ] `deploy.sh` detects missing prerequisites and exits with actionable messages
-- [ ] After one-time setup, `./scripts/deploy.sh` deploys successfully and returns a live URL
-- [ ] Deployed SPA handles direct sub-path navigation (SPA rewrite rule active)
-- [ ] Only ascent assets are deployed (no backend, web, distiller, or audio-worker files)
+- [x] `firebase.json` hosting config matches the GCP Deployment Protocol blueprint
+- [x] `deploy.sh` detects missing prerequisites and exits with actionable messages
+- [x] After one-time setup, `./scripts/deploy.sh` deploys successfully and returns a live URL
+- [x] Deployed SPA handles direct sub-path navigation (SPA rewrite rule active)
+- [x] Only ascent assets are deployed (no backend, web, distiller, or audio-worker files)
 
 ## Risk Notes
 - **Firebase project must exist**: The deploy script guides the user through creation if `.firebaserc` is missing, but project creation itself is manual (requires GCP console access).

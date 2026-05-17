@@ -119,7 +119,9 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 
 ### Documentation (Docs/)
 - **Epic Folders**: `v<Major>.<Minor>-<kebab-case-name>` (e.g., `v1.0-local-canvas`).
-- **Sprint Folders**: `sprint-<Major>.<Minor>-<kebab-case-name>` (e.g., `sprint-3.5-audio-worker`).
+- **Epic Overview**: `epic-overview.md` inside the epic folder.
+- **Phase Folders**: `phase-<N>` (e.g., `phase-1`) — numbered subdirectories within an epic.
+- **Sprint Folders**: `sprint-<N>-<kebab-case-name>` (e.g., `sprint-5-audio-worker`) — numbered subdirectories within a phase.
 - **Sprint Plans**: Named `README.md` inside sprint folder.
 - **Templates**:
   - Sprint Plan: Objective, Rationale, Scope (in/out), Tech Stack, Execution Plan (checklists), Verification & Acceptance Criteria.

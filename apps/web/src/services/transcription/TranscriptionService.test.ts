@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TranscriptionService } from './TranscriptionService';
+import { MediaService } from '../MediaService';
 
-// Mock IngressService
 vi.mock('../ingress.service', () => ({
   IngressService: vi.fn().mockImplementation(() => ({
     getRouterCapabilities: vi.fn().mockResolvedValue({}),
@@ -11,7 +10,6 @@ vi.mock('../ingress.service', () => ({
   })),
 }));
 
-// Mock axios
 vi.mock('axios', () => ({
   default: {
     get: vi.fn().mockResolvedValue({ data: {} }),
@@ -19,7 +17,6 @@ vi.mock('axios', () => ({
   },
 }));
 
-// Mock Mediasoup
 vi.mock('mediasoup-client', () => ({
   Device: vi.fn().mockImplementation(function() {
     return {
@@ -40,39 +37,63 @@ vi.mock('mediasoup-client', () => ({
   }),
 }));
 
-// Mock MediaStream
 global.MediaStream = vi.fn().mockImplementation(function(tracks) {
   return {
     getAudioTracks: vi.fn().mockReturnValue(tracks || []),
+    getVideoTracks: vi.fn().mockReturnValue([]),
+    getTracks: vi.fn().mockReturnValue(tracks || []),
     clone: vi.fn().mockReturnThis(),
     stop: vi.fn(),
   };
 }) as any;
 
-// Mock Navigator
-const mockTrack = {
+const mockAudioTrack = {
   label: 'mock-mic',
   enabled: true,
   muted: false,
   readyState: 'live',
+  kind: 'audio',
   clone: vi.fn().mockImplementation(() => ({
     stop: vi.fn(),
   })),
   stop: vi.fn(),
 };
 
-const mockStream = {
-  getAudioTracks: vi.fn().mockReturnValue([mockTrack]),
+const mockVideoTrack = {
+  label: 'mock-cam',
+  enabled: true,
+  muted: false,
+  readyState: 'live',
+  kind: 'video',
+  clone: vi.fn().mockImplementation(() => ({
+    stop: vi.fn(),
+  })),
+  stop: vi.fn(),
 };
 
+const mockAudioStream = {
+  getAudioTracks: vi.fn().mockReturnValue([mockAudioTrack]),
+  getVideoTracks: vi.fn().mockReturnValue([]),
+  getTracks: vi.fn().mockReturnValue([mockAudioTrack]),
+};
+
+const mockVideoStream = {
+  getAudioTracks: vi.fn().mockReturnValue([]),
+  getVideoTracks: vi.fn().mockReturnValue([mockVideoTrack]),
+  getTracks: vi.fn().mockReturnValue([mockVideoTrack]),
+};
+
+let callCount = 0;
 Object.defineProperty(global.navigator, 'mediaDevices', {
   value: {
-    getUserMedia: vi.fn().mockResolvedValue(mockStream),
+    getUserMedia: vi.fn().mockImplementation(() => {
+      callCount++;
+      return Promise.resolve(callCount === 1 ? mockAudioStream : mockVideoStream);
+    }),
   },
   writable: true,
 });
 
-// Mock AudioContext
 global.AudioContext = vi.fn().mockImplementation(function() {
   return {
     state: 'suspended',
@@ -95,7 +116,6 @@ global.AudioContext = vi.fn().mockImplementation(function() {
   };
 }) as any;
 
-// Mock EventSource
 global.EventSource = vi.fn().mockImplementation(function() {
   return {
     addEventListener: vi.fn(),
@@ -105,31 +125,53 @@ global.EventSource = vi.fn().mockImplementation(function() {
 
 const LOBBY_ID = 'test-lobby';
 
-describe('TranscriptionService', () => {
+describe('MediaService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    callCount = 0;
   });
 
-  it('should initialize and start audio production with track cloning', async () => {
-    const service = new TranscriptionService(LOBBY_ID);
+  it('should initialize and start audio and video production', async () => {
+    const service = new MediaService(LOBBY_ID);
     await service.start();
 
-    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalled();
-    expect(mockTrack.clone).toHaveBeenCalled();
-    // Verify that the producer is initially paused for VAD
-    // Note: in a real test we'd check the producer mock
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+    expect(mockAudioTrack.clone).toHaveBeenCalled();
   });
 
-  it('should stop and clean up all resources including cloned tracks', async () => {
-    const service = new TranscriptionService(LOBBY_ID);
+  it('should toggle mute state', async () => {
+    const service = new MediaService(LOBBY_ID);
     await service.start();
-    
-    // We expect the original track to NOT be stopped because it's part of the monitor stream 
-    // which we might still want to handle? 
-    // Actually, in the current implementation, stop() doesn't stop the original track, only the producer track.
+
+    expect(service.isPerUserMuted()).toBe(false);
+
+    service.toggleMute();
+    expect(service.isPerUserMuted()).toBe(true);
+
+    service.toggleMute();
+    expect(service.isPerUserMuted()).toBe(false);
+  });
+
+  it('should not toggle mute when globally muted', async () => {
+    const service = new MediaService(LOBBY_ID);
+    await service.start();
+
+    service.setGlobalMuteState({
+      state: 'muted',
+      initiatorId: 'other-user',
+      consentedUserIds: [],
+      pendingUserIds: [],
+    });
+
+    const muted = service.toggleMute();
+    expect(muted).toBe(false);
+  });
+
+  it('should stop and clean up all resources', async () => {
+    const service = new MediaService(LOBBY_ID);
+    await service.start();
+
     service.stop();
-
-    // The producer's track (cloned) should be stopped
-    // Let's verify producer.track.stop was called
+    expect(mockAudioTrack.stop).toHaveBeenCalled();
   });
 });
