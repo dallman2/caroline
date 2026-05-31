@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: JS Toolchain — Phase 0 — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 40px; line-height: 1.18; margin-bottom: calc(var(--unit) * 3); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  li[data-task-id] { list-style: none; margin-left: -24px; }
+  li[data-task-id] input[type="checkbox"] { margin-right: var(--unit); accent-color: var(--accent); width: 18px; height: 18px; cursor: pointer; }
+  li[data-task-id] input[type="checkbox"]:checked + * { color: var(--text-muted); text-decoration: line-through; }
+  li[data-task-id] > div { display: inline; }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  .meta { font-size: 14px; color: var(--text-muted); margin-bottom: calc(var(--unit) * 3); }
+  .meta span { margin-right: calc(var(--unit) * 3); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 28px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="0" data-sprint="2" data-status="planned">
+
+<header>
+  <h1>Sprint 2: JS Toolchain</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build five standalone Node.js ESM scripts in <code>Docs/scripts/</code> that operate on the HTML doc tree: query, validate, generate-index, mark-complete, and serve. Build the root <code>Docs/index.html</code> as the entry point. Write Vitest suites for all scripts. After this sprint, the Phase 0 toolchain is complete.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>These scripts are the engine that makes the HTML doc system useful. Without them, the HTML docs are just static pages. With them, agents can programmatically discover open work, verify document correctness, regenerate navigation, mark tasks complete, and browse the docs in a browser. Each script is self-contained and depends only on Node.js built-ins and <code>linkedom</code> for DOM parsing — no coupling to the Caroline monorepo.</p>
+  <p>The scripts use the schema from Sprint 1 to understand document structure and validate correctness. The templates from Sprint 1 define what <code>generate-index.mjs</code> produces for each level.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><code>query-open-tasks.mjs</code> — extract all unchecked tasks</li>
+      <li><code>validate-docs.mjs</code> — validate structure, attributes, links</li>
+      <li><code>generate-index.mjs</code> — regenerate all index.html pages</li>
+      <li><code>mark-tasks-complete.mjs</code> — flip checkboxes via task-ID manifest</li>
+      <li><code>serve.mjs</code> — static file server on localhost:4040</li>
+      <li><code>Docs/index.html</code> — root navigation entry point</li>
+      <li>Vitest suites for all 5 scripts</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><code>convert-md-to-html.mjs</code> (that's Phase 1 Sprint 0)</li>
+      <li><code>check-doc-drift.mjs</code> (that's Phase 2 Sprint 0)</li>
+      <li>File watcher / hot reload for <code>serve.mjs</code> (static serving with <code>fs.readFile</code> is sufficient)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Query Script</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: query-open-tasks.mjs</strong>
+        <data data-files="Docs/scripts/query-open-tasks.mjs"></data>
+        <p>Walks the <code>Docs/</code> directory tree, loads every <code>*.html</code> file, and extracts all task <code>&lt;li&gt;</code> elements where the <code>&lt;input type="checkbox"&gt;</code> is not <code>checked</code>. Output is grouped by epic → phase → sprint.</p>
+        <p>Output format (JSON to stdout):</p>
+        <pre><code>{
+  "total_open": 47,
+  "epics": {
+    "v1.0-local-canvas": {
+      "phase-5": {
+        "sprint-0": [
+          {
+            "task_id": "1.1",
+            "label": "Baseten Integration",
+            "files": ["apps/distiller/src/..."],
+            "doc_path": "Docs/epics/v1.0-local-canvas/phase-5/sprint-0-distiller-ai/sprint.html"
+          }
+        ]
+      }
+    }
+  }
+}</code></pre>
+        <p>Accepts <code>--epic &lt;name&gt;</code> flag to filter to a single epic. Accepts <code>--phase &lt;num&gt;</code> flag.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Validate Script</h3>
+  <ol>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: validate-docs.mjs</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs"></data>
+        <p>Loads every <code>*.html</code> file in <code>Docs/</code> and runs <code>validateDocType()</code> from <code>docs-schema.js</code> against each. Additionally checks:</p>
+        <ul>
+          <li>Every <code>&lt;a href&gt;</code> resolves to an existing file within <code>Docs/</code></li>
+          <li>Every <code>data-epic</code> value corresponds to an existing epic directory</li>
+          <li>Every <code>data-files</code> value is a non-empty string (existence check deferred to Phase 2)</li>
+          <li>No orphaned <code>.html</code> files exist outside the expected hierarchy</li>
+        </ul>
+        <p>Output: list of violations with file paths and line numbers (if possible). Exit code 0 if zero violations, 1 otherwise. Accepts <code>--verbose</code> flag for detailed output.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Generate Index Script</h3>
+  <ol>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: generate-index.mjs</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Scans the <code>Docs/</code> tree and generates/regenerates all <code>index.html</code> files:</p>
+        <ul>
+          <li><strong>Root (<code>Docs/index.html</code>)</strong> — lists all epics, architecture docs, audits, references</li>
+          <li><strong>Epic (<code>Docs/epics/&lt;epic&gt;/index.html</code>)</strong> — lists all phases with sprint counts and status, links to epic-overview.html</li>
+          <li><strong>Phase (<code>Docs/epics/&lt;epic&gt;/&lt;phase&gt;/index.html</code>)</strong> — lists all sprints with status and dependency info</li>
+        </ul>
+        <p>Each index page uses the correct <code>data-doc-type</code> (<code>root-index</code>, <code>epic-index</code>, <code>phase-index</code>) and includes breadcrumb nav. Sprints are listed in numeric order (respecting fractional sprint numbers like <code>1.1</code>).</p>
+        <p>Accepts <code>--dry-run</code> flag to print what would be generated without writing files.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Mark Tasks Complete Script</h3>
+  <ol>
+    <li data-task-id="2.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.4: mark-tasks-complete.mjs</strong>
+        <data data-files="Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Accepts a JSON manifest via stdin or <code>--file &lt;path&gt;</code> with this shape:</p>
+        <pre><code>{
+  "tasks": [
+    { "doc": "Docs/epics/v1.0-local-canvas/phase-5/sprint-0-distiller-ai/sprint.html", "task_id": "0.1" },
+    { "doc": "Docs/epics/v1.0-local-canvas/phase-5/sprint-0-distiller-ai/sprint.html", "task_id": "0.2" }
+  ]
+}</code></pre>
+        <p>For each entry, locates the <code>&lt;li data-task-id="X.Y"&gt;</code> in the specified doc and sets <code>checked</code> on the checkbox. Also updates <code>data-status</code> to <code>"completed"</code> if all tasks in the sprint are now checked. Prints a summary of changes made.</p>
+        <p>Accepts <code>--uncheck</code> flag to reverse (uncheck tasks, useful for reopening work).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Serve Script</h3>
+  <ol>
+    <li data-task-id="2.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.5: serve.mjs</strong>
+        <data data-files="Docs/scripts/serve.mjs"></data>
+        <p>A minimal static file server using Node.js <code>http</code> module:</p>
+        <ul>
+          <li>Serves files from <code>Docs/</code> directory on <code>localhost:4040</code></li>
+          <li>Correct MIME types: <code>.html</code> → <code>text/html</code>, <code>.css</code> → <code>text/css</code>, <code>.js</code> → <code>text/javascript</code>, <code>.json</code> → <code>application/json</code></li>
+          <li>Directory requests serve <code>index.html</code> if present</li>
+          <li>404 for missing files</li>
+          <li>Accepts <code>--port &lt;num&gt;</code> flag to override the default port</li>
+          <li>Logs requests to stdout: <code>GET /epics/v0.0-docs-html-primitives/ → 200</code></li>
+        </ul>
+        <p>No live reload, no caching headers beyond defaults. Pure static serving.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Root Index</h3>
+  <ol>
+    <li data-task-id="2.6">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.6: Build Docs/index.html</strong>
+        <data data-files="Docs/index.html"></data>
+        <p>Create the root <code>Docs/index.html</code> as the entry point into the doc hierarchy. Lists:</p>
+        <ul>
+          <li><strong>Epics</strong> — each epic with status and phase/sprint summary</li>
+          <li><strong>Architecture</strong> — system overview, MCP integration, risk registry</li>
+          <li><strong>Audits</strong> — audio pipeline, explicit-any</li>
+          <li><strong>References</strong></li>
+        </ul>
+        <p>Uses <code>data-doc-type="root-index"</code>. This file is the initial seed; <code>generate-index.mjs</code> will keep it updated as the doc tree evolves.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>7. Tests</h3>
+  <ol>
+    <li data-task-id="2.7">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.7: Vitest Suites for All Scripts</strong>
+        <data data-files="Docs/scripts/query-open-tasks.test.ts Docs/scripts/validate-docs.test.ts Docs/scripts/generate-index.test.ts Docs/scripts/mark-tasks-complete.test.ts Docs/scripts/serve.test.ts"></data>
+        <p>Each script gets its own test file. Tests use <code>linkedom</code> to create fixture HTML documents and run script logic against them. Key test scenarios:</p>
+        <ul>
+          <li><strong>query-open-tasks:</strong> Fixture with mixed checked/unchecked tasks → correct count; empty doc → zero results; <code>--epic</code> filter → only matching epic</li>
+          <li><strong>validate-docs:</strong> Valid doc → zero violations; missing <code>data-doc-type</code> → violation; broken link → violation; missing required section → violation</li>
+          <li><strong>generate-index:</strong> Simulated doc tree → correct index files generated; respects numeric sprint ordering; dry-run mode doesn't write files</li>
+          <li><strong>mark-tasks-complete:</strong> Fixture with unchecked tasks → checkbox flipped after run; all tasks checked → sprint status changed to <code>"completed"</code>; <code>--uncheck</code> flag reverses</li>
+          <li><strong>serve:</strong> Starts server on test port → serves HTML with correct MIME type → serves index.html for directory → returns 404 for missing files → stops cleanly</li>
+        </ul>
+        <p>Tests run via <code>npx vitest run Docs/scripts/</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Node.js (ESM modules, <code>.mjs</code> extension)</td></tr>
+      <tr><td>DOM parsing</td><td><code>linkedom</code></td></tr>
+      <tr><td>Schema</td><td>Imports <code>Docs/css/docs-schema.js</code></td></tr>
+      <tr><td>File I/O</td><td><code>fs/promises</code>, <code>path</code></td></tr>
+      <tr><td>HTTP server</td><td><code>node:http</code> (no Express, no dependencies)</td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+      <tr><td>Install</td><td><code>linkedom</code> as a root devDependency (shared by all scripts)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>query-open-tasks.mjs</code> outputs a JSON report with correct open-task counts grouped by epic/phase/sprint</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>validate-docs.mjs</code> passes on Phase 0's current files with zero violations</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>generate-index.mjs</code> regenerates all index pages correctly; dry-run shows expected output</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>mark-tasks-complete.mjs</code> flips checkboxes and updates sprint status when all tasks complete</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>serve.mjs</code> serves <code>Docs/</code> on <code>localhost:4040</code> with correct MIME types; directory requests serve <code>index.html</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>Docs/index.html</code> is readable in a browser and links to all epics, architecture, audits</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 5 scripts run without dependencies on the Caroline monorepo</span>
+      <code>node Docs/scripts/serve.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 5 Vitest suites pass</span>
+      <code>npx vitest run Docs/scripts/</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0: Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: JS Toolchain</span>
+</nav>
+
+</article>
+
+</body>
+</html>

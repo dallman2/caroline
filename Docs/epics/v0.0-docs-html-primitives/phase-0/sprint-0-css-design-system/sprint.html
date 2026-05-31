@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: CSS Design System — Phase 0 — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 40px; line-height: 1.18; margin-bottom: calc(var(--unit) * 3); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  li[data-task-id] { list-style: none; margin-left: -24px; }
+  li[data-task-id] input[type="checkbox"] { margin-right: var(--unit); accent-color: var(--accent); width: 18px; height: 18px; cursor: pointer; }
+  li[data-task-id] input[type="checkbox"]:checked + * { color: var(--text-muted); text-decoration: line-through; }
+  li[data-task-id] > div { display: inline; }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  .meta { font-size: 14px; color: var(--text-muted); margin-bottom: calc(var(--unit) * 3); }
+  .meta span { margin-right: calc(var(--unit) * 3); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 28px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="0" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: CSS Design System</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: —</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build <code>Docs/css/docs-base.css</code> and <code>Docs/css/docs-print.css</code> by extracting every design token from <code>DESIGN.md</code>'s YAML frontmatter into CSS custom properties. Support both light and dark modes. This is the foundation every subsequent sprint builds on.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><code>DESIGN.md</code> is the sole source of truth for the Aperture design system. It defines the full palette, typography scale, spacing grid, shadows, and radii — but in YAML form. Agents and humans need these tokens as CSS custom properties to author consistent, visually coherent HTML docs. By extracting them programmatically, we avoid drift between the spec and the implementation.</p>
+  <p>The web app at <code>apps/web/src/index.css</code> already has a hand-maintained copy of these tokens. This sprint establishes the docs CSS as a new, independent consumer that stays in sync with <code>DESIGN.md</code>.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Parse <code>DESIGN.md</code> YAML frontmatter to extract all token values</li>
+      <li>Generate CSS custom properties for palette colors (primary, surface, text, border, status, aperture)</li>
+      <li>Generate CSS custom properties for typography (families, sizes, line heights)</li>
+      <li>Generate CSS custom properties for spacing, shadows, and radii</li>
+      <li>Light mode + dark mode support via <code>prefers-color-scheme</code> media queries</li>
+      <li>Print-optimized stylesheet in <code>docs-print.css</code></li>
+      <li>Vitest suite verifying every DESIGN.md token appears in the output CSS</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Updating <code>apps/web/src/index.css</code> to consume tokens from a shared source (that's a separate product epic)</li>
+      <li>Component-level CSS (buttons, cards, etc.) — those come from templates in Sprint 1</li>
+      <li>Automatic token regeneration on DESIGN.md changes (manual re-run for now)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Token Extraction</h3>
+  <ol>
+    <li data-task-id="0.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.1: DESIGN.md YAML Parser</strong>
+        <data data-files="Docs/css/docs-base.css"></data>
+        <p>Read <code>DESIGN.md</code>, extract the YAML frontmatter block (delimited by <code>---</code>), and parse into a flat token map. Emit CSS <code>:root { }</code> block with all tokens as <code>--</code>-prefixed custom properties. Handle the nested token structure: <code>tokens.palette.primary.light</code> becomes <code>--primary</code> and <code>--primary-dark</code>.</p>
+        <p>Mapping conventions:</p>
+        <ul>
+          <li><code>palette.primary.light</code> → <code>--primary</code></li>
+          <li><code>palette.primary.dark</code> → <code>--primary-dark</code></li>
+          <li><code>palette.surface.base.light</code> / <code>.dark</code> → <code>--surface-base</code> (split into light/dark media queries)</li>
+          <li><code>typography.family.sans</code> → <code>--font-sans</code></li>
+          <li><code>typography.family.mono</code> → <code>--font-mono</code></li>
+          <li><code>typography.size.*</code> → <code>--font-size-*</code></li>
+          <li><code>typography.line-height.*</code> → <code>--line-height-*</code></li>
+          <li><code>spacing.unit</code> → <code>--spacing-unit</code></li>
+          <li><code>shadows.default</code> → <code>--shadow-default</code></li>
+          <li><code>radii.*</code> → <code>--radius-*</code></li>
+          <li><code>palette.aperture.*</code> → <code>--aperture-*</code></li>
+          <li><code>palette.status.*</code> → <code>--status-*</code></li>
+          <li><code>palette.text.*.light</code> / <code>.dark</code> → <code>--text-*</code> (light/dark media queries)</li>
+          <li><code>palette.border.light</code> / <code>.dark</code> → <code>--border</code> (light/dark media queries)</li>
+          <li><code>palette.surface.inset.*</code> / <code>.overlay.*</code> → <code>--surface-inset</code>, <code>--surface-overlay</code></li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Light + Dark Mode</h3>
+  <ol>
+    <li data-task-id="0.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.2: Color Mode Media Queries</strong>
+        <data data-files="Docs/css/docs-base.css"></data>
+        <p>Wrap color tokens that differ between light and dark in <code>@media (prefers-color-scheme: light)</code> and <code>@media (prefers-color-scheme: dark)</code> blocks. Use the light token values as the default (no media query) with dark overrides inside <code>prefers-color-scheme: dark</code>.</p>
+        <p>Tokens requiring mode split:</p>
+        <ul>
+          <li><code>--surface-base</code> (light: <code>#ffffff</code>, dark: <code>#16171d</code>)</li>
+          <li><code>--surface-inset</code> (light: <code>#f4f3ec</code>, dark: <code>#1f2028</code>)</li>
+          <li><code>--surface-overlay</code></li>
+          <li><code>--text-headline</code>, <code>--text-body</code></li>
+          <li><code>--border</code></li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Print Stylesheet</h3>
+  <ol>
+    <li data-task-id="0.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.3: Print Stylesheet</strong>
+        <data data-files="Docs/css/docs-print.css"></data>
+        <p>Build a minimal print stylesheet that:</p>
+        <ul>
+          <li>Removes background colors, sets text to black</li>
+          <li>Hides checkboxes (print doesn't need interactivity)</li>
+          <li>Removes breadcrumb navigation</li>
+          <li>Adds URL display after links via <code>a[href]::after { content: " (" attr(href) ")" }</code></li>
+          <li>Sets reasonable page margins and font sizes for print</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Validation</h3>
+  <ol>
+    <li data-task-id="0.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.4: Vitest Suite</strong>
+        <data data-files="Docs/css/docs-base.test.ts Docs/css/docs-print.test.ts"></data>
+        <p>Write Vitest tests that:</p>
+        <ul>
+          <li>Read the generated CSS file and verify every DESIGN.md token has a corresponding <code>--</code> custom property</li>
+          <li>Verify light and dark mode blocks both exist and contain appropriate values</li>
+          <li>Verify the print stylesheet contains expected rules</li>
+          <li>Verify no DESIGN.md token is missing from the CSS</li>
+        </ul>
+        <p>Tests run via <code>npx vitest run Docs/css/</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Every DESIGN.md YAML token has a corresponding CSS custom property in <code>docs-base.css</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>prefers-color-scheme: dark</code> applies the dark palette values</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>docs-print.css</code> renders text as black on white with no interactive elements</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Vitest suite passes: <code>npx vitest run Docs/css/</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Existing HTML docs (this epic's files) render correctly when linked to <code>docs-base.css</code></span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0: Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: CSS Design System</span>
+</nav>
+
+</article>
+
+</body>
+</html>

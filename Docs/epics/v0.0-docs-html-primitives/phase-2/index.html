@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 2: Semantic Grounding — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  [data-status="completed"] { color: var(--success); }
+  [data-status="active"] { color: var(--accent); }
+  [data-status="planned"] { color: var(--text-muted); }
+  [data-status="blocked"] { color: var(--danger); }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 36px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="phase-index" data-epic="v0.0-docs-html-primitives" data-phase="2" data-status="planned">
+
+<header>
+  <h1>Phase 2: Semantic Grounding</h1>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Ground the state of the migrated HTML docs against the actual codebase. Discover drift between what the docs claim and what the filesystem contains. Generate a drift report and remediate all discrepancies. After this phase, the docs will be a truthful reflection of the codebase.</p>
+</section>
+
+<section id="sprints">
+  <h2>Sprints</h2>
+
+  <table>
+    <thead>
+      <tr><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Sprint 0</td>
+        <td>Drift Detection Engine</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 (all HTML docs must exist)</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>Drift Remediation</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2 Sprint 0 (uses drift script)</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="drift-categories">
+  <h2>Drift Detection Categories</h2>
+
+  <p>The <code>check-doc-drift.mjs</code> script checks four categories:</p>
+
+  <ol>
+    <li><strong>File existence</strong> — For every <code>data-files</code> attribute, verify the file actually exists on disk. Flag moved, renamed, or deleted files.</li>
+    <li><strong>Test command validity</strong> — Parse <code>pnpm</code>/<code>npm</code> commands from verification criteria. Verify the referenced package exists in monorepo <code>package.json</code> files and the script exists.</li>
+    <li><strong>Link integrity</strong> — Resolve every <code>&lt;a href&gt;</code> against the filesystem. Flag broken cross-references between docs.</li>
+    <li><strong>Completion audit</strong> — For tasks marked <code>data-status="completed"</code>, check whether corresponding code evidence exists. For tasks marked <code>data-status="planned"</code>, check if code has already been written (task completed but doc stale).</li>
+  </ol>
+</section>
+
+<section id="dependency-chain">
+  <h2>Dependency Chain</h2>
+  <pre><code>Sprint 0 → Sprint 1</code></pre>
+  <p>Sequential. The detection engine must exist before remediation can run.</p>
+</section>
+
+<section id="deliverables">
+  <h2>Phase Deliverables</h2>
+  <ul>
+    <li><code>Docs/scripts/check-doc-drift.mjs</code> — drift detection script covering all four check categories</li>
+    <li><code>Docs/audits/doc-drift-&lt;date&gt;.html</code> — comprehensive drift report</li>
+    <li>All Category 1 and Category 3 issues fixed (factual errors)</li>
+    <li>Category 2 and Category 4 issues addressed (stale commands, mis-marked tasks)</li>
+    <li><code>validate-docs.mjs</code> passes with zero violations after remediation</li>
+    <li><code>query-open-tasks.mjs</code> reflects true codebase state</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Phase 2: Semantic Grounding</span>
+</nav>
+
+</article>
+
+</body>
+</html>

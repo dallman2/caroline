@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: HTML Schema &amp; Templates — Phase 0 — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 40px; line-height: 1.18; margin-bottom: calc(var(--unit) * 3); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  li[data-task-id] { list-style: none; margin-left: -24px; }
+  li[data-task-id] input[type="checkbox"] { margin-right: var(--unit); accent-color: var(--accent); width: 18px; height: 18px; cursor: pointer; }
+  li[data-task-id] input[type="checkbox"]:checked + * { color: var(--text-muted); text-decoration: line-through; }
+  li[data-task-id] > div { display: inline; }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  .meta { font-size: 14px; color: var(--text-muted); margin-bottom: calc(var(--unit) * 3); }
+  .meta span { margin-right: calc(var(--unit) * 3); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 28px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="0" data-sprint="1" data-status="planned">
+
+<header>
+  <h1>Sprint 1: HTML Schema &amp; Templates</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Define the <code>data-*</code> attribute taxonomy in a shared validation module (<code>docs-schema.js</code>), then build HTML boilerplate templates for all seven doc artifact types. Templates use CSS classes from Sprint 0's <code>docs-base.css</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Without a formal schema, the HTML docs are just prose — not machine-queryable. The <code>data-*</code> taxonomy is the bridge between human-readable documentation and deterministic JS tooling. Every script in Sprint 2 will depend on this schema to parse and validate docs.</p>
+  <p>Templates give agents a concrete starting point when creating new epics, phases, or sprints. They encode the semantic structure once, so agents don't need to remember which sections and attributes each artifact type requires.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Define the full <code>data-*</code> attribute taxonomy in <code>Docs/css/docs-schema.js</code></li>
+      <li>Schema validation functions: verify required sections, attributes, and values</li>
+      <li>7 HTML boilerplate templates: sprint-plan, epic-overview, epic-backlog, risk-registry, audit, reference, retrospective</li>
+      <li>Breadcrumb <code>&lt;nav&gt;</code> on every template</li>
+      <li>Schema validation tests</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Full-blown HTML validator with DOM parsing (that's Sprint 2's <code>validate-docs.mjs</code>)</li>
+      <li>Phase-level or epic-level index templates (those are generated by <code>generate-index.mjs</code>)</li>
+      <li>Conversion of existing docs (that's Phase 1)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Schema Definition</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Define data-* Attribute Taxonomy</strong>
+        <data data-files="Docs/css/docs-schema.js"></data>
+        <p>Create <code>Docs/css/docs-schema.js</code> as a shared ES module exporting:</p>
+        <ul>
+          <li><code>DOC_TYPES</code> — valid values for <code>data-doc-type</code></li>
+          <li><code>STATUS_VALUES</code> — valid values for <code>data-status</code></li>
+          <li><code>REQUIRED_ATTRS</code> — map of doc type to required <code>data-*</code> attributes</li>
+          <li><code>REQUIRED_SECTIONS</code> — map of doc type to required <code>&lt;section id="..."&gt;</code> landmarks</li>
+          <li><code>validateDocType(doc)</code> — validates a DOM node against the schema for its <code>data-doc-type</code></li>
+        </ul>
+        <p>The full taxonomy:</p>
+        <table>
+          <thead><tr><th>Attribute</th><th>Applies To</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td><code>data-doc-type</code></td><td>All</td><td><code>sprint-plan</code>, <code>epic-overview</code>, <code>audit</code></td></tr>
+            <tr><td><code>data-epic</code></td><td>All</td><td><code>v1.0-local-canvas</code></td></tr>
+            <tr><td><code>data-phase</code></td><td>Sprint plans, phase indexes</td><td><code>0</code></td></tr>
+            <tr><td><code>data-sprint</code></td><td>Sprint plans</td><td><code>0</code>, <code>1.1</code></td></tr>
+            <tr><td><code>data-status</code></td><td>Anything with a lifecycle</td><td><code>active</code>, <code>completed</code>, <code>planned</code></td></tr>
+            <tr><td><code>data-task-id</code></td><td>Task <code>&lt;li&gt;</code> items</td><td><code>0.1</code>, <code>2.3</code></td></tr>
+            <tr><td><code>data-files</code></td><td>Task <code>&lt;li&gt;</code> items</td><td><code>Docs/css/docs-base.css</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </li>
+
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Schema Validation Functions</strong>
+        <data data-files="Docs/css/docs-schema.js"></data>
+        <p>Add <code>validateDocType(doc)</code> that:</p>
+        <ul>
+          <li>Reads <code>data-doc-type</code> on the root <code>&lt;article&gt;</code></li>
+          <li>Verifies all required <code>data-*</code> attributes are present with valid values</li>
+          <li>Verifies all required <code>&lt;section id="..."&gt;</code> elements exist</li>
+          <li>Verifies every task <code>&lt;li&gt;</code> has <code>data-task-id</code></li>
+          <li>Verifies <code>data-status</code> values are in the allowed set</li>
+          <li>Returns an array of violation messages (empty = valid)</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Templates</h3>
+  <ol>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Sprint Plan Template</strong>
+        <data data-files="Docs/templates/sprint-plan.html"></data>
+        <p>Template with sections: Objective, Rationale &amp; Context, Scope (In/Out with tables), Execution Plan (task groups with checkboxes), Verification &amp; Acceptance Criteria (checkboxes + <code>&lt;code&gt;</code> commands). Breadcrumb nav linking to phase and epic. Task items use <code>&lt;li data-task-id="N.M"&gt;</code> with <code>&lt;input type="checkbox"&gt;</code> and <code>&lt;data data-files="..."&gt;</code>.</p>
+      </div>
+    </li>
+
+    <li data-task-id="1.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.4: Epic Overview Template</strong>
+        <data data-files="Docs/templates/epic-overview.html"></data>
+        <p>Template with sections: Epic Vision, Scope (In/Out tables), Phase Structure (table), Architecture, Conventions, Acceptance Criteria (checklist). Breadcrumb nav.</p>
+      </div>
+    </li>
+
+    <li data-task-id="1.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.5: Epic Backlog Template</strong>
+        <data data-files="Docs/templates/epic-backlog.html"></data>
+        <p>Template with sections: Epic Theme &amp; Vision, Deferred Features (table with Description, Why Deferred, Dependencies/Blockers, Priority).</p>
+      </div>
+    </li>
+
+    <li data-task-id="1.6">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.6: Risk Registry Template</strong>
+        <data data-files="Docs/templates/risk-registry.html"></data>
+        <p>Template with sections: Active Risks (table with Risk, Likelihood, Impact, Mitigation), Open Questions (table), Known Technical Debt (list).</p>
+      </div>
+    </li>
+
+    <li data-task-id="1.7">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.7: Audit Template</strong>
+        <data data-files="Docs/templates/audit.html"></data>
+        <p>Template with sections: Executive Summary, Architecture Diagram (<code>&lt;pre&gt;</code> for mermaid or description), Component Breakdown (table), Strengths (list), Weaknesses (table with risk levels), Recommendations (Immediate vs Strategic).</p>
+      </div>
+    </li>
+
+    <li data-task-id="1.8">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.8: Reference + Retrospective Templates</strong>
+        <data data-files="Docs/templates/reference.html Docs/templates/retrospective.html"></data>
+        <p>Reference template: prose container with breadcrumb. Retrospective template: Status, Completed Work (detailed), Remaining Work (categorized), Conclusion.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Shared Structure</h3>
+  <ol>
+    <li data-task-id="1.9">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.9: Breadcrumb &amp; Meta Conventions</strong>
+        <data data-files="Docs/templates/"></data>
+        <p>Every template includes:</p>
+        <ul>
+          <li>A <code>&lt;nav class="breadcrumb" aria-label="Breadcrumb"&gt;</code> at the bottom of the <code>&lt;article&gt;</code> with links up the hierarchy</li>
+          <li>A <code>&lt;div class="meta"&gt;</code> in the header showing phase, sprint, and dependency info (for sprint plans)</li>
+          <li>Link to <code>../../css/docs-base.css</code> (or the correct relative path) so templates render correctly standalone</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Validation</h3>
+  <ol>
+    <li data-task-id="1.10">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.10: Schema Validation Tests</strong>
+        <data data-files="Docs/css/docs-schema.test.js"></data>
+        <p>Write Vitest tests that:</p>
+        <ul>
+          <li>Load each template HTML string into a DOM (using <code>linkedom</code>)</li>
+          <li>Run <code>validateDocType()</code> and assert zero violations</li>
+          <li>Verify missing required attributes produce violations</li>
+          <li>Verify missing required sections produce violations</li>
+          <li>Verify invalid <code>data-status</code> values produce violations</li>
+        </ul>
+        <p>Tests run via <code>npx vitest run Docs/css/docs-schema.test.js</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>DOM parsing</td><td><code>linkedom</code> (lightweight, works in Node.js, no browser dependency)</td></tr>
+      <tr><td>Schema module</td><td>ES module (<code>.js</code>), imported by scripts and tests</td></tr>
+      <tr><td>Templates</td><td>Static <code>.html</code> files with inline <code>&lt;style&gt;</code> (self-contained)</td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>docs-schema.js</code> exports <code>DOC_TYPES</code>, <code>STATUS_VALUES</code>, <code>REQUIRED_ATTRS</code>, <code>REQUIRED_SECTIONS</code>, and <code>validateDocType()</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 7 templates exist in <code>Docs/templates/</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Each template passes <code>validateDocType()</code> with zero violations</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Each template has a functioning breadcrumb <code>&lt;nav&gt;</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Each template links to <code>docs-base.css</code> with the correct relative path</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Templates render as readable HTML in a browser with dark/light mode support</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Schema validation tests pass: <code>npx vitest run Docs/css/docs-schema.test.js</code></span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0: Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: HTML Schema &amp; Templates</span>
+</nav>
+
+</article>
+
+</body>
+</html>

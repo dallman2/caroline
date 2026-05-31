@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 3: Agent Integration — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  [data-status="completed"] { color: var(--success); }
+  [data-status="active"] { color: var(--accent); }
+  [data-status="planned"] { color: var(--text-muted); }
+  [data-status="blocked"] { color: var(--danger); }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 36px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="phase-index" data-epic="v0.0-docs-html-primitives" data-phase="3" data-status="planned">
+
+<header>
+  <h1>Phase 3: Agent Integration</h1>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Update all agent instructions, rules, and platform configuration so agents interact with and update HTML docs correctly. Clean up residual Gemini CLI and Claude Code artifacts. Verify the full agent workflow end-to-end. After this phase, agents will know how to create, read, update, and validate HTML documentation autonomously.</p>
+</section>
+
+<section id="sprints">
+  <h2>Sprints</h2>
+
+  <table>
+    <thead>
+      <tr><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Sprint 0</td>
+        <td>AGENTS.md Rewrite</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2 (docs are grounded)</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>OpenCode Configuration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 3 Sprint 0 (subagent definitions)</td>
+      </tr>
+      <tr>
+        <td>Sprint 2</td>
+        <td>Platform Cleanup</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 (old markdown replaced; parallel with Sprint 1)</td>
+      </tr>
+      <tr>
+        <td>Sprint 3</td>
+        <td>End-to-End Verification</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0 + Sprint 1 + Sprint 2</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="dependency-chain">
+  <h2>Dependency Chain</h2>
+  <pre><code>Sprint 0 ──┬── Sprint 1 ──┐
+           ├── Sprint 2 ──┤── Sprint 3
+           └──────────────┘</code></pre>
+  <p>Sprint 1 and Sprint 2 can run in parallel (they touch different files). Sprint 3 requires all three predecessors.</p>
+</section>
+
+<section id="deliverables">
+  <h2>Phase Deliverables</h2>
+  <ul>
+    <li>Updated <code>AGENTS.md</code> — new Documentation conventions section, new <code>docs-manager</code> subagent definition, updated subagent mandates, removed <code>.claude/</code> reference</li>
+    <li><code>.opencode/skills/docs-manager.md</code> — skill definition for doc interactions</li>
+    <li><code>.opencode/rules/doc-updates.md</code> — rule mandating HTML doc updates after code work</li>
+    <li><code>.opencode/templates/docs/</code> — template files moved from <code>Docs/templates/</code></li>
+    <li>Removed <code>.gemini/</code> from <code>.gitignore</code></li>
+    <li>Updated <code>Caroline Ascent Manifesto.md</code> — Gemini CLI and Claude Code references removed</li>
+    <li>Verified agent E2E workflow: create sprint → complete task → validate → query</li>
+    <li><code>pnpm lint</code> and <code>pnpm typecheck</code> pass with no regressions</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Phase 3: Agent Integration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

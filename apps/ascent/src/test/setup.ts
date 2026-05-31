@@ -1,3 +1,5 @@
+// @testing-library/user-event is available (import { userEvent } from '@testing-library/user-event')
+// for future interactive component tests (click, type, keyboard navigation).
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
