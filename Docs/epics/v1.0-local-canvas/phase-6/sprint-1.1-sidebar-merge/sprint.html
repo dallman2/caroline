@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1.1: VideoPanel-to-ParticipantsSidebar Merge — Phase 6 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="1.1" data-status="active">
+
+<header>
+  <h1>Sprint 1.1: VideoPanel-to-ParticipantsSidebar Merge</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 1.1</span>
+    <span>Depends on: Phase 6 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Merge the standalone <code>VideoPanel</code> component into <code>ParticipantsSidebar</code> so that the video sidebar and participants sidebar are a single unified panel. Participants with video enabled render a video tile; participants without video render as a normal text row.</p>
+</section><section id="rationale"><h2 id="rationale">Rationale</h2>
+<p>During Sprint 1 (Transport Controls &amp; Video) planning, it was not explicitly clear whether video and participants should occupy separate sidebars or be unified. The sprint doc left the decision open (“replaces or sits alongside Participants sidebar”).</p>
+<p>The intended design is a single sidebar. Every participant shows up in the same list:</p>
+<ul>
+<li><strong>Video enabled</strong> → video tile (self: actual <code>&lt;video&gt;</code> stream; peers: stubs until remote consume is implemented)</li>
+<li><strong>No video</strong> → text row with status dot, name, and metadata</li>
+</ul>
+<p>This eliminates the 4-panel layout (ParticipantsSidebar + VideoPanel + CanvasArea + TranscriptSidebar) in favor of a cleaner 3-panel layout.</p>
+</section><section id="changes"><h2 id="changes">Changes</h2>
+<h3 id="code-apps-web-src">Code (apps/web/src)</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>components/lobby/ParticipantsSidebar.tsx</code></td>
+<td>Rewritten to accept <code>videoStream</code> and <code>globalMuted</code> props. Renders self as video tile when camera is enabled, or text row when no video.</td>
+</tr>
+<tr>
+<td><code>components/lobby/ParticipantsSidebar.module.css</code></td>
+<td>Added <code>.selfVideoTile</code>, <code>.tileLabel</code>, <code>.videoWrapper</code>, <code>.video</code>, <code>.mutedOverlay</code> styles ported from VideoPanel.</td>
+</tr>
+<tr>
+<td><code>components/lobby/VideoPanel.tsx</code></td>
+<td><strong>Deleted</strong></td>
+</tr>
+<tr>
+<td><code>components/lobby/VideoPanel.module.css</code></td>
+<td><strong>Deleted</strong></td>
+</tr>
+<tr>
+<td><code>views/LobbyView.tsx</code></td>
+<td>Removed VideoPanel import. Passes <code>videoStream</code> and <code>globalMuted</code> to ParticipantsSidebar. Layout is now 3-panel.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="docs">Docs</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>phase-6/sprint-1-transport-controls/README.md</code></td>
+<td>Task 1.3: renamed/rewritten to describe unified sidebar. Task 1.13: updated layout description. Verification: updated criteria.</td>
+</tr>
+<tr>
+<td><code>phase-6/sprint-4-shell-navigation/README.md</code></td>
+<td>Task 4.12: simplified to note merge was resolved in Sprint 1.1; only needs real participant data wired in.</td>
+</tr>
+<tr>
+<td><code>phase-6/sprint-1.1-sidebar-merge/README.md</code></td>
+<td>This file.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="layout"><h2 id="layout">Layout</h2>
+<pre><code>BEFORE (4 panels, Sprint 1 plan):
+[ParticipantsSidebar] [VideoPanel] [CanvasArea] [TranscriptSidebar]
+
+AFTER (3 panels, Sprint 1.1):
+[ParticipantsSidebar] [CanvasArea] [TranscriptSidebar]
+</code></pre>
+</section><section id="component-architecture"><h2 id="component-architecture">Component Architecture</h2>
+<pre><code>ParticipantsSidebar
+├── header: "FACILITY_STATUS"
+├── content (scrollable):
+│   ├── Self (always first, highlighted)
+│   │   ├── [video enabled] → tileLabel + videoWrapper + video (srcObject) + mutedOverlay (if globalMuted) + name + metadata
+│   │   └── [no video] → StatusDot + name + metadata
+│   └── Peer (mock, stub)
+│       └── StatusDot + name + metadata
+</code></pre>
+</section><section id="deferred-to-sprint-4"><h2 id="deferred-to-sprint-4">Deferred to Sprint 4</h2>
+<ul>
+<li>Remote peer video consumption (receiving mediasoup video producers) — peer tiles remain stubs</li>
+<li>Real participant presence data (currently uses mock <code>PARTICIPANT_B</code>)</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><code>pnpm lint</code> — passes clean</li>
+<li><code>pnpm typecheck</code> — passes clean</li>
+<li>No remaining references to <code>VideoPanel</code> anywhere in <code>apps/web/src/</code></li>
+</ul>
+</section><section id="participantssidebar-props"><h2 id="participantssidebar-props">ParticipantsSidebar Props</h2>
+<pre><code class="language-typescript">interface ParticipantsSidebarProps {
+  user: User | null;
+  videoStream: MediaStream | null;
+  globalMuted: boolean;
+}
+</code></pre>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 6.1.1: VideoPanel-to-ParticipantsSidebar Merge</span>
+</nav>
+
+</article>
+
+</body>
+</html>

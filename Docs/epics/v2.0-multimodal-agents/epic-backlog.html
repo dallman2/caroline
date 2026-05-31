@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Backlog: v2.0 Multimodal Agents — v2.0-multimodal-agents</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-backlog" data-epic="v2.0-multimodal-agents" data-status="active">
+
+<header>
+  <h1>Epic Backlog: v2.0 Multimodal Agents</h1>
+  
+</header>
+
+<section id="vision"><h2 id="vision">1. Epic Theme &amp; Vision</h2>
+<p>Introducing active multimodal vision, secure execution sandboxes for agents, and advanced co-location intelligence.</p>
+</section><section id="deferred-features-feature-candidates"><h2 id="deferred-features-feature-candidates">2. Deferred Features / Feature Candidates</h2>
+<h3 id="internal-agentic-nodes-and-cloud-sandbox-security">Internal Agentic Nodes &amp; Cloud Sandbox Security</h3>
+<ul>
+<li><strong>Description:</strong> Incorporating “Active Agentic Nodes” locally inside Caroline.</li>
+<li><strong>Why Deferred:</strong> Requires micro-VM isolation (e.g., Firecracker), egress network allowlists, and internal secrets passthrough.</li>
+<li><strong>Dependencies / Blockers:</strong> Secure sandbox infrastructure.</li>
+<li><strong>Priority:</strong> Medium</li>
+</ul>
+<h3 id="vision">Active Multimodal Vision</h3>
+<ul>
+<li><strong>Description:</strong> Peripheral Vision Tracker (posture, gaze via TF.js) and ROI bitmap processing.</li>
+<li><strong>Why Deferred:</strong> High complexity and bandwidth/compute considerations.</li>
+<li><strong>Dependencies / Blockers:</strong> Local vision processing optimization.</li>
+<li><strong>Priority:</strong> High</li>
+</ul>
+<h3 id="co-location-and-diarization-heuristics">Co-location &amp; Diarization Heuristics</h3>
+<ul>
+<li><strong>Description:</strong> Automated co-location detection and primary transcriber election.</li>
+<li><strong>Why Deferred:</strong> Complex network/audio correlation requirements.</li>
+<li><strong>Dependencies / Blockers:</strong> Reliability in shared acoustic environments.</li>
+<li><strong>Priority:</strong> Medium</li>
+</ul>
+<h3 id="heterogeneous-model-tooling">Heterogeneous Model Tooling</h3>
+<ul>
+<li><strong>Description:</strong> Supporting Anthropic-style XML tool schemas and non-OpenAI API formats.</li>
+<li><strong>Why Deferred:</strong> v1 focuses on OpenAI-compatible formats for simplicity.</li>
+<li><strong>Dependencies / Blockers:</strong> Multi-provider tool abstraction.</li>
+<li><strong>Priority:</strong> Low</li>
+</ul>
+<h3 id="cross-lobby-connections">Cross-Lobby Connections</h3>
+<ul>
+<li><strong>Description:</strong> “Graph Portals” allowing nodes to share direct semantic edges across isolated CRDT documents.</li>
+<li><strong>Why Deferred:</strong> Complex cross-document state management.</li>
+<li><strong>Dependencies / Blockers:</strong> CRDT federation or portal primitives.</li>
+<li><strong>Priority:</strong> Low</li>
+</ul>
+<h3 id="granular-attribute-based-access-control">Granular Attribute-Based Access Control</h3>
+<ul>
+<li><strong>Description:</strong> Replacing hand-rolled RBAC with a library like CASL.</li>
+<li><strong>Why Deferred:</strong> Stateless RBAC is sufficient for v1.</li>
+<li><strong>Dependencies / Blockers:</strong> Need for complex, attribute-based permissions.</li>
+<li><strong>Priority:</strong> Medium</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v2.0-multimodal-agents</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Backlog: v2.0 Multimodal Agents</span>
+</nav>
+
+</article>
+
+</body>
+</html>

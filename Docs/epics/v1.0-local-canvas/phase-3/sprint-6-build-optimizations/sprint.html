@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 6: Build Optimization & Pre-built Modules — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="6" data-status="active">
+
+<header>
+  <h1>Sprint 6: Build Optimization & Pre-built Modules</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 6</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Reduce the full-stack build time and minimize Docker image sizes by optimizing the build context and isolating native module compilation.</p>
+</section><section id="context-optimization-dockerignore"><h2 id="context-optimization-dockerignore">1. Context Optimization (<code>.dockerignore</code>)</h2>
+<p>The Docker build context was reduced from ~25MB per service to &lt;1MB by implementing a global <code>.dockerignore</code> file. This prevents unnecessary files like <code>node_modules</code>, <code>.git</code>, and documentation from being sent to the Docker daemon.</p>
+<p><strong>Key exclusions:</strong></p>
+<ul>
+<li><code>node_modules</code></li>
+<li><code>dist</code></li>
+<li><code>.git</code></li>
+<li><code>Docs</code></li>
+<li><code>plans</code></li>
+</ul>
+</section><section id="native-compilation-isolation"><h2 id="native-compilation-isolation">2. Native Compilation Isolation</h2>
+<p>Previously, native modules like <code>@discordjs/opus</code> were being compiled during the <code>runtime</code> stage of the Docker build. This required build tools (<code>python3</code>, <code>make</code>, <code>g++</code>) to be present in the final production image and added significant latency to the deployment.</p>
+<p><strong>Optimizations:</strong></p>
+<ul>
+<li><strong>Build Stage Compilation:</strong> All dependencies are now installed and compiled in the <code>build</code> stage.</li>
+<li><strong>Production Pruning:</strong> devDependencies are pruned in the <code>build</code> stage using <code>pnpm install --prod</code>.</li>
+<li><strong>Clean Runtime:</strong> The <code>runtime</code> stage now only contains the production <code>node_modules</code> and the built JS assets. final images are significantly smaller and no longer contain C++ toolchains.</li>
+</ul>
+</section><section id="parallelism-investigation"><h2 id="parallelism-investigation">3. Parallelism Investigation</h2>
+<p>Docker Compose by default builds all services in parallel if they do not have <code>depends_on</code> relationships that block the build. In the Caroline stack:</p>
+<ul>
+<li><strong>Parallel Builds:</strong> <code>backend</code>, <code>audio-worker</code>, <code>distiller</code>, and <code>web</code> are built concurrently.</li>
+<li><strong>CPU Saturation:</strong> Build times are now primarily gated by the local machine’s ability to parallelize multiple <code>pnpm install</code> and compilation tasks.</li>
+</ul>
+</section><section id="performance-metrics-post-optimization"><h2 id="performance-metrics-post-optimization">Performance Metrics (Post-Optimization)</h2>
+<ul>
+<li><strong>Context Transfer:</strong> &lt; 2 seconds (was ~25 seconds).</li>
+<li><strong>Shared Package Build:</strong> ~1.5 seconds.</li>
+<li><strong>Total Deployment (Clean):</strong> ~150 seconds (includes cold <code>pnpm install</code> across 4 containers).</li>
+<li><strong>Total Deployment (Cached):</strong> &lt; 30 seconds.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Acceptance Criteria Verified</h2>
+<ul>
+<li><input checked type="checkbox"> A root <code>.dockerignore</code> file exists.</li>
+<li><input checked type="checkbox"> Dockerfiles for all Node services use multi-stage builds to isolate compilation.</li>
+<li><input checked type="checkbox"> Final images are slim and contain zero build tools.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.6: Build Optimization & Pre-built Modules</span>
+</nav>
+
+</article>
+
+</body>
+</html>

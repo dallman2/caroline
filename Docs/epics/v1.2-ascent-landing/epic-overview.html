@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v1.2 — Ascent Landing — v1.2-ascent-landing</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v1.2-ascent-landing" data-status="active">
+
+<header>
+  <h1>Epic Overview: v1.2 — Ascent Landing</h1>
+  <div class="meta">
+    <span>Epic: v1.2-ascent-landing</span>
+  </div>
+</header>
+
+<section id="vision"><h2 id="vision">1. Epic Vision</h2>
+<p>Build the visual narrative of the <strong>Caroline Ascent</strong> landing experience — a scroll-driven, three-depth parallax site with dynamic palette shifts that documents the zero-to-one development journey of the Ambient Scribe. The landing page is a standalone SPA deployed to Firebase Hosting on GCP’s global CDN, independent of the application backend stack.</p>
+<p>Per the <a href="../../Caroline%20Ascent%20Manifesto.html">Caroline Ascent Manifesto</a>, the user begins at the bottom of the facility and ascends upward as they scroll through three depth layers, each with a distinct concept, palette, and atmosphere.</p>
+<p>Production hardening (cache headers, observability labels) wraps the epic to ensure the site is performant and monitorable at launch.</p>
+</section><section id="scope"><h2 id="scope">2. Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Feature</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td><code>useScrollEngine</code> hook — binds scroll position to <code>--scroll-y</code> CSS variable</td>
+<td>Deferred from Sprint 0</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>IntersectionObserver narrative triggers — depth viewport entry/exit detection</td>
+<td>Deferred from Sprint 0</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>Palette switching system — dynamic root-level color shifts driven by active depth</td>
+<td>Deferred from Sprint 0</td>
+</tr>
+<tr>
+<td>B1</td>
+<td>nginx production cache headers — gzip, <code>Cache-Control</code>, security headers</td>
+<td>Deferred from Sprint 1.1</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>Firebase CDN cache headers — <code>Cache-Control</code> rules for hashed assets</td>
+<td>Deferred from Sprint 1.2</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>Observability labels / Loki integration — log routing for the ascent service</td>
+<td>Deferred from Sprint 1.1</td>
+</tr>
+<tr>
+<td>C</td>
+<td>Consume unused scaffolding — extract <code>&lt;DepthSection&gt;</code> component, populate <code>src/hooks/</code> with <code>useScrollEngine</code></td>
+<td>Present in codebase</td>
+</tr>
+<tr>
+<td>D</td>
+<td>Epic-level documentation — overview, backlog, risk registry</td>
+<td>Required by <a href="http://AGENTS.md">AGENTS.md</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="scope">Out-of-Scope (Deferred)</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Feature</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A4</td>
+<td>R3F WebGL scenes / particle systems / 3D data nodes</td>
+<td>Requires scroll engine and palette to be stable first; largest effort item; visual narrative works without 3D</td>
+</tr>
+<tr>
+<td>B3</td>
+<td>Custom domain / SSL certificate</td>
+<td>Domain not yet acquired; Firebase <code>*.web.app</code> URL is sufficient for initial deployment</td>
+</tr>
+</tbody>
+</table>
+<p>Deferred items are tracked in <a href="epic-backlog.html">epic-backlog.md</a>.</p>
+</section><section id="phase-structure"><h2 id="phase-structure">3. Phase Structure</h2>
+<p>This epic has a single phase (<code>phase-1</code>) with five sprints:</p>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Name</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sprint 0</td>
+<td>App Boilerplate</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>Sprint 1</td>
+<td>Docker &amp; Compose Deployment</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>Sprint 2</td>
+<td>Firebase Edge Deploy</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>Sprint 3</td>
+<td>Scroll &amp; Narrative Engine</td>
+<td>Planned</td>
+</tr>
+<tr>
+<td>Sprint 4</td>
+<td>Production Hardening</td>
+<td>Planned</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sprint-3-scroll-and-narrative-engine">Sprint 3: Scroll &amp; Narrative Engine</h3>
+<p>Implements A1 (scroll engine), A2 (IntersectionObserver triggers), and A3 (palette switching). These three features are tightly coupled — the palette is driven by which depth section is active in the viewport. Also extracts the <code>&lt;DepthSection&gt;</code> component from <code>App.tsx</code>.</p>
+<h3 id="sprint-4-production-hardening">Sprint 4: Production Hardening</h3>
+<p>Implements B1 (nginx cache headers), B2 (Firebase cache headers), and B4 (observability/Loki). Cleans up remaining unused scaffolding. Final verification of the full stack.</p>
+</section><section id="architecture"><h2 id="architecture">4. Architecture</h2>
+<p>The ascent app is a React 19 + Vite SPA under <code>apps/ascent/</code> in the Caroline monorepo. It shares the root TypeScript/ESLint config and <code>@caroline/shared</code> types.</p>
+<ul>
+<li><strong>Build:</strong> Vite 8 → <code>dist/</code> static bundle</li>
+<li><strong>Local dev:</strong> Vite dev server on port 5070</li>
+<li><strong>Deployment:</strong> Firebase Hosting (GCP CDN) via <code>scripts/deploy.sh</code></li>
+<li><strong>Local container:</strong> Multi-stage Docker (Node build → nginx:alpine), port 5080</li>
+<li><strong>No backend dependency</strong> — the landing page is standalone</li>
+</ul>
+<h3 id="design-tokens">Design Tokens</h3>
+<p>Three depth palettes defined as CSS custom properties:</p>
+<ul>
+<li><strong>Depth 03</strong> (Deep Foundation): Sodium Vapor Sepia / Repulsion Orange</li>
+<li><strong>Depth 02</strong> (Industrial Mid-Levels): Crane Red-Orange / Structural Silhouettes</li>
+<li><strong>Depth 01</strong> (Surface Level): Halogen Cyan / Atmospheric Haze</li>
+</ul>
+<h3 id="scroll-engine-planned">Scroll Engine (Planned)</h3>
+<ul>
+<li><code>useScrollEngine</code> hook binds <code>window.scrollY</code> to <code>--scroll-y</code> on <code>:root</code> via <code>requestAnimationFrame</code></li>
+<li><code>useDepthObserver</code> hook uses <code>IntersectionObserver</code> to track which <code>.depth</code> section is active</li>
+<li>Active depth drives a root CSS class (<code>.depth-active-0</code> through <code>.depth-active-2</code>) that swaps palette custom properties via CSS transitions</li>
+</ul>
+</section><section id="conventions"><h2 id="conventions">5. Conventions</h2>
+<ul>
+<li>Component size under 150 lines; extract sub-components when exceeded</li>
+<li>CSS custom properties for all design tokens; no hardcoded hex codes</li>
+<li><code>rem</code> for layout/spacing; <code>px</code> for font sizes and borders</li>
+<li>Test every component with Vitest + React Testing Library smoke test</li>
+<li>Use the shared <code>logger</code> from <code>@caroline/shared</code> for structured JSON logging</li>
+<li>Follow monorepo conventions: <code>pnpm --filter @caroline/ascent</code> for all commands</li>
+</ul>
+</section><section id="verification"><h2 id="verification">6. Acceptance Criteria</h2>
+<ul>
+<li data-task-id="6.1"><input type="checkbox"> <code>useScrollEngine</code> binds <code>--scroll-y</code> and updates on scroll</li>
+<li data-task-id="6.2"><input type="checkbox"> IntersectionObserver triggers depth entry/exit with correct <code>activeDepth</code> state</li>
+<li data-task-id="6.3"><input type="checkbox"> Palette custom properties swap dynamically as user scrolls between depths</li>
+<li data-task-id="6.4"><input type="checkbox"> nginx.conf includes gzip, <code>Cache-Control</code> for hashed assets, and security headers</li>
+<li data-task-id="6.5"><input type="checkbox"> <code>firebase.json</code> includes matching <code>Cache-Control</code> rules</li>
+<li data-task-id="6.6"><input type="checkbox"> Ascent service has observability labels and appears in Loki</li>
+<li data-task-id="6.7"><input type="checkbox"> <code>pnpm lint</code> passes for all ascent files</li>
+<li data-task-id="6.8"><input type="checkbox"> <code>pnpm --filter @caroline/ascent test --run</code> passes</li>
+<li data-task-id="6.9"><input type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> succeeds</li>
+<li data-task-id="6.10"><input type="checkbox"> <code>docker compose build</code> succeeds for full stack</li>
+<li data-task-id="6.11"><input type="checkbox"> <code>docker compose up</code> serves all three depth sections with scroll-driven palette</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v1.2-ascent-landing</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Overview: v1.2 — Ascent Landing</span>
+</nav>
+
+</article>
+
+</body>
+</html>

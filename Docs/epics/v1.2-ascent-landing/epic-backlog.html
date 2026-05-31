@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Backlog — v1.2 Ascent Landing — v1.2-ascent-landing</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-backlog" data-epic="v1.2-ascent-landing" data-status="active">
+
+<header>
+  <h1>Epic Backlog — v1.2 Ascent Landing</h1>
+  
+</header>
+
+<p>Features deferred from this epic, tracked for future sprints or epics.</p>
+<hr>
+<section id="a4-r3f-webgl-scenes-particle-systems"><h2 id="a4-r3f-webgl-scenes-particle-systems">A4: R3F WebGL Scenes / Particle Systems</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Description</strong></td>
+<td>Build custom WebGL shaders, particle systems, and 3D data nodes using <code>@react-three/fiber</code> (Canvas, useFrame, useThree) to represent development metrics of the Ambient Scribe. Add visual depth and atmosphere to the parallax experience.</td>
+</tr>
+<tr>
+<td><strong>Why deferred</strong></td>
+<td>Requires the scroll engine (A1) and palette system (A3) to be stable before 3D scenes can be driven by scroll position. Largest effort item in the epic. The visual narrative is complete and functional without 3D.</td>
+</tr>
+<tr>
+<td><strong>Blockers</strong></td>
+<td>Sprint 3 (Scroll &amp; Narrative Engine) must be complete.</td>
+</tr>
+<tr>
+<td><strong>Dependencies</strong></td>
+<td><code>@react-three/fiber</code> ^9.6.1, <code>three</code> ^0.170.0 (already installed). Test mocks for <code>Canvas</code>, <code>useFrame</code>, <code>useThree</code> already in <code>src/test/setup.ts</code>.</td>
+</tr>
+<tr>
+<td><strong>Priority</strong></td>
+<td>Medium — adds visual polish but not critical to narrative</td>
+</tr>
+<tr>
+<td><strong>Target</strong></td>
+<td>Phase 2 (future)</td>
+</tr>
+</tbody>
+</table>
+<hr>
+</section><section id="b3-custom-domain-ssl-certificate"><h2 id="b3-custom-domain-ssl-certificate">B3: Custom Domain / SSL Certificate</h2>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Description</strong></td>
+<td>Configure a custom domain (e.g., <code>caroline.antigrav.dev</code>) for the Firebase Hosting deployment with automatic SSL provisioning.</td>
+</tr>
+<tr>
+<td><strong>Why deferred</strong></td>
+<td>Domain not yet purchased or configured in GCP. The default Firebase <code>*.web.app</code> URL (<code>caroline-494910.web.app</code>) is sufficient for initial deployment and testing.</td>
+</tr>
+<tr>
+<td><strong>Blockers</strong></td>
+<td>Domain acquisition, DNS configuration</td>
+</tr>
+<tr>
+<td><strong>Priority</strong></td>
+<td>Low — cosmetic / branding only</td>
+</tr>
+<tr>
+<td><strong>Target</strong></td>
+<td>Production hardening sprint (future)</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v1.2-ascent-landing</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Backlog — v1.2 Ascent Landing</span>
+</nav>
+
+</article>
+
+</body>
+</html>

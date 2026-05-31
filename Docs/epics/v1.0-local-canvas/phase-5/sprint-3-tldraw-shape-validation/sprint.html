@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: TLDraw Shape Validation — Missing Props Fix — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="3" data-status="active">
+
+<header>
+  <h1>Sprint 3: TLDraw Shape Validation — Missing Props Fix</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">1. Objective</h2>
+<p>Fix the <code>ValidationError: At shape(type = note).props.labelColor: Expected "black" or "grey" or "light-violet" or "violet" or "blue" or "light-blue" or "yellow" or "orange" or "green" or "light-green" or "light-red" or "red" or "white", got undefined</code> error by adding all missing required tldraw props (<code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code>) to the distiller’s <code>applyToolCall()</code> shape construction logic. Update existing tests to verify the fix.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">2. Rationale &amp; Context</h2>
+<p>The distiller LLM produces tool calls via <code>WHITEBOARD_TOOLS</code> that flow through <code>applyToolCall()</code> in <code>packages/shared/src/distiller/index.ts</code>. This function constructs tldraw shape records manually with hardcoded defaults, then writes them directly into the Automerge document. When the Automerge doc is synced to the web client, <code>useLobbyStore.ts</code> calls <code>store.put()</code> which bypasses tldraw’s <code>onBeforeCreate</code> hooks — so missing props remain <code>undefined</code>, triggering tldraw’s runtime validation.</p>
+<p>The parallel <code>tldraw-agent</code> code path in <code>convertFocusedShapeToTldrawShape.ts</code> (lines 556-567) correctly sets <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, and <code>url</code> with proper defaults, but the distiller does not use that path — it constructs records manually in <code>applyToolCall()</code>.</p>
+<p>The following props are missing per shape type:</p>
+<table>
+<thead>
+<tr>
+<th>Shape Type</th>
+<th>Missing Required Props</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>note</strong> (line 205-213)</td>
+<td><code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code></td>
+</tr>
+<tr>
+<td><strong>arrow</strong> (line 236-249)</td>
+<td><code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code></td>
+</tr>
+<tr>
+<td><strong>geo</strong> (line 298-312)</td>
+<td><code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code></td>
+</tr>
+</tbody>
+</table>
+</section><section id="scope"><h2 id="scope">3. Scope</h2>
+<ul>
+<li>
+<p><strong>In-Scope:</strong></p>
+<ul>
+<li>Adding a <code>stringToRichText()</code> helper to convert plain text to tldraw’s <code>TLRichText</code> ProseMirror-doc format (inline, no new dependencies).</li>
+<li>Adding <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, and <code>url</code> with sensible defaults to <code>applyToolCall()</code> for note, arrow, and geo shapes.</li>
+<li>Updating existing unit tests in <code>packages/shared/src/distiller/index.test.ts</code> to assert the new props.</li>
+<li>Running the shared package test suite to verify.</li>
+</ul>
+</li>
+<li>
+<p><strong>Out-of-Scope:</strong></p>
+<ul>
+<li>Adding <code>tldraw</code> as a production dependency to <code>@caroline/shared</code> (the helper is inlined to avoid this).</li>
+<li>Fixing the <code>tldraw-agent</code> path (it already works correctly).</li>
+<li>Adding new shape types or new LLM tool calls.</li>
+<li>Refactoring <code>useLobbyStore.ts</code> to use <code>store.put()</code> differently (out of scope; this fix ensures the records being <code>put</code> are always fully valid).</li>
+</ul>
+</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">4. Tech Stack</h2>
+<ul>
+<li><strong>Same dependencies</strong> — no new packages required.</li>
+<li><code>@caroline/shared</code> — inlined <code>stringToRichText()</code> helper (14 lines).</li>
+<li><code>packages/shared/src/distiller/index.ts</code> — edit <code>applyToolCall()</code> in 3 shape branches.</li>
+<li><code>packages/shared/src/distiller/index.test.ts</code> — update 3 test assertions.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
+<ul>
+<li data-task-id="5.1"><input type="checkbox"> <p>[ ] <strong>Task 5.3.1 — Add <code>stringToRichText</code> helper</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.ts</code></li>
+<li>Add at top of file (after imports):<pre><code class="language-typescript">function stringToRichText(text: string) {
+  return {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text,
+          },
+        ],
+      },
+    ],
+  };
+}
+</code></pre>
+</li>
+<li>This converts a plain string to tldraw’s <code>TLRichText</code> ProseMirror structure. No import from <code>tldraw</code> required — it’s just a plain JSON object.</li>
+</ul>
+</li>
+<li data-task-id="5.2"><input type="checkbox"> <p>[ ] <strong>Task 5.3.2 — Fix note shape props</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 205-215</li>
+<li>Add after <code>verticalAlign: 'middle'</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
+richText: stringToRichText(shape.text || ''),
+fontSizeAdjustment: 0,
+url: '',
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.3"><input type="checkbox"> <p>[ ] <strong>Task 5.3.3 — Fix arrow shape props</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 236-249</li>
+<li>Add after <code>text: shape.text || ''</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
+richText: stringToRichText(shape.text || ''),
+fontSizeAdjustment: 0,
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.4"><input type="checkbox"> <p>[ ] <strong>Task 5.3.4 — Fix geo shape props</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 298-312</li>
+<li>Add after <code>growY: 0</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
+richText: stringToRichText(shape.text || ''),
+fontSizeAdjustment: 0,
+url: '',
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.5"><input type="checkbox"> <p>[ ] <strong>Task 5.3.5 — Update note shape test</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 172-184</li>
+<li>Add assertions after line 183 (<code>expect(shape.props.align).toBe('middle')</code>):<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
+expect(shape.props.richText).toBeDefined();
+expect(shape.props.richText.type).toBe('doc');
+expect(shape.props.richText.content[0].content[0].text).toBe('Note text');
+expect(shape.props.fontSizeAdjustment).toBe(0);
+expect(shape.props.url).toBe('');
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.6"><input type="checkbox"> <p>[ ] <strong>Task 5.3.6 — Update arrow shape test</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 214-226</li>
+<li>Add assertions after line 225 (<code>expect(shape.props.arrowheadEnd).toBe('arrow')</code>):<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
+expect(shape.props.richText).toBeDefined();
+expect(shape.props.fontSizeAdjustment).toBe(0);
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.7"><input type="checkbox"> <p>[ ] <strong>Task 5.3.7 — Update geo shape test</strong></p>
+<ul>
+<li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 186-199 (rectangle test)</li>
+<li>Add assertions after line 199:<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
+expect(shape.props.richText.type).toBe('doc');
+expect(shape.props.fontSizeAdjustment).toBe(0);
+expect(shape.props.url).toBe('');
+</code></pre>
+</li>
+</ul>
+</li>
+<li data-task-id="5.8"><input type="checkbox"> <p>[ ] <strong>Task 5.3.8 — Verify</strong></p>
+<ul>
+<li>Run the test suite:<pre><code class="language-bash">pnpm --filter @caroline/shared test --run
+</code></pre>
+</li>
+<li>Verify all tests pass, including the existing ones and the new assertions.</li>
+<li>If tests fail, debug and fix before marking complete.</li>
+</ul>
+</li>
+</ul>
+</section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes all tests.</li>
+<li data-task-id="6.2"><input type="checkbox"> Distiller-created note shapes no longer produce <code>ValidationError: At shape(type = note).props.labelColor</code> on sync.</li>
+<li data-task-id="6.3"><input type="checkbox"> Distiller-created arrow shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> in their props.</li>
+<li data-task-id="6.4"><input type="checkbox"> Distiller-created geo shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code> in their props.</li>
+<li data-task-id="6.5"><input type="checkbox"> TypeScript compilation (<code>tsc --noEmit</code>) passes for <code>@caroline/shared</code>.</li>
+<li data-task-id="6.6"><input type="checkbox"> The <code>stringToRichText</code> helper produces a valid <code>TLRichText</code>-compatible object (verified by test assertions on <code>richText.type</code> and <code>richText.content[0].content[0].text</code>).</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5.3: TLDraw Shape Validation — Missing Props Fix</span>
+</nav>
+
+</article>
+
+</body>
+</html>

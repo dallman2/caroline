@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Hierarchy Generation & Cleanup — Phase 1 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="1" data-sprint="3" data-status="completed">
+
+<header>
+  <h1>Sprint 3: Hierarchy Generation &amp; Cleanup</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Phase 1 Sprints 1 and 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Regenerate all index navigation pages across the full ~60-file HTML doc tree, run a final validation pass with zero violations, remove all original <code>.md</code> files, and confirm the entire system is browseable and queryable. This is the finishing sprint — after it, Phase 1 is complete and the Docs tree is fully migrated to HTML.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>With all 59 markdown files converted to HTML in Sprints 1–2, the doc tree now has a complete set of leaf pages but the navigation infrastructure is stale. The <code>generate-index.mjs</code> script from Phase 0 needs to be run against the full tree to produce index pages that list all phases, sprints, and their statuses. The original markdown files are no longer needed and must be removed so the HTML docs are the single source of truth.</p>
+  <p>This sprint is intentionally small — its tasks are mostly running commands that already exist. The complexity is in fixing any validation violations that surface when the full tree is scanned, and confirming the system behaves correctly end-to-end: browsing, querying, marking tasks complete, and regenerating indexes all work against the migrated tree.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>First <code>generate-index.mjs</code> run on the full HTML tree</li>
+      <li>Full <code>validate-docs.mjs</code> pass with all violations resolved</li>
+      <li>Removal of all 59 original <code>.md</code> files from <code>Docs/</code></li>
+      <li>Final <code>generate-index.mjs</code> run after <code>.md</code> removal</li>
+      <li>Final <code>validate-docs.mjs</code> run — must pass with zero violations</li>
+      <li>Manual spot-check browsing via <code>serve.mjs</code></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Removing <code>DESIGN.md</code> (handled in Sprint 1 when DESIGN.html is created)</li>
+      <li>Drift detection (Phase 2)</li>
+      <li>Updating <code>AGENTS.md</code> (Phase 3)</li>
+      <li>OpenCode configuration (Phase 3)</li>
+      <li>Converting non-<code>Docs/</code> markdown (root README, package READMEs — out of scope per epic overview D1)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Index Regeneration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: First generate-index pass</strong>
+        <data data-files="Docs/scripts/generate-index.mjs Docs/index.html Docs/epics/**/index.html"></data>
+        <p>Run <code>generate-index.mjs</code> to rebuild all navigation pages:</p>
+        <ul>
+          <li><strong>Root index</strong> (<code>Docs/index.html</code>): Should now list 4 epics (v0.0-docs-html-primitives, v1.0-local-canvas, v1.1-cloud-collaboration, v1.2-ascent-landing, v2.0-multimodal-agents) plus architecture, audits, and references sections populated with their HTML files</li>
+          <li><strong>Epic indexes</strong>: Each epic gets an <code>index.html</code> listing its phases with sprint counts and statuses</li>
+          <li><strong>Phase indexes</strong>: Each phase gets an <code>index.html</code> listing its sprints with status and dependency info</li>
+        </ul>
+        <p>Run with <code>--dry-run</code> first to preview the output, then write the actual files.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Validation</h3>
+  <ol>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Full validation pass</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs"></data>
+        <p>Run <code>validate-docs.mjs</code> across the complete HTML tree. This covers:</p>
+        <ul>
+          <li>Schema compliance — every <code>&lt;article&gt;</code> has correct <code>data-*</code> attributes and required sections</li>
+          <li>Link integrity — every <code>&lt;a href&gt;</code> resolves to an existing file</li>
+          <li>Epic references — every <code>data-epic</code> value corresponds to an existing directory</li>
+          <li>Breadcrumb presence — every page has a <code>&lt;nav class="breadcrumb"&gt;</code></li>
+        </ul>
+        <p>Resolve each violation individually. Common issues to expect:</p>
+        <ul>
+          <li>Supplementary docs inside sprint directories that have no breadcrumb targets (their parent sprint may not have a sprint.html yet — normal for some stubs)</li>
+          <li>Cross-epic links that the original markdown had but no longer resolve (rare)</li>
+          <li>Index pages generated in Sprint 3.1 that reference sprints before their sprint.html exists (should not happen since all sprint.html files were written in Sprint 1)</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Markdown Removal</h3>
+  <ol>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Remove all .md files from Docs/</strong>
+        <data data-files="Docs/**/*.md"></data>
+        <p>Delete all 59 markdown files. Verify the count before and after:</p>
+        <pre><code>find Docs -name "*.md" | wc -l        # should print 59
+find Docs -name "*.md" -delete
+find Docs -name "*.md" | wc -l        # should print 0</code></pre>
+        <p>Only <code>.md</code> files under <code>Docs/</code> are removed. Root-level <code>DESIGN.md</code> is handled in Sprint 1. Root <code>README.md</code> and package <code>README.md</code> files are not in <code>Docs/</code> and are left untouched.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Final Pass</h3>
+  <ol>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Final generate-index pass</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Run <code>generate-index.mjs</code> again now that all <code>.md</code> files are removed. This ensures any edge cases where the index script considered <code>.md</code> files alongside <code>.html</code> files are resolved. The index pages should be identical to the first pass since the HTML files are the only remaining content.</p>
+      </div>
+    </li>
+    <li data-task-id="3.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5: Final validation and manual browse</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/serve.mjs"></data>
+        <ul>
+          <li>Run <code>validate-docs.mjs</code> — exit code 0 required</li>
+          <li>Start <code>serve.mjs</code> and manually browse the hierarchy:
+            <ul>
+              <li>Open <code>http://localhost:4040</code> → root index lists all epics</li>
+              <li>Click into an epic → phase listing</li>
+              <li>Click into a phase → sprint listing</li>
+              <li>Click into a sprint → sprint plan with task checkboxes</li>
+              <li>Verify breadcrumbs work at every level (back-links navigate correctly)</li>
+            </ul>
+          </li>
+          <li>Run <code>query-open-tasks.mjs</code> and spot-check the output against a few known sprint plans</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Index generation</td><td><code>node Docs/scripts/generate-index.mjs</code></td></tr>
+      <tr><td>Validation</td><td><code>node Docs/scripts/validate-docs.mjs</code></td></tr>
+      <tr><td>File removal</td><td><code>find</code> / <code>rm</code></td></tr>
+      <tr><td>Browsing</td><td><code>node Docs/scripts/serve.mjs</code> (localhost:4040)</td></tr>
+      <tr><td>Querying</td><td><code>node Docs/scripts/query-open-tasks.mjs</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Root <code>Docs/index.html</code> lists all 4 epics with correct statuses, plus populated architecture/audits/references sections</span>
+      <code>node Docs/scripts/serve.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Every epic has an <code>index.html</code> listing its phases</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Every phase has an <code>index.html</code> listing its sprints with dependencies</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero <code>.md</code> files remain in <code>Docs/</code></span>
+      <code>find Docs -name "*.md" | wc -l</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>validate-docs.mjs</code> passes with zero violations</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Breadcrumb navigation works at every depth (root → epic → phase → sprint)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>query-open-tasks.mjs</code> produces correct output from the migrated tree</span>
+      <code>node Docs/scripts/query-open-tasks.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1: Bulk Migration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Hierarchy Generation &amp; Cleanup</span>
+</nav>
+
+</article>
+
+</body>
+</html>

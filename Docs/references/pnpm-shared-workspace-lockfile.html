@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>pnpm shared-workspace-lockfile — references</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="references" data-status="active">
+
+<header>
+  <h1>pnpm shared-workspace-lockfile</h1>
+  
+</header>
+
+<p>The <code>shared-workspace-lockfile</code> setting (enabled by default in pnpm) dictates that a single <code>pnpm-lock.yaml</code> file is created at the root of the workspace to manage dependencies for all packages.</p>
+<section id="overview"><h2 id="overview">Overview</h2>
+<p>When this setting is active, pnpm resolves all dependencies across all workspace projects and consolidates them into a unified lockfile. This approach is highly recommended for most monorepos to ensure consistency and speed.</p>
+</section><section id="pros"><h2 id="pros">Pros</h2>
+<ul>
+<li><strong>Consistency</strong>: Prevents “version drift” where different packages inadvertently use different versions of the same library (e.g., having multiple versions of <code>react</code> or <code>lodash</code> in the same repo).</li>
+<li><strong>Installation Performance</strong>: Consolidation allows pnpm to perform a single resolution step for the entire workspace. This is much faster than running separate resolutions for each package.</li>
+<li><strong>Disk Space Efficiency</strong>: Enhances pnpm’s ability to deduplicate and hard-link dependencies across the entire workspace.</li>
+<li><strong>Streamlined Maintenance</strong>: Security patches and dependency upgrades can be applied globally in one go.</li>
+<li><strong>Improved Code Reviews</strong>: Reviewers only need to check one lockfile for changes, providing a clear picture of the project’s dependency health.</li>
+</ul>
+</section><section id="cons-and-considerations-for-large-monorepos"><h2 id="cons-and-considerations-for-large-monorepos">Cons &amp; Considerations for Large Monorepos</h2>
+<ul>
+<li><strong>Lockfile Size</strong>: In extremely large monorepos (hundreds or thousands of packages), the <code>pnpm-lock.yaml</code> can grow to be very large. This can lead to slow Git operations and difficult-to-read diffs.</li>
+<li><strong>Merge Conflicts</strong>: Since every dependency change affects the same root lockfile, developers working on different packages may frequently encounter merge conflicts in the lockfile.</li>
+<li><strong>Resolution Overhead</strong>: At extreme scales, the memory and CPU required to resolve the entire workspace’s dependency graph into a single file can become a bottleneck.</li>
+<li><strong>CI Caching</strong>: If your CI pipeline is not optimized (e.g., using <code>pnpm install --filter</code>), a change in any package’s dependencies might trigger a re-installation of the entire workspace.</li>
+</ul>
+</section><section id="recommendation-for-project-caroline"><h2 id="recommendation-for-project-caroline">Recommendation for Project Caroline</h2>
+<p>Given the current scale of Project Caroline, <strong><code>shared-workspace-lockfile</code> should remain enabled</strong>. It ensures that our shared packages (<code>@caroline/shared</code>, <code>@caroline/testing</code>) and apps stay aligned. We should monitor the lockfile size as the project grows and utilize <code>pnpm install --filter</code> in CI to maintain performance.</p>
+</section><section id="references"><h2 id="references">References</h2>
+<ul>
+<li><a href="https://pnpm.io/workspaces">pnpm Workspaces Documentation</a></li>
+<li><a href="https://pnpm.io/docker">pnpm Docker Guide</a></li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">pnpm shared-workspace-lockfile</span>
+</nav>
+
+</article>
+
+</body>
+</html>

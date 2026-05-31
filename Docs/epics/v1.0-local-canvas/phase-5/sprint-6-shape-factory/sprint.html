@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 6: Shape Factory — Deterministic tldraw Shape Construction — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="6" data-status="active">
+
+<header>
+  <h1>Sprint 6: Shape Factory — Deterministic tldraw Shape Construction</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 6</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">1. Objective</h2>
+<p>Replace the fragile, ad-hoc manual tldraw shape construction in <code>applyToolCall()</code> with a set of <strong>deterministic, server-side factory functions</strong>. The factory module becomes the single source of truth — defining the LLM contract, validating inputs, and producing fully complete tldraw record objects (including arrow bindings). This supersedes and resolves both Sprint 5.2 (TLDraw Agent Starter Kit) and Sprint 5.3 (Shape Validation Missing Props) through a unified architectural fix.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">2. Rationale &amp; Context</h2>
+<h3 id="the-problem">The Problem</h3>
+<p>The distiller pipeline constructs tldraw shapes in two ways, both broken:</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>File</th>
+<th>Flaw</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Distiller pipeline</strong></td>
+<td><code>packages/shared/src/distiller/index.ts:181-349</code></td>
+<td>Builds each shape type with ad-hoc JSON object literals. Missing required tldraw props (<code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code>). Arrow shapes never create binding records (<code>typeName: 'binding'</code>), so arrows with <code>fromId</code>/<code>toId</code> don’t stay attached when target shapes move.</td>
+</tr>
+<tr>
+<td><strong>tldraw-agent</strong></td>
+<td><code>tldraw-agent/format/convertFocusedShapeToTldrawShape.ts</code></td>
+<td>Complete, correct, handles all props and bindings — but requires a browser <code>Editor</code> instance (<code>editor.getShape()</code>, <code>editor.getShapePageBounds()</code>, <code>editor.getShapeGeometry()</code>). Unusable server-side.</td>
+</tr>
+</tbody>
+</table>
+<p>The distiller’s <code>applyToolCall()</code> (lines 196-349) has five separate <code>if/else if</code> blocks constructing shapes with hardcoded object literals. When tldraw changes its shape schema, every block must be manually updated. This is the root cause of both the <code>ValidationError: Expected ... got undefined</code> errors and the lack of arrow bindings.</p>
+<h3 id="the-fix">The Fix</h3>
+<p>Create a <strong>factory module</strong> at <code>packages/shared/src/distiller/factories/</code> that:</p>
+<ol>
+<li><strong>Defines the LLM contract</strong> — clean, stable input types with no tldraw implementation details</li>
+<li><strong>Derives Zod schemas + OpenAI tool definitions</strong> from those types (single source of truth)</li>
+<li><strong>Produces complete, valid tldraw records</strong> — every required prop filled, every binding created</li>
+<li><strong>Is fully deterministic</strong> — no editor, no browser API, no impure functions</li>
+</ol>
+<h3 id="arrow-binding-strategy">Arrow Binding Strategy</h3>
+<p>The tldraw-agent’s <code>calculateArrowBindingAnchor()</code> requires an editor instance for geometry calculations. For server-side use, the factory creates binding records with <code>normalizedAnchor: { x: 0.5, y: 0.5 }</code> (center of target shape) as a deterministic default. This produces working bindings — arrows stay attached to their targets when those shapes move. Precise edge anchoring can be added later if needed.</p>
+<h3 id="what-this-replaces">What This Replaces</h3>
+<ul>
+<li><strong>Sprint 5.2</strong> (TLDraw Agent Starter Kit): Instead of adopting <code>@tldraw/ai</code> (which is browser-focused and may not offer server-side factories), we build our own deterministic factories. Same outcome — complete, valid shapes without cascading validation errors.</li>
+<li><strong>Sprint 5.3</strong> (Shape Validation Missing Props): The factories guarantee every prop is set by construction. No more <code>Expected ... got undefined</code> errors.</li>
+</ul>
+</section><section id="scope"><h2 id="scope">3. Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li>Creating the <code>packages/shared/src/distiller/factories/</code> module with 6 factory functions</li>
+<li>Defining clean factory input types — the stable LLM contract</li>
+<li>Generating Zod schemas and <code>WHITEBOARD_TOOLS</code> OpenAI definitions from factory types</li>
+<li>Arrow binding record creation (fromId/toId) with default center anchor</li>
+<li>Refactoring <code>applyToolCall()</code> to delegate all shape creation to the factory</li>
+<li>Updating <code>validateToolCall()</code> to validate against factory schemas</li>
+<li>Adding factory unit tests for every shape type in isolation</li>
+<li>Updating existing <code>index.test.ts</code> tests to validate factory outputs</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Changing <code>update_shape</code> or <code>delete_shape</code> behavior (they mutate existing records, not create new ones)</li>
+<li>Changing the backend <code>distiller.routes.ts</code> or <code>sync.service.ts</code> (they call <code>applyToolCall()</code> unchanged)</li>
+<li>Changing the coercion layer (<code>coerceDistillerArgs</code>) — it wraps factory validation as before</li>
+<li>Geometry-aware arrow anchor calculation (uses center as default; edge anchoring deferred)</li>
+<li>Installing <code>@tldraw/ai</code> or the TLDraw Agent Starter Kit</li>
+<li>Adding new shape types or new LLM tool calls</li>
+<li>Migrating the frontend or <code>useLobbyStore.ts</code></li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">4. Tech Stack</h2>
+<ul>
+<li><strong>No new dependencies</strong> — everything is server-side TypeScript with Zod</li>
+<li><strong>Existing</strong>: Zod schemas, <code>@caroline/shared</code>, Vitest</li>
+<li><strong>No</strong>: tldraw browser package, tldraw editor, <code>@tldraw/ai</code></li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
+<h3 id="task-5-6-1-create-factory-module-scaffold">Task 5.6.1 — Create factory module scaffold</h3>
+<p><strong>New files</strong>: <code>packages/shared/src/distiller/factories/types.ts</code>, <code>constants.ts</code>, <code>rich-text.ts</code></p>
+<ul>
+<li>Define <code>FactoryShapeInput</code> discriminated union type:
+<ul>
+<li><code>FactoryTextInput { _type: 'text', shapeId, x, y, text, color?, anchor?, note?, fontSize?, maxWidth? }</code></li>
+<li><code>FactoryNoteInput { _type: 'note', shapeId, x, y, text?, color?, note? }</code></li>
+<li><code>FactoryGeoInput { _type: GeoType, shapeId, x, y, w?, h?, text?, color?, fill?, note? }</code></li>
+<li><code>FactoryArrowInput { _type: 'arrow', shapeId, x1, y1, x2, y2, fromId?, toId?, text?, color?, note? }</code></li>
+<li><code>FactoryLineInput { _type: 'line', shapeId, x1, y1, x2, y2, color?, note? }</code></li>
+</ul>
+</li>
+<li>Define <code>FactoryOutput { records: Record&lt;string, unknown&gt; }</code></li>
+<li>Define <code>FactoryShapeFunction = (input: FactoryShapeInput) =&gt; FactoryOutput</code></li>
+<li>Move <code>stringToRichText</code> from <code>distiller/index.ts</code> into <code>rich-text.ts</code> (exported)</li>
+<li>Define shared constants: color list, geo-type→tldraw mapping, font/style defaults, anchor mappings</li>
+</ul>
+<p><strong>Verification</strong>: <code>tsc --noEmit</code> passes for <code>@caroline/shared</code>.</p>
+<ul>
+<li data-task-id="5.1"><input type="checkbox"> Task 5.6.1</li>
+</ul>
+<h3 id="task-5-6-2-build-factory-zod-schemas-llm-tool-definitions">Task 5.6.2 — Build factory Zod schemas + LLM tool definitions</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/schemas.ts</code></p>
+<ul>
+<li>Build Zod schemas from factory input types (one schema per shape type, discriminated union)</li>
+<li>Apply defaults at the Zod level (e.g., <code>color: z.string().default('black')</code>)</li>
+<li>Generate <code>WHITEBOARD_TOOLS</code> OpenAI function definitions from the schemas:
+<ul>
+<li><code>create_shape</code> — takes <code>intent: string</code> + <code>shape: FactoryShapeSchema</code></li>
+<li><code>update_shape</code> — unchanged (keep existing schema, not factory-generated)</li>
+<li><code>delete_shape</code> — unchanged</li>
+</ul>
+</li>
+<li>Export <code>FactoryCreateActionSchema</code> and <code>FactoryCreateActionType</code></li>
+<li>Export <code>WHITEBOARD_FACTORY_TOOLS</code> array</li>
+</ul>
+<p><strong>Verification</strong>: TypeScript compilation passes. Schema shape matches current <code>DistillerCreateAction</code> structure.</p>
+<ul>
+<li data-task-id="5.2"><input type="checkbox"> Task 5.6.2</li>
+</ul>
+<h3 id="task-5-6-3-create-text-shape-factory">Task 5.6.3 — Create text shape factory</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/text.ts</code></p>
+<pre><code class="language-typescript">function createTextShape(input: FactoryTextInput): FactoryOutput
+</code></pre>
+<p>Must produce a complete text shape record with:</p>
+<table>
+<thead>
+<tr>
+<th>Prop</th>
+<th>Default / Logic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td><code>shape:{shapeId}</code></td>
+</tr>
+<tr>
+<td><code>typeName</code></td>
+<td><code>'shape'</code></td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td><code>'text'</code></td>
+</tr>
+<tr>
+<td><code>x</code>, <code>y</code></td>
+<td>From input (adjusted for anchor if needed)</td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>index</code></td>
+<td><code>'a1'</code></td>
+</tr>
+<tr>
+<td><code>parentId</code></td>
+<td><code>'page:page'</code></td>
+</tr>
+<tr>
+<td><code>isLocked</code></td>
+<td><code>false</code></td>
+</tr>
+<tr>
+<td><code>opacity</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.text</code></td>
+<td>Input <code>text</code></td>
+</tr>
+<tr>
+<td><code>props.color</code></td>
+<td>Input <code>color</code> or <code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.font</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.textAlign</code></td>
+<td>Derived from <code>anchor</code> (top-left/center-left/bottom-left → <code>'start'</code>, center → <code>'middle'</code>, right → <code>'end'</code>)</td>
+</tr>
+<tr>
+<td><code>props.autoSize</code></td>
+<td><code>true</code> (unless <code>maxWidth</code> is explicitly provided)</td>
+</tr>
+<tr>
+<td><code>props.scale</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.size</code></td>
+<td><code>'s'</code></td>
+</tr>
+<tr>
+<td><code>props.w</code></td>
+<td><code>maxWidth</code> if provided, else <code>200</code></td>
+</tr>
+<tr>
+<td><code>props.richText</code></td>
+<td><code>stringToRichText(text)</code></td>
+</tr>
+<tr>
+<td><code>meta.note</code></td>
+<td>Input <code>note</code> or <code>''</code></td>
+</tr>
+</tbody>
+</table>
+<p>Anchor-based positioning: if anchor is <code>'top-center'</code>, offset x by <code>-bounds.w/2</code>. If <code>'center'</code>, offset both x and y. For the initial factory (no editor to measure bounds), use a simple table of offsets based on common text width estimates or skip positioning adjustment (tldraw’s <code>autoSize</code> will handle it). <strong>Decision</strong>: skip anchor positioning in v1 — set x/y directly from input. Anchor only affects <code>textAlign</code>. Anchor adjustments can be added later.</p>
+<p><strong>Verification</strong>: Unit test in <code>factories/text.test.ts</code>.</p>
+<ul>
+<li data-task-id="5.3"><input type="checkbox"> Task 5.6.3</li>
+</ul>
+<h3 id="task-5-6-4-create-note-shape-factory">Task 5.6.4 — Create note shape factory</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/note.ts</code></p>
+<pre><code class="language-typescript">function createNoteShape(input: FactoryNoteInput): FactoryOutput
+</code></pre>
+<p>Must produce a complete note shape record with:</p>
+<table>
+<thead>
+<tr>
+<th>Prop</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>'note'</code></td>
+</tr>
+<tr>
+<td><code>props.color</code></td>
+<td>Input color or <code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.font</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.align</code></td>
+<td><code>'middle'</code></td>
+</tr>
+<tr>
+<td><code>props.growY</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.size</code></td>
+<td><code>'s'</code></td>
+</tr>
+<tr>
+<td><code>props.scale</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.verticalAlign</code></td>
+<td><code>'middle'</code></td>
+</tr>
+<tr>
+<td><code>props.labelColor</code></td>
+<td><code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.richText</code></td>
+<td>`stringToRichText(input.text</td>
+</tr>
+<tr>
+<td><code>props.fontSizeAdjustment</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.url</code></td>
+<td><code>''</code></td>
+</tr>
+</tbody>
+</table>
+<p>This is the shape type that currently triggers <code>ValidationError: At shape(type = note).props.labelColor</code> — the factory guarantees all props by construction.</p>
+<p><strong>Verification</strong>: Unit test in <code>factories/note.test.ts</code>.</p>
+<ul>
+<li data-task-id="5.4"><input type="checkbox"> Task 5.6.4</li>
+</ul>
+<h3 id="task-5-6-5-create-geo-shape-factory">Task 5.6.5 — Create geo shape factory</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/geo.ts</code></p>
+<pre><code class="language-typescript">function createGeoShape(input: FactoryGeoInput): FactoryOutput
+</code></pre>
+<p>Must produce a complete geo shape record with:</p>
+<table>
+<thead>
+<tr>
+<th>Prop</th>
+<th>Default / Logic</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>'geo'</code></td>
+</tr>
+<tr>
+<td><code>props.geo</code></td>
+<td>Mapped from input <code>_type</code> via <code>FOCUSED_TO_GEO_TYPES</code></td>
+</tr>
+<tr>
+<td><code>props.w</code></td>
+<td>Input <code>w</code> or <code>200</code></td>
+</tr>
+<tr>
+<td><code>props.h</code></td>
+<td>Input <code>h</code> or <code>100</code></td>
+</tr>
+<tr>
+<td><code>props.color</code></td>
+<td>Input color or <code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.fill</code></td>
+<td>Input fill → tldraw fill (<code>'background'</code>/<code>'tint'</code> → <code>'semi'</code>, otherwise pass through)</td>
+</tr>
+<tr>
+<td><code>props.dash</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.size</code></td>
+<td><code>'s'</code></td>
+</tr>
+<tr>
+<td><code>props.scale</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.font</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.align</code></td>
+<td><code>'middle'</code></td>
+</tr>
+<tr>
+<td><code>props.verticalAlign</code></td>
+<td><code>'middle'</code></td>
+</tr>
+<tr>
+<td><code>props.growY</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.labelColor</code></td>
+<td><code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.richText</code></td>
+<td>`stringToRichText(input.text</td>
+</tr>
+<tr>
+<td><code>props.fontSizeAdjustment</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.url</code></td>
+<td><code>''</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: Unit test in <code>factories/geo.test.ts</code>. Test each of the 19 geo sub-types.</p>
+<ul>
+<li data-task-id="5.5"><input type="checkbox"> Task 5.6.5</li>
+</ul>
+<h3 id="task-5-6-6-create-arrow-shape-factory">Task 5.6.6 — Create arrow shape factory</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/arrow.ts</code></p>
+<pre><code class="language-typescript">function createArrowShape(input: FactoryArrowInput): FactoryOutput
+</code></pre>
+<p>Must produce:</p>
+<ol>
+<li>An arrow shape record with <code>start</code>/<code>end</code> translated from <code>x1,y1,x2,y2</code> (relative to <code>minX</code>, <code>minY</code> bounding box origin)</li>
+<li>If <code>fromId</code> is provided: a binding record <code>binding:{shapeId}:start</code> with <code>normalizedAnchor: { x: 0.5, y: 0.5 }</code>, <code>terminal: 'start'</code>, <code>fromId: 'shape:{arrowShapeId}'</code>, <code>toId: 'shape:{fromId}'</code></li>
+<li>If <code>toId</code> is provided: a binding record <code>binding:{shapeId}:end</code> with <code>terminal: 'end'</code></li>
+</ol>
+<p>Arrow shape props:</p>
+<table>
+<thead>
+<tr>
+<th>Prop</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>'arrow'</code></td>
+</tr>
+<tr>
+<td><code>props.color</code></td>
+<td>Input color or <code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.dash</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.size</code></td>
+<td><code>'s'</code></td>
+</tr>
+<tr>
+<td><code>props.scale</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.fill</code></td>
+<td><code>'none'</code></td>
+</tr>
+<tr>
+<td><code>props.font</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.arrowheadStart</code></td>
+<td><code>'none'</code></td>
+</tr>
+<tr>
+<td><code>props.arrowheadEnd</code></td>
+<td><code>'arrow'</code></td>
+</tr>
+<tr>
+<td><code>props.bend</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.labelColor</code></td>
+<td><code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.richText</code></td>
+<td>`stringToRichText(input.text</td>
+</tr>
+<tr>
+<td><code>props.fontSizeAdjustment</code></td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td><code>props.start</code></td>
+<td><code>{ x: x1 - minX, y: y1 - minY }</code></td>
+</tr>
+<tr>
+<td><code>props.end</code></td>
+<td><code>{ x: x2 - minX, y: y2 - minY }</code></td>
+</tr>
+<tr>
+<td><code>x</code>, <code>y</code></td>
+<td><code>minX</code>, <code>minY</code></td>
+</tr>
+</tbody>
+</table>
+<p>Binding record format:</p>
+<pre><code class="language-json">{
+  "id": "binding:{shapeId}:start",
+  "typeName": "binding",
+  "type": "arrow",
+  "fromId": "shape:{arrowShapeId}",
+  "toId": "shape:{fromId}",
+  "props": {
+    "normalizedAnchor": { "x": 0.5, "y": 0.5 },
+    "isExact": false,
+    "isPrecise": false,
+    "terminal": "start"
+  },
+  "meta": {}
+}
+</code></pre>
+<p><strong>Verification</strong>: Unit test in <code>factories/arrow.test.ts</code>. Test with and without bindings.</p>
+<ul>
+<li data-task-id="5.6"><input type="checkbox"> Task 5.6.6</li>
+</ul>
+<h3 id="task-5-6-7-create-line-shape-factory">Task 5.6.7 — Create line shape factory</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/line.ts</code></p>
+<pre><code class="language-typescript">function createLineShape(input: FactoryLineInput): FactoryOutput
+</code></pre>
+<p>Must produce a complete line shape record with <code>points.a1</code>/<code>points.a2</code> translated from <code>x1,y1,x2,y2</code> coordinates (relative to bounding box origin).</p>
+<p>Line shape props:</p>
+<table>
+<thead>
+<tr>
+<th>Prop</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td><code>'line'</code></td>
+</tr>
+<tr>
+<td><code>props.color</code></td>
+<td>Input color or <code>'black'</code></td>
+</tr>
+<tr>
+<td><code>props.dash</code></td>
+<td><code>'draw'</code></td>
+</tr>
+<tr>
+<td><code>props.size</code></td>
+<td><code>'s'</code></td>
+</tr>
+<tr>
+<td><code>props.scale</code></td>
+<td><code>1</code></td>
+</tr>
+<tr>
+<td><code>props.spline</code></td>
+<td><code>'line'</code></td>
+</tr>
+<tr>
+<td><code>props.points.a1</code></td>
+<td><code>{ id: 'a1', index: 'a1', x: x1 - minX, y: y1 - minY }</code></td>
+</tr>
+<tr>
+<td><code>props.points.a2</code></td>
+<td><code>{ id: 'a2', index: 'a2', x: x2 - minX, y: y2 - minY }</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: Unit test in <code>factories/line.test.ts</code>.</p>
+<ul>
+<li data-task-id="5.7"><input type="checkbox"> Task 5.6.7</li>
+</ul>
+<h3 id="task-5-6-8-create-top-level-factory-dispatcher">Task 5.6.8 — Create top-level factory dispatcher</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/index.ts</code></p>
+<pre><code class="language-typescript">function createShape(input: FactoryShapeInput): FactoryOutput
+</code></pre>
+<p>Dispatches to the appropriate sub-factory based on <code>input._type</code>. Also exports all public types, schemas, and the <code>WHITEBOARD_FACTORY_TOOLS</code> array.</p>
+<p>Exports:</p>
+<ul>
+<li><code>createShape</code> — main factory function</li>
+<li><code>FactoryShapeInput</code>, <code>FactoryOutput</code> — public types</li>
+<li><code>FactoryCreateActionSchema</code>, <code>FactoryCreateActionType</code> — Zod schema + inferred type</li>
+<li><code>WHITEBOARD_FACTORY_TOOLS</code> — OpenAI tool definitions</li>
+<li>Individual factory functions for testing: <code>createTextShape</code>, <code>createNoteShape</code>, <code>createGeoShape</code>, <code>createArrowShape</code>, <code>createLineShape</code></li>
+</ul>
+<p><strong>Verification</strong>: <code>tsc --noEmit</code> passes.</p>
+<ul>
+<li data-task-id="5.8"><input type="checkbox"> Task 5.6.8</li>
+</ul>
+<h3 id="task-5-6-9-refactor-applytoolcall-to-use-factories">Task 5.6.9 — Refactor <code>applyToolCall()</code> to use factories</h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
+<p><strong>a. Imports</strong>: Add <code>import { createShape } from './factories'</code> and <code>import { FactoryShapeInput } from './factories/types'</code></p>
+<p><strong>b. Replace <code>create_shape</code> case</strong> (lines 192-350):</p>
+<ul>
+<li>Delete all five <code>if/else if</code> blocks (text, note, arrow, line, geo)</li>
+<li>Replace with:</li>
+</ul>
+<pre><code class="language-typescript">case 'create_shape': {
+  const { shape } = args as DistillerCreateActionType;
+  const output = createShape(shape as unknown as FactoryShapeInput);
+  for (const [key, record] of Object.entries(output.records)) {
+    doc.records[key] = record;
+  }
+  break;
+}
+</code></pre>
+<p><strong>c. Remove <code>stringToRichText</code></strong> from file (delegates to factory’s <code>rich-text.ts</code>)</p>
+<p><strong>d. Keep everything else unchanged</strong>: <code>update_shape</code> case, <code>delete_shape</code> case, <code>GEO_SHAPE_TYPES</code> set, <code>validateToolCall</code> function.</p>
+<p><strong>Verification</strong>: All existing <code>index.test.ts</code> tests pass with the refactored <code>applyToolCall()</code>.</p>
+<ul>
+<li data-task-id="5.9"><input type="checkbox"> Task 5.6.9</li>
+</ul>
+<h3 id="task-5-6-10-update-distillershapeschema-and-whiteboard-tools-exports">Task 5.6.10 — Update <code>DistillerShapeSchema</code> and <code>WHITEBOARD_TOOLS</code> exports</h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
+<ul>
+<li>Replace the <code>WHITEBOARD_TOOLS</code> array with a re-export from <code>WHITEBOARD_FACTORY_TOOLS</code></li>
+<li>Re-export <code>DistillerCreateAction</code> and <code>DistillerCreateActionType</code> from <code>FactoryCreateActionSchema</code></li>
+<li><code>DistillerUpdateAction</code> and <code>DistillerDeleteAction</code> remain as-is (not factory-generated)</li>
+<li>Update <code>DistillerShapeSchema</code> to use the factory’s shape discriminated union</li>
+</ul>
+<p><strong>Verification</strong>: <code>WHITEBOARD_TOOLS</code> object shape matches what the LLM expects. No regression in tool call parsing.</p>
+<ul>
+<li data-task-id="5.10"><input type="checkbox"> Task 5.6.10</li>
+</ul>
+<h3 id="task-5-6-11-update-validatetoolcall-to-use-factory-schemas">Task 5.6.11 — Update <code>validateToolCall()</code> to use factory schemas</h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
+<ul>
+<li>In the <code>'create_shape'</code> branch, replace <code>DistillerCreateAction.safeParse(coerced)</code> with <code>FactoryCreateActionSchema.safeParse(coerced)</code></li>
+<li>The coercion layer (<code>coerceDistillerArgs</code>) still wraps this — unchanged</li>
+<li><code>update_shape</code> and <code>delete_shape</code> branches unchanged</li>
+</ul>
+<p><strong>Verification</strong>: Existing <code>validateToolCall</code> coercion tests pass.</p>
+<ul>
+<li data-task-id="5.11"><input type="checkbox"> Task 5.6.11</li>
+</ul>
+<h3 id="task-5-6-12-update-existing-index-test-ts-tests">Task 5.6.12 — Update existing <code>index.test.ts</code> tests</h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.test.ts</code></p>
+<ul>
+<li>All <code>applyToolCall</code> tests should continue passing — the factory produces the same tldraw records, just with all props filled</li>
+<li>Update any assertions that checked for the <em>absence</em> of props (e.g., <code>shape.props.text</code> was <code>undefined</code> for notes — now it’s not a prop on notes; <code>richText</code> carries the text instead)</li>
+<li>Add assertions verifying that <strong>arrow bindings</strong> are created when <code>fromId</code>/<code>toId</code> are provided</li>
+<li>Add assertions for <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code> on all applicable shapes</li>
+</ul>
+<p><strong>Specific test updates:</strong></p>
+<ol>
+<li>
+<p><strong>Note shape test</strong> (line 330-348): <code>expect(shape.props.text).toBeUndefined()</code> is still valid (notes use <code>richText</code>, not <code>text</code>). Keep it. Verify <code>labelColor</code>, <code>fontSizeAdjustment</code>, <code>url</code> are present.</p>
+</li>
+<li>
+<p><strong>Arrow shape test</strong> (line 428-445): Add assertions that <code>doc.records['binding:arr-1:start']</code> and <code>doc.records['binding:arr-1:end']</code> exist when <code>fromId</code>/<code>toId</code> are provided. Verify binding record structure.</p>
+</li>
+<li>
+<p><strong>New test</strong>: Arrow with <code>fromId</code> and <code>toId</code> set to non-null values → both binding records created.</p>
+</li>
+<li>
+<p><strong>New test</strong>: Arrow with <code>fromId: null, toId: null</code> → no binding records created.</p>
+</li>
+</ol>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes.</p>
+<ul>
+<li data-task-id="5.12"><input type="checkbox"> Task 5.6.12</li>
+</ul>
+<h3 id="task-5-6-13-add-factory-unit-tests">Task 5.6.13 — Add factory unit tests</h3>
+<p><strong>New files</strong>: <code>packages/shared/src/distiller/factories/text.test.ts</code>, <code>note.test.ts</code>, <code>geo.test.ts</code>, <code>arrow.test.ts</code>, <code>line.test.ts</code></p>
+<p>Each test file covers:</p>
+<table>
+<thead>
+<tr>
+<th>Shape</th>
+<th>Test count</th>
+<th>Scenarios</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>text</strong></td>
+<td>5</td>
+<td>Minimal defaults, full props, anchor→textAlign mapping, maxWidth→autoSize:false, missing optional fields get defaults</td>
+</tr>
+<tr>
+<td><strong>note</strong></td>
+<td>4</td>
+<td>Minimal defaults, full props, empty text, all required tldraw props present</td>
+</tr>
+<tr>
+<td><strong>geo</strong></td>
+<td>7</td>
+<td>Rectangle with defaults, ellipse with color+fill, each of the 19 geo sub-types maps correctly, fill=‘background’→‘semi’, missing text→empty richText, missing w/h→defaults</td>
+</tr>
+<tr>
+<td><strong>arrow</strong></td>
+<td>6</td>
+<td>Minimal defaults, with text+color, with fromId only (1 binding), with toId only (1 binding), with both fromId+toId (2 bindings), null fromId/toId → no bindings, binding record structure validated</td>
+</tr>
+<tr>
+<td><strong>line</strong></td>
+<td>3</td>
+<td>Minimal defaults, full props, coordinate translation to points</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes with 25+ new test cases.</p>
+<ul>
+<li data-task-id="5.13"><input type="checkbox"> Task 5.6.13</li>
+</ul>
+<h3 id="verification">Task 5.6.14 — Final verification</h3>
+<p>Run all checks:</p>
+<pre><code class="language-bash">pnpm --filter @caroline/shared test --run
+pnpm --filter @caroline/backend test --run
+pnpm typecheck
+pnpm lint
+</code></pre>
+<p><strong>Expected</strong>: All existing tests pass. Factory tests add ~25 test cases. Backend distiller pipeline tests may need minor updates if they assert on specific shape internals — fix as needed.</p>
+<ul>
+<li data-task-id="5.14"><input type="checkbox"> Task 5.6.14</li>
+</ul>
+</section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes 6 new factory test files + updated <code>index.test.ts</code>)</li>
+<li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (distiller pipeline tests unaffected or minimally updated)</li>
+<li data-task-id="6.3"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
+<li data-task-id="6.4"><input type="checkbox"> <code>pnpm lint</code> passes</li>
+<li data-task-id="6.5"><input type="checkbox"> <code>applyToolCall()</code> is free of manual <code>if (shape._type === '...')</code> shape construction — all creation goes through <code>createShape()</code></li>
+<li data-task-id="6.6"><input type="checkbox"> Every factory-produced shape has <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> (and <code>url</code> where applicable) set to non-undefined values</li>
+<li data-task-id="6.7"><input type="checkbox"> Arrow shapes with <code>fromId</code>/<code>toId</code> produce binding records in <code>doc.records</code> alongside the arrow shape</li>
+<li data-task-id="6.8"><input type="checkbox"> Arrow shapes with <code>null</code> fromId/toId produce no binding records</li>
+<li data-task-id="6.9"><input type="checkbox"> Binding records have correct structure: <code>type: 'arrow'</code>, <code>typeName: 'binding'</code>, valid <code>fromId</code>/<code>toId</code>, <code>normalizedAnchor</code>, <code>terminal</code></li>
+<li data-task-id="6.10"><input type="checkbox"> LLM tool definitions (<code>WHITEBOARD_FACTORY_TOOLS</code>) match the factory input types — every field the LLM can emit is validated by the factory schema</li>
+<li data-task-id="6.11"><input type="checkbox"> The coercion layer (<code>coerceDistillerArgs</code>) still wraps factory validation and normalizes LLM quirks before schema parsing</li>
+<li data-task-id="6.12"><input type="checkbox"> No production behavior change beyond shape completeness and binding creation</li>
+<li data-task-id="6.13"><input type="checkbox"> Sprint 5.2 and Sprint 5.3 concerns are resolved by this sprint (missing props + validation errors)</li>
+</ul>
+</section><section id="risk-mitigation"><h2 id="risk-mitigation">7. Risk Mitigation</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Factory produces subtly different shapes that break sync</td>
+<td>Factory output matches current <code>applyToolCall()</code> output exactly for existing props, plus adds missing ones. Tests compare before/after shape structures.</td>
+</tr>
+<tr>
+<td>Arrow bindings don’t render correctly in tldraw</td>
+<td>Default center anchor is valid tldraw behavior. Test by running frontend against backend with factory-produced arrows.</td>
+</tr>
+<tr>
+<td>Factory types drift from tldraw’s schema over time</td>
+<td>Factory is the single source of truth — when tldraw changes, only the factory file for that shape type needs updating, not scattered object literals across the codebase.</td>
+</tr>
+<tr>
+<td>Breaking change for backend distiller tests</td>
+<td>Backend tests call <code>applyToolCall()</code> indirectly via the HTTP endpoint. If they assert on specific shape internals (e.g., missing props), minor test updates may be needed. Most backend tests use <code>POST /distill</code> → <code>GET /snapshot</code> and validate high-level properties (<code>shape.type</code>, <code>shape.x</code>, <code>shape.props.color</code>), which should be unaffected.</td>
+</tr>
+<tr>
+<td>Coercion layer no longer matches schema</td>
+<td>Coercion rules (case normalization, string→number) are orthogonal to shape structure. They normalize field <em>values</em>, not field <em>presence</em>. The factory schema defines which fields exist; coercion ensures their values are in the right format.</td>
+</tr>
+<tr>
+<td><code>WHITEBOARD_TOOLS</code> changes break LLM behavior</td>
+<td>New tool definitions are structurally identical to current ones — same <code>create_shape</code>/<code>update_shape</code>/<code>delete_shape</code> names, same parameter shapes. The LLM sees no change.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="relationship-to-other-sprints"><h2 id="relationship-to-other-sprints">8. Relationship to Other Sprints</h2>
+<table>
+<thead>
+<tr>
+<th>Sprint</th>
+<th>Impact</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>5.2</strong> (TLDraw Agent Kit)</td>
+<td><strong>Superseded.</strong> The factory achieves the same goal (complete, valid shapes without validation errors) without depending on <code>@tldraw/ai</code> or browser APIs.</td>
+</tr>
+<tr>
+<td><strong>5.3</strong> (Shape Validation)</td>
+<td><strong>Superseded.</strong> The factory guarantees all props by construction. No more missing <code>labelColor</code>/<code>richText</code>/etc. errors.</td>
+</tr>
+<tr>
+<td><strong>5.4</strong> (Pipeline Regression Tests)</td>
+<td><strong>Simplified.</strong> Factory has its own isolated test suite. Pipeline tests can verify that factory-produced shapes survive the full backend round-trip, but don’t need to test shape internals.</td>
+</tr>
+<tr>
+<td><strong>5.5</strong> (Coercion &amp; Retry)</td>
+<td><strong>Unaffected.</strong> Coercion still wraps factory validation. The only structural change is which Zod schema <code>validateToolCall()</code> uses for <code>create_shape</code> — the coercion layer doesn’t know or care.</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5.6: Shape Factory — Deterministic tldraw Shape Construction</span>
+</nav>
+
+</article>
+
+</body>
+</html>

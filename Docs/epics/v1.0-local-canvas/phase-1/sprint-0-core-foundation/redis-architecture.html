@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Redis Ambient Buffer Architecture — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Redis Ambient Buffer Architecture</h1>
+  
+</header>
+
+<p>This document illustrates the data flow for the ambient metadata buffer, which serves as the “short-term memory” of the system before processing by the Distiller LLM.</p>
+<section id="system-diagram"><h2 id="system-diagram">System Diagram</h2>
+<pre><code class="language-mermaid">graph TD
+    subgraph "The Edge (Client)"
+        HC[Human Client] -- "POST /stream (JWT)" --&gt; API[Backend API]
+    end
+
+    subgraph "App Cluster"
+        API -- "XADD (MAXLEN ~10000)" --&gt; RS[(Redis Stream)]
+        DW[Distiller Worker] -- "XREVRANGE" --&gt; RS
+        DW -- "Update State" --&gt; AM[Automerge Doc]
+    end
+
+    subgraph "Concepts"
+        RS -- "lobby:ID:stream" --&gt; LC[Lobby Context]
+    end
+
+    style RS fill:#f96,stroke:#333,stroke-width:2px
+    style DW fill:#bbf,stroke:#333,stroke-width:2px
+</code></pre>
+</section><section id="data-flow-description"><h2 id="data-flow-description">Data Flow Description</h2>
+<ol>
+<li><strong>Ingest (Ingress):</strong> Human clients send locally processed metadata (transcripts, posture, gaze) to the Backend API via a protected endpoint.</li>
+<li><strong>Buffering (Redis Streams):</strong>
+<ul>
+<li>The Backend uses the <code>XADD</code> command to append the data to a lobby-specific Redis Stream (<code>lobby:{id}:stream</code>).</li>
+<li><strong>Sliding Window:</strong> We use the <code>MAXLEN ~ 10000</code> strategy. This ensures that only the most recent ~10,000 events are retained, preventing memory overflow while maintaining enough context for the AI.</li>
+</ul>
+</li>
+<li><strong>Consumption (Egress):</strong>
+<ul>
+<li>The <strong>Distiller Worker</strong> polls or reads fragments from the stream using <code>XREVRANGE</code>.</li>
+<li>This “short-term memory” is then used to generate concept patches which are eventually committed to the persistent <strong>Automerge</strong> state.</li>
+</ul>
+</li>
+</ol>
+</section><section id="key-redis-commands-used"><h2 id="key-redis-commands-used">Key Redis Commands Used</h2>
+<ul>
+<li><code>XADD</code>: Append new metadata to the stream with automatic ID generation.</li>
+<li><code>XREVRANGE</code>: Retrieve the most recent N items for the Distiller to process.</li>
+<li><code>MAXLEN</code>: Maintain a rolling buffer of relevant context.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Redis Ambient Buffer Architecture</span>
+</nav>
+
+</article>
+
+</body>
+</html>

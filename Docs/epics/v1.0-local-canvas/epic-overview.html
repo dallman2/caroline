@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Architecture Specification: Project Caroline (Ambient Scribe) — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v1.0-local-canvas" data-status="active">
+
+<header>
+  <h1>Architecture Specification: Project Caroline (Ambient Scribe)</h1>
+  <div class="meta">
+    <span>Epic: v1.0-local-canvas</span>
+  </div>
+</header>
+
+<section id="overview"><h2 id="overview">1. System Overview</h2>
+<p><strong>Project Caroline</strong> is a multiplayer, ambient LLM scribe. Its primary directive is to act as a “wallflower” during collaborative sessions—listening to spoken brainstorming, reading physical/emotional context, and asynchronously organizing those inputs into a persistent, spatial multimedia whiteboard.</p>
+<p>The system treats both humans and external AI agents as first-class citizens. It relies on a strict <strong>Edge-Cloud Symbiosis</strong> to maintain high contextual awareness while minimizing cloud compute costs. The AI is the canvas and the memory, never the conversation.</p>
+<p><strong>v1 Deployment &amp; Acceptance Criteria:</strong></p>
+<p>The v1 implementation is strictly designed for local execution. The target deployment environment is a local Docker/Kubernetes setup (e.g., Minikube, Kind, or Docker Compose). The ultimate acceptance criteria for v1 is: <strong>A production-style K8s cluster running entirely locally, with all components passing end-to-end smoke tests.</strong> Migration to managed cloud infrastructure (v1.1) will only occur once this local cluster is fully stable.</p>
+</section><section id="component-topology"><h2 id="component-topology">2. Component Topology</h2>
+<h3 id="the-edge-client-topology">2.1 The Edge (Client Topology)</h3>
+<p>The edge is split into two types of players: Human Clients (with UI/hardware sensors) and Synthetic Clients (Headless Agents).</p>
+<h4 id="the-human-edge-ui-hardware">2.1.1 The Human Edge (UI / Hardware)</h4>
+<p>Runs on user hardware. While the system functions as a real-time meeting room, AI extraction remains strictly local. <strong>Audio and video are streamed between participants, but they are downsampled and compressed (640x480 for video) to preserve bandwidth. The AI dictates and processes this data <em><strong><strong>locally</strong></strong></em> before sending metadata to the backend.</strong></p>
+<ul>
+<li><strong>Continuous Dictation Engine (Graceful Degradation Pipeline)</strong> :</li>
+<li><em>Diarization Strategy</em> : By default, uses  <strong>Transcript-per-mic</strong> , tagging output with the local User ID. However, to handle conference rooms, the client supports an explicit <strong>Shared-Mic Mode</strong> (which disables speaker attribution and tags utterances as <code>room:unknown</code>). <em>Deferred to v2:</em> Clients utilize network/audio correlation to detect co-location and automatically elect a primary transcriber to prevent duplicate echo-transcripts.</li>
+<li><em>Tier 1 (Preferred - Pure Edge)</em> : WebAssembly + WebGPU running <code>Whisper-small</code> or <code>Whisper-base</code>. <em>(Note: <code>Whisper-tiny</code> is explicitly rejected as it exhibits unacceptable word-error rates on technical vocabulary).</em></li>
+<li><em>Tier 2 (Fallback - Native OS/Browser)</em> : Web Speech API (<code>window.SpeechRecognition</code>). We accept this as the quality floor for unsupported hardware, acknowledging its quirks.</li>
+<li><strong>Peripheral Vision Tracker (v2)</strong> : TensorFlow.js monitors webcam feeds locally to extract physical state (posture, gaze) into text metadata tags. (Deferred to v2)</li>
+<li><strong>The Spatial Canvas (tldraw)</strong> : The frontend UI where users interact with both freeform sketches and distilled data nodes.</li>
+<li><strong>Visual Chat Log</strong> : A persistent transcript UI visually differentiating human speech from Caroline’s internal tool executions. Every patch executed by Caroline features an inline “Undo” button. To prevent dangling references, <strong>undos are patch-atomic</strong> (undoing a specific tool call rolls back the entire multi-call patch it belongs to).</li>
+<li><strong>Global Mute (Off-the-Record Mode)</strong> : A room-wide mute button that halts client-side audio processing. To re-enable dictation, <strong>all</strong> active users in the room must consent. <em>Crucial UX constraint:</em> Consent requirements automatically expire for any user who has been disconnected for more than 30 seconds to prevent permanently deadlocked rooms.</li>
+</ul>
+<h4 id="the-synthetic-edge-headless-agents">2.1.2 The Synthetic Edge (Headless Agents)</h4>
+<p>External autonomous agents (e.g., a user’s local coding agent, a Jira sync-bot) that join the lobby as first-class participants.</p>
+<ul>
+<li><strong>Agentic API Gateway &amp; CRDT Abstraction</strong> : A headless connection protocol (WebSocket/SSE) allowing external agents to authenticate using a valid single-use JWT invite link. <strong>Crucially, this gateway acts as a strict translation layer.</strong> External agents do <em>not</em> speak Automerge or handle CRDT conflict logic. Caroline projects the complex Automerge state into a clean, flat JSON schema before broadcasting it to agents.</li>
+<li><strong>State Observers (Read-Only)</strong> : <strong>In v1, Synthetic Agents are strictly read-only observers.</strong> They can subscribe to the State Firehose to “watch” the persistent state and act in their  <em>existing external sandboxes</em> , but they <strong>cannot</strong> submit mutation requests back to the whiteboard. (Write-access and Agent Action Requests are deferred to v1.1).</li>
+</ul>
+<h3 id="the-transport-layer">2.2 The Transport Layer</h3>
+<ul>
+<li><strong>Ambient Payload (Ingress)</strong> : Constant, lightweight JSON streams sent from Client to Server containing the locally processed metadata. Strictly routed via <code>lobby_id</code>.</li>
+<li><strong>Meeting Stream (Ingress/Egress)</strong> : Low-bandwidth, compressed WebRTC channels for human-to-human communication. <em>These streams flow continuously and securely between participants independent of the AI’s transcription state.</em></li>
+<li><strong>State Firehose (Egress)</strong> : A bidirectional real-time sync channel broadcasting updates. Human clients receive raw Automerge CRDT sync patches, while Synthetic Agents receive flattened JSON projections via MCP SSE events.</li>
+</ul>
+<h3 id="the-backend-local-cloud-for-v1">2.3 The Backend (Local Cloud for v1)</h3>
+<p>The backend is an asynchronous processing engine. For v1, this entire stack runs via local containers/K8s.</p>
+<ul>
+<li><strong>Transcript Merger</strong> : Ingests asynchronous streams and interleaves them line-by-line. Uses baseline OS-level clock sync (~0.1s tolerance). Implements deduplication heuristics to drop overlapping, identical text strings caused by lingering physical co-location echoes.</li>
+<li><strong>The Ambient Buffer (Ephemeral State)</strong> : Redis / In-Memory Cache maintaining a sliding window of the Master Transcript.</li>
+<li><strong>The Distiller (Core LLM Worker - BYOK Model)</strong> : A scheduled background worker that reads the buffer and extracts actionable concepts into “Node Patches.”</li>
+<li><em>BYOK Scheduling Policy</em> : Because limits are per-key, tick dispatching across multiple lobbies using the same key relies on a <strong>Priority-Based Round-Robin</strong> policy, granting priority to the lobby the user is actively viewing.</li>
+<li><em>Novelty Pre-Filter</em> : To prevent infinite “thinking loop” token burn during off-topic tangents, the Distiller utilizes a cheap, local embedding-based novelty check on the buffer delta. If the delta falls below the semantic relevance threshold, the LLM is not invoked.</li>
+<li><em>The Sanity Layer</em> : The LLM is a single point of hallucination. Before any LLM-emitted patch is committed, it passes through a strict Server-Side Schema Validator. It verifies all node IDs exist, coordinates are within bounds, and parent-child relationships are logically sound.</li>
+<li><strong>Persistent Whiteboard State (Automerge)</strong> :</li>
+<li><em>Tech Stack</em> :  <strong>Automerge</strong> . Serves as the conflict-free single source of truth.</li>
+<li><em>The Bridge Validator</em> : Automerge enforces JSON validity, but tldraw enforces shape validity. We implement a strict validation layer <em>after</em> the Automerge merge but <em>before</em> the tldraw render to reject/repair structurally invalid states (e.g., corrupted bounding boxes).</li>
+<li><em>Retention &amp; Sync Strategy (Resolved)</em> : To guarantee sub-3-second join times for new clients, the backend implements a scheduled compaction job that enforces a strict <strong>48-hour rolling window</strong> of causal history. Operations older than 48 hours are squashed into a binary snapshot using Automerge’s <code>.save()</code>. This bounds the initial sync payload to typically 2–5MB (absolute peak ~20MB for highly active lobbies) while preserving two full days of granular “1-Click Undo” time-travel for users.</li>
+</ul>
+<h3 id="the-data-model-the-mixed-media-canvas">2.4 The Data Model: The Mixed-Media Canvas</h3>
+<p>The whiteboard is powered by  <strong>tldraw</strong> , functioning simultaneously as an unconstrained brainstorming space and a structured data-graph.</p>
+<ul>
+<li><strong>1. Freeform Content (The Sketch Layer):</strong> Users draw freely and drop images within finite, expanding bounds.</li>
+<li><strong>2. Formalized Content (Inert Data Nodes):</strong> Custom React components embedded directly into the canvas. Nodes act as shallow containers (Nesting Factor = 1) and possess distinct semantic edges.</li>
+<li><strong>3. The ROI Promotion Workflow (Snipping):</strong>
+<ul>
+<li>A user drags a Region of Interest (ROI) bounding box over a cluster of freehand sketches and text.</li>
+<li>Triggering <strong>“Promote”</strong> converts everything inside the box into a flattened bitmap image, wrapped in a Formalized Data Node.</li>
+<li><em>(Note: Passing this bitmap to a multimodal LLM to auto-populate structured metadata is explicitly deferred to v2. In v1, it simply becomes a formalized image node).</em></li>
+</ul>
+</li>
+</ul>
+<h3 id="the-lobby-abstraction-and-access-control">2.5 The Lobby Abstraction &amp; Access Control</h3>
+<p>Lobbies function similarly to Discord voice channels, providing contextual isolation.</p>
+<p><strong>Access Control &amp; Roles:</strong></p>
+<ul>
+<li><strong>Capacity Limits:</strong> Lobbies are capped to <strong>8 Humans</strong> and <strong>4 Synthetic Agents</strong> simultaneously to prevent edge-case token sprawl.</li>
+<li><strong>JWT Invites &amp; Persistent Revocation:</strong> Entry is gated by single-use, expiring JWT links. Upon entry, a persistent <code>lobby_membership</code> database record is created. This allows admins to explicitly revoke access for users who are currently offline, immediately removing the lobby from their dashboard.</li>
+<li><strong>Ownership &amp; Grace Periods:</strong> A lobby creator can cede full ownership to another participant. Because this is a high-risk action, it requires a confirmation modal displaying the new owner’s identity and initiates a <strong>24-hour grace period</strong> during which the original owner can revert the transfer.</li>
+</ul>
+<h3 id="authentication-and-identity">2.6 Authentication &amp; Identity</h3>
+<p>For v1, there is strict reliance on <strong>Google SSO</strong> and <strong>GitHub SSO</strong> as the only two identity providers.</p>
+<h3 id="cost-and-api-governance-byok">2.7 Cost &amp; API Governance (BYOK)</h3>
+<p>Caroline relies on user-provided API keys (BYOK), acting as a protective dispatch layer.</p>
+<ul>
+<li><strong>API-Key Level Aggregation:</strong> Token usage and rate limits are aggregated globally at the  <em>API Key level</em> .</li>
+<li><strong>Common-Sense Debouncing:</strong> The system enforces a robust debouncer aligned with published provider limits (with backend padding to prevent key blacklisting).</li>
+<li><strong>Predictable Token Burn:</strong> Combines inert nodes, lobby capacity caps, and the Distiller Novelty Pre-Filter to guarantee token usage scales linearly with  <em>actual work done</em> , not time elapsed.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">3. Data Flow Execution (The Loop)</h2>
+<ol>
+<li><strong>Ingest</strong> : Human speaks (Edge dictation parses text locally) OR User manipulates the Canvas.</li>
+<li><strong>Transmit &amp; Merge</strong> : Client sends metadata to Backend. Backend interleaves and deduplicates transcript data.</li>
+<li><strong>Buffer &amp; Pre-Filter</strong> : Backend appends to Redis Buffer. The Novelty Pre-Filter evaluates the delta for semantic relevance.</li>
+<li><strong>Distill &amp; Sanitize</strong> : If relevant, the Distiller LLM generates a “Node Patch.” The Server-Side Sanity Layer validates the patch for structural integrity.</li>
+<li><strong>Evaluate &amp; Revert</strong> :</li>
+</ol>
+<ul>
+<li><em>Verbal Corrections</em> : Human verbal corrections append <code>delete/create</code> operations to the current tick.</li>
+<li><em>Atomic Undo</em> : If a user clicks “Undo” in the Visual Chat Log, the client issues a strict Automerge rollback of that  <em>entire Distiller patch</em> , injecting a system message requesting human clarification before retrying.</li>
+</ul>
+<ol>
+<li><strong>Commit &amp; Sync</strong> : The validated Node Patch is merged into Automerge, passes the Bridge Validator, and is broadcasted to all peers.</li>
+<li><strong>React</strong> : Human clients render the Canvas. Synthetic Agents (read-only) observe the projected JSON state via MCP SSE.</li>
+</ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Architecture Specification: Project Caroline (Ambient Scribe)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

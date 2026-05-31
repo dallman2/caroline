@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Item: Auth & Identity (SSO & JWT) — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Work Item: Auth & Identity (SSO & JWT)</h1>
+  
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement a secure, single-sign-on identity system and a delegated invite mechanism.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li>Passport.js integration for Google/GitHub SSO.</li>
+<li>JWT-based single-use invite links.</li>
+<li>Session management.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<ul>
+<li><input type="checkbox"> <strong>SSO Configuration:</strong> Integrate Passport.js with Google and GitHub OAuth2 strategies.</li>
+<li><input type="checkbox"> <strong>Identity Mapping:</strong> Logic to ensure a user logging in via different providers is linked to a single Caroline <code>UserID</code> if the email matches.</li>
+<li><input type="checkbox"> <strong>Invite Generator:</strong> <code>POST /api/v1/lobby/:id/invite</code> to create a 24-hour, single-use JWT.</li>
+<li><input type="checkbox"> <strong>JWT Validation:</strong> Middleware to validate invite links and create a <code>lobby_membership</code> record upon first use.</li>
+<li><input type="checkbox"> <strong>Revocation Signal:</strong> Logic to instantly drop active WebSocket/SSE connections when a user’s membership is revoked.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><input type="checkbox"> <strong>Auth Flow:</strong> Verify successful login and User record creation via Google/GitHub.</li>
+<li><input type="checkbox"> <strong>Invite Security:</strong> Verify that an expired or previously used JWT invite link returns a 403 Forbidden error.</li>
+<li><input type="checkbox"> <strong>Revocation Test:</strong> Manually revoke a member in the DB and verify their active session is terminated within &lt;1s.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Work Item: Auth & Identity (SSO & JWT)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

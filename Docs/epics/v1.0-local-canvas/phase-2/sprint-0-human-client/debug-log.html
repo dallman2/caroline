@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2 Debug Log: Authentication & Infrastructure Stabilization — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="2" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Sprint 2 Debug Log: Authentication & Infrastructure Stabilization</h1>
+  
+</header>
+
+<section id="overview"><h2 id="overview">Incident Overview</h2>
+<p>During the initial rollout of the Sprint 2 Human Client, several critical blockers were identified that prevented successful authentication and local development iteration. These issues required immediate intervention outside of the primary work-item scope.</p>
+</section><section id="authentication-redirect-loop-and-502-errors"><h2 id="authentication-redirect-loop-and-502-errors">1. Authentication Redirect Loop &amp; 502 Errors</h2>
+<h3 id="issue">Issue:</h3>
+<p>The frontend was caught in an infinite redirect loop between <code>/</code> and <code>/login</code>. Initial investigation showed the backend crashing with <code>TypeError</code>.</p>
+<h3 id="root-causes">Root Causes:</h3>
+<ul>
+<li><strong>Mock User Missing in DB:</strong> The <code>dev-login</code> mock was generating JWTs for users that didn’t exist in the Postgres database. The frontend <code>/auth/me</code> call failed with 404, triggering a logout.</li>
+<li><strong>Drizzle Relation Missing:</strong> The backend crashed with <code>relation "user_identities" does not exist</code> because the database schema hadn’t been applied to the live Postgres container.</li>
+<li><strong>TypeError in Normalization:</strong> Mock profile objects were missing fields (<code>id</code>, <code>photos</code>) expected by the <code>AuthService</code> normalization logic.</li>
+</ul>
+<h3 id="fixes">Fixes:</h3>
+<ul>
+<li><strong><code>dev-login</code> Implementation:</strong> Refactored the route to use <code>handleSSOCallback</code> to ensure the mock developer user is persisted to the DB before redirect.</li>
+<li><strong>Drizzle Sync:</strong> Created <code>apps/backend/drizzle.config.ts</code> and updated the <code>Dockerfile</code> to support schema pushes from within/against the container. Executed <code>drizzle-kit push</code>.</li>
+<li><strong>Robust Mocks:</strong> Corrected mock profile structures to match OAuth2 provider shapes.</li>
+</ul>
+</section><section id="infrastructure-and-port-conflicts"><h2 id="infrastructure-and-port-conflicts">2. Infrastructure &amp; Port Conflicts</h2>
+<h3 id="issue">Issue:</h3>
+<p>The default Vite port (5173) conflicted with the user’s environment, and asset errors (504/404) appeared after project re-scaffolding.</p>
+<h3 id="fixes">Fixes:</h3>
+<ul>
+<li><strong>Port Offset:</strong> Shifted web app to port <strong>5050</strong> to follow the project’s +50 offset convention.</li>
+<li><strong>Cache Purge:</strong> Cleared <code>.vite</code> dependency cache to resolve “Outdated Optimize Dep” errors.</li>
+</ul>
+</section><section id="observability-gap"><h2 id="observability-gap">3. Observability Gap</h2>
+<h3 id="issue">Issue:</h3>
+<p>Grafana was active but showed no logs for <code>caroline-backend</code>, making debugging the 502 errors difficult.</p>
+<h3 id="fixes">Fixes:</h3>
+<ul>
+<li><strong>Container Force Recreate:</strong> Recreated Loki and Grafana to flush stale volume/config states.</li>
+<li><strong>Promtail Configuration:</strong> Added Promtail to the observability stack and fixed a Docker API version mismatch by using the <code>latest</code> image.</li>
+<li><strong>Docker Labels:</strong> Added <code>service_name</code> labels to <code>docker-compose.yml</code> to allow Promtail to correctly tag logs in Loki.</li>
+<li><strong>Improved Request Logging:</strong> Enhanced the backend’s logging middleware to capture HTTP status codes and response durations for better visibility.</li>
+<li><strong>Verification:</strong> Confirmed Loki is correctly indexing logs with the <code>service</code> label via direct API query.</li>
+</ul>
+</section><section id="recommendations"><h2 id="recommendations">Future Recommendations</h2>
+<ul>
+<li><strong>Auto-Sync DB:</strong> Add a <code>drizzle-kit push</code> step to the backend container startup or as part of the <code>caroline-deploy</code> skill.</li>
+<li><strong>Mock Identity Persistence:</strong> Ensure developer mock users are part of the seed data or handled automatically by the auth service.</li>
+<li><strong>Port Awareness:</strong> Always use the defined port offsets in <code>docker-compose</code> and <code>.env</code> for consistency.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2 Debug Log: Authentication & Infrastructure Stabilization</span>
+</nav>
+
+</article>
+
+</body>
+</html>

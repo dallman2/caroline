@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Item: Automerge Persistence Service — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Work Item: Automerge Persistence Service</h1>
+  
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement the conflict-free state management layer that serves as the single source of truth for the spatial canvas.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li>Automerge backend integration.</li>
+<li>Real-time sync interface (WebSocket/SSE).</li>
+<li>History compaction and snapshotting logic.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<ul>
+<li><input checked type="checkbox"> <strong>Core Sync Logic:</strong> Implement a WebSocket/SSE handler using the Automerge sync protocol to exchange patches with human clients.</li>
+<li><input checked type="checkbox"> <strong>Persistence Layer:</strong> Logic to store the binary Automerge document in PostgreSQL after significant updates.</li>
+<li><input checked type="checkbox"> <strong>Compaction Engine:</strong>
+<ul>
+<li><input checked type="checkbox"> Implement a rolling 48-hour history window.</li>
+<li><input checked type="checkbox"> Task to squash older operations into a binary snapshot using <code>Automerge.save()</code>.</li>
+</ul>
+</li>
+<li><input checked type="checkbox"> <strong>Snapshot API:</strong> <code>GET /api/v1/lobby/:id/snapshot</code> to allow new clients to bootstrap the canvas state in &lt;3 seconds.</li>
+<li><input checked type="checkbox"> <strong>Bridge Validation:</strong> Server-side hook to run <code>Bridge Validator</code> logic before committing patches to the master document. (Stubbed).</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><input type="checkbox"> <strong>Sync Test:</strong> Verify that two simulated clients can update a shared Automerge document without data loss.</li>
+<li><input type="checkbox"> <strong>Compaction Test:</strong> Verify that operations &gt;48 hours old are successfully squashed into a snapshot and state remains intact.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Work Item: Automerge Persistence Service</span>
+</nav>
+
+</article>
+
+</body>
+</html>

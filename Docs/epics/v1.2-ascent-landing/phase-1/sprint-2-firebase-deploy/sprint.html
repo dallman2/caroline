@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Firebase Edge Deploy — Phase 1 — v1.2-ascent-landing</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Firebase Edge Deploy</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 1 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement the Firebase Hosting deploy pattern from the GCP Deployment Protocol for <code>@caroline/ascent</code>, and build a repeatable shell script (<code>deploy.sh</code>) that builds the Vite SPA and pushes it to Google’s global CDN with a single command.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>Sprint 1.1 established local Docker/nginx deployment for the ascent app. This sprint adds the cloud deployment layer: Firebase Hosting on GCP’s CDN edge network. Per the <a href="../../../Caroline%20Ascent%20Manifesto.html">Caroline Ascent Manifesto</a>, the landing experience lives on Firebase so it can serve globally with instant cold starts, independent of the application backend stack.</p>
+<p>The deploy script encodes the exact sequence from the <a href="../../../GCP%20Deployment%20Protocol.html">GCP Deployment Protocol</a> — build with Vite, push to Firebase Hosting, SPA rewrite rule for client-side routing — so the process is repeatable by any developer or agent.</p>
+<p>Only the ascent app is deployed. Backend, web, distiller, and audio-worker remain Docker-only.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><code>apps/ascent/firebase.json</code> — hosting config matching the GCP Deployment Protocol blueprint (SPA rewrite, <code>dist/</code> public dir, ignore patterns)</li>
+<li><code>apps/ascent/.firebaserc.example</code> — project alias template</li>
+<li><code>apps/ascent/scripts/deploy.sh</code> — single-command build+deploy script with prerequisite checks (CLI installed, logged in, valid <code>.firebaserc</code>)</li>
+<li><code>apps/ascent/package.json</code> — <code>deploy</code> script (<code>tsc -b &amp;&amp; vite build &amp;&amp; firebase deploy --only hosting</code>)</li>
+<li><code>.gitignore</code> update — exclude <code>.firebaserc</code></li>
+<li>Sprint documentation (this file)</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Firebase project creation — documented as a one-time setup prerequisite, not automated</li>
+<li>CI/CD / GitHub Actions — no CI/CD in this project</li>
+<li>Firebase Functions, Firestore, Auth — not used by the ascent landing page</li>
+<li>Custom domain / SSL cert — deferred to production hardening sprint</li>
+<li>CDN cache headers (Cache-Control, etc.) — deferred to production hardening sprint</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>CLI</strong>: Firebase CLI (<code>firebase-tools</code>), installed globally</li>
+<li><strong>Build</strong>: Vite 8 → <code>dist/</code> static bundle</li>
+<li><strong>Hosting</strong>: Firebase Hosting (GCP CDN edge network)</li>
+<li><strong>Scripting</strong>: Bash (<code>scripts/deploy.sh</code>)</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<h3 id="firebase-configuration">1. Firebase Configuration</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> Create <code>apps/ascent/firebase.json</code> per GCP Deployment Protocol blueprint:
+<ul>
+<li><code>public: "dist"</code></li>
+<li><code>ignore: [firebase.json, **/.*, **/node_modules/**]</code></li>
+<li><code>rewrites: [{ source: "**", destination: "/index.html" }]</code></li>
+</ul>
+</li>
+<li data-task-id="1.2"><input checked type="checkbox"> Create <code>apps/ascent/.firebaserc.example</code> with placeholder project ID</li>
+<li data-task-id="1.3"><input checked type="checkbox"> Add <code>.firebaserc</code> to <code>apps/ascent/.gitignore</code></li>
+</ul>
+<h3 id="deploy-script-agentic-skill">2. Deploy Script (Agentic Skill)</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> Create <code>apps/ascent/scripts/deploy.sh</code>:
+<ul>
+<li>Check <code>firebase</code> CLI is installed (exit with install instructions if not)</li>
+<li>Check <code>firebase login</code> is active (launch login if not)</li>
+<li>Check <code>.firebaserc</code> exists and contains a valid project ID (exit with instructions if not)</li>
+<li>Run <code>pnpm --filter @caroline/ascent build</code> (typecheck + vite build)</li>
+<li>Run <code>firebase deploy --only hosting --project &lt;id&gt;</code></li>
+<li>Print live URL (<code>https://&lt;project-id&gt;.web.app</code>)</li>
+</ul>
+</li>
+<li data-task-id="2.2"><input checked type="checkbox"> Make script executable (<code>chmod +x</code>)</li>
+</ul>
+<h3 id="package-json-script">3. Package.json Script</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> Add <code>"deploy"</code> script to <code>apps/ascent/package.json</code></li>
+</ul>
+<h3 id="one-time-setup-prerequisites">4. One-Time Setup (Prerequisites)</h3>
+<ul>
+<li data-task-id="4.1"><input checked type="checkbox"> Document Firebase project creation steps in this README</li>
+<li data-task-id="4.2"><input checked type="checkbox"> Document <code>firebase init</code> wizard responses (match GCP Deployment Protocol Phase 2)</li>
+<li data-task-id="4.3"><input checked type="checkbox"> Document <code>.firebaserc</code> population</li>
+</ul>
+<h3 id="verification">5. Verification</h3>
+<ul>
+<li data-task-id="5.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> succeeds, produces <code>dist/</code></li>
+<li data-task-id="5.2"><input checked type="checkbox"> <code>firebase.json</code> matches the GCP Deployment Protocol blueprint exactly</li>
+<li data-task-id="5.3"><input checked type="checkbox"> <code>deploy.sh</code> prerequisite checks fire correctly when Firebase CLI is absent / not logged in / <code>.firebaserc</code> missing</li>
+<li data-task-id="5.4"><input checked type="checkbox"> After one-time setup, <code>./scripts/deploy.sh</code> builds and deploys successfully</li>
+<li data-task-id="5.5"><input checked type="checkbox"> Live URL serves all three depth sections and responds to deep-link navigations (SPA rewrite)</li>
+<li data-task-id="5.6"><input checked type="checkbox"> <code>pnpm lint</code> passes (no new violations)</li>
+</ul>
+</section><section id="one-time-setup-first-deploy-only"><h2 id="one-time-setup-first-deploy-only">One-Time Setup (First Deploy Only)</h2>
+<h3 id="create-a-firebase-project">1. Create a Firebase Project</h3>
+<ol>
+<li>Go to <a href="https://console.firebase.google.com">https://console.firebase.google.com</a></li>
+<li>Click <strong>Add project</strong> (or use an existing GCP project)</li>
+<li>Follow the wizard (Google Analytics optional for the landing page)</li>
+<li>Note the <strong>Project ID</strong></li>
+</ol>
+<h3 id="configure-firebaserc">2. Configure <code>.firebaserc</code></h3>
+<pre><code class="language-bash">cd apps/ascent
+cp .firebaserc.example .firebaserc
+# Edit .firebaserc, replace YOUR_FIREBASE_PROJECT_ID with your actual project ID
+</code></pre>
+<h3 id="optional-run-firebase-init-to-let-the-cli-set-up">3. (Optional) Run firebase init to let the CLI set up</h3>
+<pre><code class="language-bash">cd apps/ascent
+firebase init hosting
+</code></pre>
+<p>Answer the wizard prompts:</p>
+<ul>
+<li><strong>Project Setup:</strong> Select your project</li>
+<li><strong>Public directory:</strong> <code>dist</code></li>
+<li><strong>Configure as a single-page app:</strong> <code>Yes</code></li>
+<li><strong>Set up automatic builds and deploys with GitHub:</strong> <code>No</code></li>
+</ul>
+<p>The <code>firebase.json</code> and <code>.firebaserc</code> files in this repo are pre-configured to match these answers, so <code>firebase init</code> is optional — you only need <code>.firebaserc</code> with the correct project ID.</p>
+<h3 id="first-deploy">4. First Deploy</h3>
+<pre><code class="language-bash">cd apps/ascent
+./scripts/deploy.sh
+</code></pre>
+</section><section id="repeatable-deploy-post-setup"><h2 id="repeatable-deploy-post-setup">Repeatable Deploy (Post-Setup)</h2>
+<p>Once <code>.firebaserc</code> is configured, every subsequent deploy is a single command:</p>
+<pre><code class="language-bash">./apps/ascent/scripts/deploy.sh
+</code></pre>
+<p>Or from the ascent directory:</p>
+<pre><code class="language-bash">pnpm deploy
+</code></pre>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> <code>firebase.json</code> hosting config matches the GCP Deployment Protocol blueprint</li>
+<li><input checked type="checkbox"> <code>deploy.sh</code> detects missing prerequisites and exits with actionable messages</li>
+<li><input checked type="checkbox"> After one-time setup, <code>./scripts/deploy.sh</code> deploys successfully and returns a live URL</li>
+<li><input checked type="checkbox"> Deployed SPA handles direct sub-path navigation (SPA rewrite rule active)</li>
+<li><input checked type="checkbox"> Only ascent assets are deployed (no backend, web, distiller, or audio-worker files)</li>
+</ul>
+</section><section id="risk-notes"><h2 id="risk-notes">Risk Notes</h2>
+<ul>
+<li><strong>Firebase project must exist</strong>: The deploy script guides the user through creation if <code>.firebaserc</code> is missing, but project creation itself is manual (requires GCP console access).</li>
+<li><strong>Global CLI dependency</strong>: <code>firebase-tools</code> must be installed globally (<code>npm install -g firebase-tools</code>). This is outside pnpm’s scope and must be managed per developer machine.</li>
+<li><strong>Login session expiry</strong>: Firebase login tokens expire. The script detects this and re-invokes <code>firebase login</code>.</li>
+<li><strong>Build must succeed first</strong>: If <code>pnpm build</code> fails, the deploy is blocked. This is intentional — no broken code reaches the CDN.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.2-ascent-landing</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1.2: Firebase Edge Deploy</span>
+</nav>
+
+</article>
+
+</body>
+</html>

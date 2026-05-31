@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audit: Explicit any Usage — audits</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="audit" data-epic="audits" data-status="active">
+
+<header>
+  <h1>Audit: Explicit any Usage</h1>
+  
+</header>
+
+<p><strong>Date:</strong> Sunday, May 3, 2026
+<strong>Status:</strong> Audit Complete
+<strong>Total Occurrences:</strong> ~70</p>
+<section id="overview"><h2 id="overview">Overview</h2>
+<p>This audit was performed to identify all instances of explicit <code>any</code> usage in the Project Caroline codebase. The goal is to transition towards a strictly typed system and eliminate the use of <code>any</code> where possible.</p>
+</section><section id="technical-constraint-note"><h2 id="technical-constraint-note">Technical Constraint Note</h2>
+<p>While the request was to enable this as a “warning” in <code>tsconfig.json</code>, the TypeScript compiler (<code>tsc</code>) currently does not support a native rule for forbidding the <em>explicit</em> use of the <code>any</code> keyword (it only handles <em>implicit</em> <code>any</code> via <code>noImplicitAny</code>). This check is typically the responsibility of a linter (e.g., ESLint). However, this audit provides a comprehensive list of all explicit <code>any</code> sites identified via static analysis.</p>
+<hr>
+</section><section id="category-1-trivial-replacements"><h2 id="category-1-trivial-replacements">Category 1: Trivial Replacements</h2>
+<p>These are areas where <code>any</code> is used lazily and can be replaced with existing types or simple primitives.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">File</th>
+<th style="text-align:left">Site</th>
+<th style="text-align:left">Recommendation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>apps/web/src/services/transcription/TranscriptionService.ts</code></td>
+<td style="text-align:left"><code>private volumeInterval: any</code></td>
+<td style="text-align:left">Replace with <code>number</code> or <code>ReturnType&lt;typeof setInterval&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/web/src/services/transcription/TranscriptionService.ts</code></td>
+<td style="text-align:left"><code>private silenceTimer: any</code></td>
+<td style="text-align:left">Replace with <code>ReturnType&lt;typeof setTimeout&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/services/redis.service.ts</code></td>
+<td style="text-align:left"><code>const data: any = {}</code></td>
+<td style="text-align:left">Define a specific interface for the cached data.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/services/sync.service.ts</code></td>
+<td style="text-align:left"><code>broadcast(..., data: any)</code></td>
+<td style="text-align:left">Use a union of allowed sync message types.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="category-2-third-party-libraries-trivial-with-effort"><h2 id="category-2-third-party-libraries-trivial-with-effort">Category 2: Third-Party Libraries (Trivial with effort)</h2>
+<p>These involve libraries that <em>do</em> have types, but they weren’t utilized or required specific casting.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">File</th>
+<th style="text-align:left">Site</th>
+<th style="text-align:left">Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>apps/web/src/services/transcription/TranscriptionService.ts</code></td>
+<td style="text-align:left"><code>transport: any</code>, <code>producer: any</code></td>
+<td style="text-align:left"><code>mediasoup-client</code> provides <code>Transport</code> and <code>Producer</code> types.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/services/automerge.service.ts</code></td>
+<td style="text-align:left"><code>Automerge.Doc&lt;any&gt;</code></td>
+<td style="text-align:left">Define a <code>LobbyDoc</code> interface in <code>@caroline/shared</code> to represent the CRDT schema.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/services/auth.service.ts</code></td>
+<td style="text-align:left"><code>verifyToken(...): any</code></td>
+<td style="text-align:left">Type as `jwt.JwtPayload</td>
+</tr>
+</tbody>
+</table>
+</section><section id="category-3-non-trivial-complex"><h2 id="category-3-non-trivial-complex">Category 3: Non-Trivial / Complex</h2>
+<p>These areas use <code>any</code> because the underlying structure is highly dynamic or involves untyped external boundaries.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">File</th>
+<th style="text-align:left">Site</th>
+<th style="text-align:left">Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/services/auth.service.ts</code></td>
+<td style="text-align:left"><code>profile: any</code> (Passport)</td>
+<td style="text-align:left">Passport SSO profiles (Google vs GitHub) have different shapes. While a base <code>Profile</code> exists, the normalization logic currently relies on <code>any</code> to access provider-specific fields before mapping to <code>NormalizedProfile</code>.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/backend/src/index.ts</code></td>
+<td style="text-align:left"><code>(err: any, req, res, next)</code></td>
+<td style="text-align:left">Standard Express error middleware. While <code>Error</code> is a common type, some libraries throw custom error objects that don’t always inherit from <code>Error</code>.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>apps/web/src/hooks/useAmbientIngress.tsx</code></td>
+<td style="text-align:left"><code>content: any</code></td>
+<td style="text-align:left">The telemetry ingress system is designed to be a “sink” for various types of data. Replacing this with <code>unknown</code> and using type guards is the preferred path, but requires refactoring all call sites.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="category-4-test-infrastructure"><h2 id="category-4-test-infrastructure">Category 4: Test Infrastructure</h2>
+<p>~50% of <code>any</code> usage is found in test files for mocking or window manipulation.</p>
+<ul>
+<li><strong>Mocking:</strong> <code>let mockAuthService: any;</code></li>
+<li><strong>Global Overrides:</strong> <code>(window as any).location</code></li>
+<li><strong>Recommendation:</strong> Use Vitest’s <code>Mock</code> and <code>Mocked</code> types, and <code>vi.stubGlobal</code> for window/navigator manipulation to maintain type safety even in tests.</li>
+</ul>
+<hr>
+</section><section id="next-steps"><h2 id="next-steps">Next Steps</h2>
+<ol>
+<li><strong>Short Term:</strong> Fix “Trivial” cases in <code>TranscriptionService</code> and <code>RedisService</code>.</li>
+<li><strong>Medium Term:</strong> Define the <code>LobbyDoc</code> schema and apply it to <code>AutomergeService</code>.</li>
+<li><strong>Long Term:</strong> Refactor SSO normalization to use type guards instead of <code>any</code>.</li>
+</ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Audit: Explicit any Usage</span>
+</nav>
+
+</article>
+
+</body>
+</html>

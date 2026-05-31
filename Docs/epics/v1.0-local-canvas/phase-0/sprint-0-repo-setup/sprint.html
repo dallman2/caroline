@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Repository Setup & Foundation — Phase 0 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="0" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Sprint 0: Repository Setup & Foundation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Initialize the project structure and define the core architectural patterns to ensure a consistent development lifecycle across the monorepo.</p>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Package Manager:</strong> <code>pnpm</code> (with Workspaces).</li>
+<li><strong>Language:</strong> TypeScript 5.x.</li>
+<li><strong>Project Scaffold:</strong> Monorepo structure with <code>apps/</code> and <code>packages/</code>.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<h3 id="workspace-initialization">1. Workspace Initialization</h3>
+<ul>
+<li data-task-id="1.1"><input type="checkbox"> <strong>PNPM Workspace:</strong> Run <code>pnpm init</code> and create <code>pnpm-workspace.yaml</code>.</li>
+<li data-task-id="1.2"><input type="checkbox"> <strong>Base Folder Structure:</strong>
+<ul>
+<li><code>apps/backend</code>: Node.js Express/Fastify API.</li>
+<li><code>apps/distiller</code>: Background LLM worker.</li>
+<li><code>apps/web</code>: React + tldraw frontend.</li>
+<li><code>packages/shared</code>: Shared types, constants, and Automerge schemas.</li>
+</ul>
+</li>
+</ul>
+<h3 id="tooling-and-dx">2. Tooling &amp; DX</h3>
+<ul>
+<li data-task-id="2.1"><input type="checkbox"> <strong>TypeScript Config:</strong> Setup base <code>tsconfig.json</code> with strict mode enabled and path aliases.</li>
+<li data-task-id="2.2"><input type="checkbox"> <strong>Environment Management:</strong> Create <code>.env.example</code> templates for all apps.</li>
+</ul>
+<h3 id="core-patterns-and-conventions">3. Core Patterns &amp; Conventions</h3>
+<ul>
+<li data-task-id="3.1"><input type="checkbox"> <strong>Service Pattern:</strong> Establish a standard for “Services” (logic) vs “Controllers/Routes” (transport) in the backend.</li>
+<li data-task-id="3.2"><input type="checkbox"> <strong>Error Handling:</strong> Define a global error handling strategy and custom <code>AppError</code> class.</li>
+<li data-task-id="3.3"><input type="checkbox"> <strong>Logging:</strong> Setup a structured logger (e.g., Pino or Winston) with consistent metadata (e.g., <code>lobby_id</code>).</li>
+<li data-task-id="3.4"><input type="checkbox"> <strong><a href="http://GEMINI.md">GEMINI.md</a> Update:</strong> Document these patterns and conventions for future agentic collaboration.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><input type="checkbox"> Run <code>pnpm install</code> and verify the lockfile is generated correctly.</li>
+<li><input type="checkbox"> Verify the folder structure is correctly established.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Repository Setup & Foundation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

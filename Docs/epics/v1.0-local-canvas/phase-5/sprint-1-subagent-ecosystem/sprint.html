@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Epic v1.0 / Sprint 5.1: Subagent Ecosystem — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Epic v1.0 / Sprint 5.1: Subagent Ecosystem</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">1. Objective</h2>
+<p>Implement, configure, and deploy five highly specialized Gemini CLI subagents (<code>observability-auditor</code>, <code>k8s-infra-sync</code>, <code>automerge-specialist</code>, <code>testing-substrate-builder</code>, <code>docs-researcher</code>) locally to automate the enforcement of Project Caroline’s architectural mandates, reduce developer toil, and facilitate up-to-date documentation retrieval.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">2. Rationale &amp; Context</h2>
+<p>Project Caroline relies heavily on strict conventions such as shared logger metadata, port standardization, complex CRDT logic, and mandatory smoke testing. Enforcing these manually creates friction and introduces human error. By leveraging the Gemini CLI’s subagent architecture with novel Model Context Protocol (MCP) integrations, we can provide developers with dedicated “specialists”. Furthermore, because some historical documentation or package ecosystem tools deprecate rapidly, we require an agent capable of fetching live, up-to-date documentation via the <code>context7</code> MCP server.</p>
+</section><section id="scope"><h2 id="scope">3. Scope</h2>
+<p><strong>In-Scope:</strong></p>
+<ul>
+<li>Validation or replacement of <code>@modelcontextprotocol/*</code> NPM packages, as initial tests showed deprecation or errors.</li>
+<li>Implementation of <code>.gemini/agents/observability-auditor.md</code> with <code>mcp-grafana</code> integration.</li>
+<li>Implementation of <code>.gemini/agents/k8s-infra-sync.md</code> (MCP integration pending validation of alternative to <code>@modelcontextprotocol/server-kubernetes</code>).</li>
+<li>Implementation of <code>.gemini/agents/automerge-specialist.md</code> with a prototype local CRDT inspector.</li>
+<li>Implementation of <code>.gemini/agents/testing-substrate-builder.md</code> (MCP integrations pending validation of alternatives to <code>@modelcontextprotocol/server-puppeteer</code> and <code>@modelcontextprotocol/server-postgres</code>).</li>
+<li>Implementation of <code>.gemini/agents/docs-researcher.md</code> with <code>context7</code> MCP integration.</li>
+<li>Local manual scenario testing of all five agents.</li>
+</ul>
+<p><strong>Out-of-Scope:</strong></p>
+<ul>
+<li>Remote deployment of these subagents.</li>
+<li>Modification of existing application code or infrastructure manifests (the agents will only audit and suggest, or we will only perform tests).</li>
+<li>Automated CI pipeline integration for the CLI subagents.</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">4. Tech Stack</h2>
+<ul>
+<li><strong>Framework:</strong> Gemini CLI Subagent Architecture (Markdown + YAML frontmatter).</li>
+<li><strong>Integrations:</strong> Model Context Protocol (MCP).</li>
+<li><strong>Servers:</strong>
+<ul>
+<li><code>mcp-grafana</code> (existing via uvx).</li>
+<li><code>context7</code> (npx).</li>
+<li>Alternatives for <code>kubernetes</code>, <code>puppeteer</code>, and <code>postgres</code> MCP servers to be determined.</li>
+<li>Custom local script (Python/Node) for Automerge CRDT binary parsing.</li>
+</ul>
+</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
+<h3 id="environment-setup">Environment Setup</h3>
+<ul>
+<li data-task-id="5.1"><input checked type="checkbox"> Ensure <code>.gemini/agents/</code> directory exists.</li>
+</ul>
+<h3 id="subagent-1-observability-auditor">Subagent 1: <code>observability-auditor</code></h3>
+<ul>
+<li data-task-id="5.2"><input checked type="checkbox"> Create <code>.gemini/agents/observability-auditor.md</code>.</li>
+<li data-task-id="5.3"><input checked type="checkbox"> Configure <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
+<li data-task-id="5.4"><input checked type="checkbox"> Integrate existing <code>mcp-grafana</code> via YAML frontmatter <code>mcpServers</code> block.</li>
+<li data-task-id="5.5"><input checked type="checkbox"> Embed logging standards (<code>lobby_id</code>, <code>user_id</code>, <code>correlation_id</code>) into the system prompt.</li>
+<li data-task-id="5.6"><input checked type="checkbox"> Embed example Loki LogQL queries (e.g., <code>{app="caroline-backend"} |= "correlation_id"</code>).</li>
+</ul>
+<h3 id="subagent-2-k8s-infra-sync">Subagent 2: <code>k8s-infra-sync</code></h3>
+<ul>
+<li data-task-id="5.7"><input checked type="checkbox"> Create <code>.gemini/agents/k8s-infra-sync.md</code>.</li>
+<li data-task-id="5.8"><input checked type="checkbox"> Configure <code>glob</code>, <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
+<li data-task-id="5.9"><input checked type="checkbox"> Find and integrate a functional Kubernetes MCP server.</li>
+<li data-task-id="5.10"><input checked type="checkbox"> Detail standard port mappings (e.g., backend=4050) in the prompt.</li>
+<li data-task-id="5.11"><input checked type="checkbox"> Define workflow to compare <code>docker-compose.yml</code> against <code>k8s/</code> manifests and local KinD state.</li>
+</ul>
+<h3 id="subagent-3-automerge-specialist">Subagent 3: <code>automerge-specialist</code></h3>
+<ul>
+<li data-task-id="5.12"><input checked type="checkbox"> Create <code>.gemini/agents/automerge-specialist.md</code>.</li>
+<li data-task-id="5.13"><input checked type="checkbox"> Configure <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
+<li data-task-id="5.14"><input checked type="checkbox"> Detail Automerge WASM build pipeline (<code>copy-wasm.js</code>) in the prompt.</li>
+<li data-task-id="5.15"><input checked type="checkbox"> (Stretch) Write a minimal Python/Node script to deserialize <code>.automerge</code> files and configure it as an MCP server.</li>
+</ul>
+<h3 id="subagent-4-testing-substrate-builder">Subagent 4: <code>testing-substrate-builder</code></h3>
+<ul>
+<li data-task-id="5.16"><input checked type="checkbox"> Create <code>.gemini/agents/testing-substrate-builder.md</code>.</li>
+<li data-task-id="5.17"><input checked type="checkbox"> Configure <code>read_file</code>, <code>write_file</code>, <code>run_shell_command</code> tools.</li>
+<li data-task-id="5.18"><input checked type="checkbox"> Find and integrate functional Puppeteer and Postgres MCP servers.</li>
+<li data-task-id="5.19"><input checked type="checkbox"> Define the mandatory Caroline Vitest/Supertest boilerplate in the prompt.</li>
+</ul>
+<h3 id="subagent-5-docs-researcher">Subagent 5: <code>docs-researcher</code></h3>
+<ul>
+<li data-task-id="5.20"><input checked type="checkbox"> Create <code>.gemini/agents/docs-researcher.md</code>.</li>
+<li data-task-id="5.21"><input checked type="checkbox"> Configure <code>read_file</code>, <code>write_file</code> tools.</li>
+<li data-task-id="5.22"><input checked type="checkbox"> Integrate <code>context7</code> MCP server via YAML frontmatter <code>mcpServers</code> block.</li>
+<li data-task-id="5.23"><input checked type="checkbox"> Embed prompt to utilize <code>context7</code> for fetching the latest external documentation when other agents encounter deprecated packages or require up-to-date APIs.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><strong>Agent Registration:</strong> Running <code>/agents</code> in the Gemini CLI lists all five subagents without syntax errors in the frontmatter.</li>
+<li><strong>Observability Smoke Test:</strong> Invoking <code>@observability-auditor</code> on a non-compliant file successfully identifies missing <code>correlation_id</code> metadata.</li>
+<li><strong>Infra Drift Smoke Test:</strong> Invoking <code>@k8s-infra-sync</code> successfully identifies an artificial port mismatch between <code>docker-compose.yml</code> and <code>k8s/backend/deployment.yaml</code>.</li>
+<li><strong>Test Generation Smoke Test:</strong> Invoking <code>@testing-substrate-builder</code> successfully writes a runnable smoke test for a dummy backend route, which passes when <code>pnpm run test --run</code> is executed.</li>
+<li><strong>Documentation Retrieval Test:</strong> Invoking <code>@docs-researcher</code> with a query about a known recent package update successfully returns accurate, live documentation via <code>context7</code>.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic v1.0 / Sprint 5.1: Subagent Ecosystem</span>
+</nav>
+
+</article>
+
+</body>
+</html>

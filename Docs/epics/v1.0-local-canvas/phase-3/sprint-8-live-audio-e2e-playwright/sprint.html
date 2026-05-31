@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 8: Live Audio E2E with Playwright — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="8" data-status="active">
+
+<header>
+  <h1>Sprint 8: Live Audio E2E with Playwright</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 8</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Transition the audio pipeline E2E tests to Playwright to enable verification against live, deployed environments by injecting audio files into the browser’s microphone stream.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>While Vitest (Sprint 3.7) provides fast feedback on business logic, it mocks the WebRTC (Mediasoup) and SSE layers. Playwright allows us to test the <em>actual</em> network transport and backend integration by driving a real browser. Using Chromium’s fake media stream flags, we can inject our <code>test-audio.wav</code> and verify that the full stack (Frontend -&gt; Backend -&gt; Audio Worker -&gt; AssemblyAI -&gt; Redis -&gt; SSE -&gt; Frontend) is functional.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li><strong>In-Scope</strong>:
+<ul>
+<li>Setting up Playwright in <code>apps/web</code>.</li>
+<li>Configuring a Playwright project specifically for audio injection.</li>
+<li>Implementing a “Smoke Test” that logs in, joins a lobby, and waits for a transcription from the injected file.</li>
+<li>Supporting both local (localhost:4050) and remote (deployed) target URLs via environment variables.</li>
+</ul>
+</li>
+<li><strong>Out-of-Scope</strong>:
+<ul>
+<li>Comprehensive UI regression testing (focus is on the audio pipeline).</li>
+<li>Multi-user diarization testing (focus is on single-stream reliability).</li>
+</ul>
+</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li>Playwright</li>
+<li>Chromium (with media injection flags)</li>
+<li><code>test-audio.wav</code> (prepared in Sprint 3.7)</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<ul>
+<li><input type="checkbox"> <strong>Infrastructure Setup</strong>
+<ul>
+<li><input type="checkbox"> Install Playwright dependencies in <code>apps/web</code>.</li>
+<li><input type="checkbox"> Create <code>playwright.config.ts</code> with audio injection flags.</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>Test Implementation</strong>
+<ul>
+<li><input type="checkbox"> Create <code>audio-pipeline.spec.ts</code>.</li>
+<li><input type="checkbox"> Implement login and lobby-join helpers for Playwright.</li>
+<li><input type="checkbox"> Implement transcription assertion (polling for UI updates).</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>CI/Environment Integration</strong>
+<ul>
+<li><input type="checkbox"> Add <code>test:e2e</code> script to <code>package.json</code>.</li>
+<li><input type="checkbox"> Configure <code>BASE_URL</code> support for testing against deployed instances.</li>
+</ul>
+</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li>Running <code>npx playwright test</code> with a live environment (local or remote) results in a passing test.</li>
+<li>The test successfully receives a transcription event and displays it in the UI.</li>
+<li>The test demonstrates the full lifecycle: WebRTC production -&gt; SSE consumption.</li>
+</ul>
+</section><section id="playwright-flags-for-injection"><h2 id="playwright-flags-for-injection">Playwright Flags for Injection</h2>
+<pre><code class="language-typescript">use: {
+  launchOptions: {
+    args: [
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      '--use-file-for-fake-audio-capture=src/services/transcription/test-assets/test-audio.wav',
+    ]
+  }
+}
+</code></pre>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.8: Live Audio E2E with Playwright</span>
+</nav>
+
+</article>
+
+</body>
+</html>

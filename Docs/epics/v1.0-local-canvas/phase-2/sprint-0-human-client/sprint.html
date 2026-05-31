@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Human Client (UI & Comm Transport) — Phase 2 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="2" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Human Client (UI & Comm Transport)</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 2 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Establish the frontend foundational layer, prioritizing a secure authentication gateway and real-time communication channels.</p>
+</section><section id="detailed-work-items"><h2 id="detailed-work-items">Detailed Work Items</h2>
+<h3 id="authentication-gateway-foundation">0. Authentication Gateway (Foundation)</h3>
+<ul>
+<li data-task-id="0.1"><input checked type="checkbox"> <strong>Auth Service Frontend:</strong> Implement JWT storage (HttpOnly cookie or localStorage) and interceptors.</li>
+<li data-task-id="0.2"><input checked type="checkbox"> <strong>Login View:</strong> Simple OAuth2 entry point (Google/GitHub).</li>
+<li data-task-id="0.3"><input checked type="checkbox"> <strong>Route Protection:</strong> Guard the <code>/lobby/:id</code> route; redirect to login if unauthenticated.</li>
+<li data-task-id="0.4"><input checked type="checkbox"> <strong>User Context:</strong> Provide a <code>useAuth</code> hook for identity throughout the app.</li>
+</ul>
+<h3 id="canvas-infrastructure-tldraw">1. Canvas Infrastructure (tldraw)</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>React Canvas Shell:</strong> Scaffold the Vite-based React application in <code>apps/web</code>.</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>tldraw Integration:</strong> Initialize the tldraw component as the primary interaction surface.</li>
+<li data-task-id="1.3"><input checked type="checkbox"> <strong>Persistence Adapter:</strong> Hook into tldraw’s store to prepare for Automerge syncing.</li>
+</ul>
+<h3 id="state-and-sync-automerge">2. State &amp; Sync (Automerge)</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Automerge Sync Loop:</strong> Implement the frontend sync engine to communicate with the Backend SyncService.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Conflict Resolution Verification:</strong> Ensure local whiteboard edits survive the round-trip through the server.</li>
+<li data-task-id="2.3"><input checked type="checkbox"> <strong>2.1 Frontend Smoke Tests:</strong> Establish basic render tests for <code>App</code>, <code>LoginView</code>, and <code>LobbyView</code> to ensure the testing substrate is functional.</li>
+</ul>
+<h3 id="media-and-metadata-ambient-ingress">3. Media &amp; Metadata (Ambient Ingress)</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>WebRTC Streams:</strong> Basic A/V capture and transport configuration.</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>Ambient Payload Ingress:</strong> Metadata collection (who is looking where, basic telemetry) to Redis.</li>
+<li data-task-id="3.3"><input checked type="checkbox"> <strong>Smoke Test (Ingress):</strong> Verify basic telemetry collection and Redis persistence.</li>
+</ul>
+<h3 id="observability-and-auditability-cross-cutting">4. Observability &amp; Auditability (Cross-cutting)</h3>
+<ul>
+<li data-task-id="4.1"><input checked type="checkbox"> <strong>Retroactive Logging:</strong> Audit all existing backend and worker services; replace any remaining <code>console.log</code> with structured <code>@caroline/shared</code> logging.</li>
+<li data-task-id="4.2"><input checked type="checkbox"> <strong>Context Injection:</strong> Ensure all lobby-specific routes and services include the <code>lobbyId</code> in every log payload to enable session replayability.</li>
+</ul>
+</section><section id="infrastructure-and-debugging"><h2 id="infrastructure-and-debugging">Infrastructure &amp; Debugging</h2>
+<p>During the implementation of Task 0, several infrastructure blockers were resolved (Database synchronization, Port conflicts, and Loki indexing).</p>
+<p>Detailed documentation of these fixes can be found in <a href="./debug-log.html">debug-log.md</a>.</p>
+</section><section id="verification"><h2 id="verification">Verification Patterns</h2>
+<ul>
+<li><strong>Auth Flow:</strong> Verify that manual browser navigation to <code>/lobby/123</code> forces a redirect.</li>
+<li><strong>Sync Integrity:</strong> Open two browsers; verify a shape drawn in one appears in the other via Automerge.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Human Client (UI & Comm Transport)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

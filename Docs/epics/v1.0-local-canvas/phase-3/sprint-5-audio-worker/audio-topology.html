@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Frontend Audio Routing Topology — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="5" data-status="active">
+
+<header>
+  <h1>Frontend Audio Routing Topology</h1>
+  
+</header>
+
+<p>This document describes the audio graph and network routing used by the Caroline frontend to capture, monitor, and transport audio for transcription.</p>
+<section id="local-audio-graph-web-audio-api"><h2 id="local-audio-graph-web-audio-api">1. Local Audio Graph (Web Audio API)</h2>
+<p>The local graph is designed to capture microphone input for two parallel purposes:</p>
+<ol>
+<li><strong>Telemetry:</strong> Real-time volume monitoring and Voice Activity Detection (VAD).</li>
+<li><strong>Transport:</strong> Encoding and streaming to the backend via WebRTC.</li>
+</ol>
+<pre><code class="language-mermaid">graph TD
+    subgraph "Hardware"
+        Mic[Physical Microphone]
+    end
+
+    subgraph "Browser (Main Thread)"
+        Stream[MediaStream / getUserMedia]
+        Source[AudioContext.MediaStreamSource]
+        Analyser[AnalyserNode: Time-Domain RMS]
+        Mute[GainNode: gain=0]
+        Dest[AudioContext.destination]
+        
+        Mic --&gt; Stream
+        Stream --&gt; Source
+        Source --&gt; Analyser
+        Analyser --&gt; Mute
+        Mute --&gt; Dest
+        
+        subgraph "VAD Logic"
+            Monitor[Volume Polling Interval]
+            Gate[Silence Gate: 1.2s delay]
+            Analyser -.-&gt; Monitor
+            Monitor --&gt; Gate
+        end
+    end
+
+    subgraph "WebRTC Transport"
+        Producer[Mediasoup Producer]
+        Transport[SendTransport: DTLS/SCTP]
+        
+        Stream --&gt; Producer
+        Gate -- "Resume / Pause" --&gt; Producer
+        Producer --&gt; Transport
+    end
+
+    subgraph "Backend"
+        SFU[Mediasoup SFU: caroline-backend]
+        Worker[Audio Worker: caroline-audio-worker]
+        
+        Transport -- "Encrypted RTP" --&gt; SFU
+        SFU -- "Plain RTP (UDP)" --&gt; Worker
+    end
+</code></pre>
+</section><section id="key-routing-principles"><h2 id="key-routing-principles">2. Key Routing Principles</h2>
+<ul>
+<li><strong>Muted Destination Routing:</strong> The local <code>AnalyserNode</code> is connected to a muted <code>GainNode</code> which terminates in the <code>AudioContext.destination</code>. This prevents the browser from optimizing the node into a “silent/suspended” state (common on macOS).</li>
+<li><strong>RMS-Based Detection:</strong> Monitoring uses Root Mean Square (RMS) calculation on raw time-domain bytes for accurate “loudness” detection, rather than simple frequency averaging.</li>
+<li><strong>Edge-Side Gating:</strong> The VAD logic controls the state of the Mediasoup <code>Producer</code>. When silence is detected for &gt;1.2 seconds, the producer is paused, halting the transmission of RTP packets to the cloud to save bandwidth and compute.</li>
+<li><strong>Stateless SFU-to-Worker Pipe:</strong> The backend pipes the encrypted WebRTC stream into a local <code>PlainTransport</code> which sends unencrypted UDP packets to the <code>Audio Worker</code> for batch processing.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Frontend Audio Routing Topology</span>
+</nav>
+
+</article>
+
+</body>
+</html>

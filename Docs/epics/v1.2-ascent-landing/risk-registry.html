@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Risk Registry — v1.2 Ascent Landing — v1.2-ascent-landing</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="risk-registry" data-epic="v1.2-ascent-landing" data-status="active">
+
+<header>
+  <h1>Risk Registry — v1.2 Ascent Landing</h1>
+  
+</header>
+
+<p>Active risks, open questions, and known technical debt for the epic.</p>
+<hr>
+<section id="risks"><h2 id="risks">Active Risks</h2>
+<h3 id="r1-scroll-performance-on-low-end-devices">R1: Scroll Performance on Low-End Devices</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Risk</strong></td>
+<td><code>useScrollEngine</code> binding <code>--scroll-y</code> via <code>requestAnimationFrame</code> may cause jank on low-end mobile devices if not throttled or if too many elements consume the variable.</td>
+</tr>
+<tr>
+<td><strong>Likelihood</strong></td>
+<td>Medium</td>
+</tr>
+<tr>
+<td><strong>Impact</strong></td>
+<td>Degraded parallax experience, potential layout thrashing</td>
+</tr>
+<tr>
+<td><strong>Mitigation</strong></td>
+<td>Use <code>will-change: transform</code> hints on parallax elements. Cap updates to 60fps. Debounce expensive recalculations. Test on a throttled CPU profile (Chrome DevTools).</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r2-intersectionobserver-browser-support">R2: IntersectionObserver Browser Support</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Risk</strong></td>
+<td><code>IntersectionObserver</code> has ~97% global browser coverage. Remaining 3% (IE11, older Safari) would break narrative triggers.</td>
+</tr>
+<tr>
+<td><strong>Likelihood</strong></td>
+<td>Low</td>
+</tr>
+<tr>
+<td><strong>Impact</strong></td>
+<td>Depth palette would not switch dynamically on unsupported browsers. The static CSS colors would still render — no broken layout.</td>
+</tr>
+<tr>
+<td><strong>Mitigation</strong></td>
+<td>Acceptable coverage for a modern landing page. Optionally add a polyfill if analytics show significant unsupported traffic.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r3-palette-transition-smoothness">R3: Palette Transition Smoothness</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Risk</strong></td>
+<td>Switching CSS custom properties on <code>:root</code> may cause visible jolts between depth sections rather than smooth transitions.</td>
+</tr>
+<tr>
+<td><strong>Likelihood</strong></td>
+<td>Medium</td>
+</tr>
+<tr>
+<td><strong>Impact</strong></td>
+<td>Degraded aesthetic — jarring color shifts instead of atmospheric transitions</td>
+</tr>
+<tr>
+<td><strong>Mitigation</strong></td>
+<td>Use CSS <code>transition</code> on properties that consume the palette variables. Test cross-browser (Chrome, Safari, Firefox) for transition support on custom properties. Consider <code>cross-fade</code> overlays if transitions are insufficient.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r4-firebase-cli-global-dependency">R4: Firebase CLI Global Dependency</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Risk</strong></td>
+<td><code>firebase-tools</code> is a global Node dependency (<code>npm install -g firebase-tools</code>), outside pnpm’s scope. Developers without it installed cannot deploy. Login tokens expire periodically.</td>
+</tr>
+<tr>
+<td><strong>Likelihood</strong></td>
+<td>High — every new developer machine must install and authenticate</td>
+</tr>
+<tr>
+<td><strong>Impact</strong></td>
+<td>Deploy blocked until CLI is installed and logged in</td>
+</tr>
+<tr>
+<td><strong>Mitigation</strong></td>
+<td><code>deploy.sh</code> detects missing CLI or expired login and exits with actionable instructions. Documented in Sprint 2 README.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="r5-monorepo-dockerfile-copy-explosion">R5: Monorepo Dockerfile COPY Explosion</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Detail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Risk</strong></td>
+<td>Every new workspace added to the monorepo must update every Dockerfile’s COPY layer to include the new <code>package.json</code>. Missing a single Dockerfile breaks the container build for that service.</td>
+</tr>
+<tr>
+<td><strong>Likelihood</strong></td>
+<td>Medium — happens on any workspace addition</td>
+</tr>
+<tr>
+<td><strong>Impact</strong></td>
+<td><code>docker compose build</code> fails for affected services</td>
+</tr>
+<tr>
+<td><strong>Mitigation</strong></td>
+<td>Documented in Sprint 1 README. Long-term: consider a <code>pnpm deploy</code> strategy or a shared build context script to eliminate per-Dockerfile maintenance.</td>
+</tr>
+</tbody>
+</table>
+<hr>
+</section><section id="open-questions"><h2 id="open-questions">Open Questions</h2>
+<h3 id="q1-should-scroll-y-drive-css-calc-transforms-or-js-driven-transform-styles">Q1: Should <code>--scroll-y</code> drive CSS <code>calc()</code> transforms or JS-driven <code>transform</code> styles?</h3>
+<p>The manifesto specifies <code>calc()</code> in CSS, but complex parallax (e.g., layer speed multipliers, opacity curves) may be cleaner in JS. Decision deferred to Sprint 3 implementation. Likely answer: use <code>calc()</code> for simple offsets, JS-driven styles for anything nonlinear.</p>
+<h3 id="q2-should-the-palette-switch-at-depth-midpoints-or-full-viewport-entry">Q2: Should the palette switch at depth midpoints or full viewport entry?</h3>
+<p><code>IntersectionObserver</code> <code>threshold</code> can trigger at any ratio (0 = first pixel, 1 = fully visible). The manifesto implies atmospheric transitions, which suggests a midpoint threshold. Decision deferred to Sprint 3 implementation. Likely answer: <code>threshold: 0.5</code>.</p>
+<hr>
+</section><section id="known-technical-debt"><h2 id="known-technical-debt">Known Technical Debt</h2>
+<ul>
+<li><strong>Empty <code>src/components/</code> and <code>src/hooks/</code> directories</strong> — addressed in Sprint 3 (component extraction) and Sprint 4 (final cleanup)</li>
+<li><strong>Unused dependencies</strong> (<code>three</code>, <code>@react-three/fiber</code>, <code>@caroline/shared</code>, <code>@caroline/testing</code>, <code>@testing-library/user-event</code>) — <code>three</code> and R3F intentionally kept for future Sprint A4; <code>shared</code> and <code>testing</code> to be consumed as needed; <code>user-event</code> to be used when interactive tests are written</li>
+<li><strong>Sprint 2 README was stale</strong> — corrected May 2026, all checkboxes now reflect completed work</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v1.2-ascent-landing</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Risk Registry — v1.2 Ascent Landing</span>
+</nav>
+
+</article>
+
+</body>
+</html>

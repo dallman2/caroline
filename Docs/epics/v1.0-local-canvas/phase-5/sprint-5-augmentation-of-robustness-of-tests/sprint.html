@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: Augmentation of Robustness of Tests — Distiller Coercion & Retry Coverage — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="5" data-status="active">
+
+<header>
+  <h1>Sprint 5: Augmentation of Robustness of Tests — Distiller Coercion & Retry Coverage</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 5</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">1. Objective</h2>
+<p>Fix a critical distiller failure mode where LLM-generated tool calls with superficial type mismatches (case errors, numbers-as-strings) cause the entire batch to be rejected by the backend with a persistent 400, then dead-lettered after 3 retries. The fix adds a <strong>coercion layer</strong> that recovers from these common LLM output quirks and reports the shortcoming. Simultaneously, fill the test coverage gaps that allowed this failure mode to go undetected.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">2. Rationale &amp; Context</h2>
+<h3 id="the-failure-mode">The Failure Mode</h3>
+<pre><code>Distiller → POST /distill (parsed JSON passes) → Backend → Zod safeParse fails → 400
+Distiller retries same payload → 400 → retry again → 400 → dead-letter (batch dropped)
+</code></pre>
+<p>The distiller’s <code>parseToolCalls</code> successfully parses the LLM’s JSON output, but the backend’s <code>validateToolCall</code> rejects all calls because:</p>
+<ul>
+<li><strong>Case mismatches</strong>: LLM emits <code>"Text"</code> for <code>_type</code> (Zod expects <code>"text"</code>), <code>"CreateShape"</code> for tool name (expects <code>"create_shape"</code>), <code>"Blue"</code> for color (expects <code>"blue"</code>)</li>
+<li><strong>Numbers-as-strings</strong>: LLM emits <code>x: "100"</code> instead of <code>x: 100</code></li>
+<li><strong>String <code>"null"</code> for nullable fields</strong>: <code>fromId: "null"</code> instead of <code>null</code></li>
+</ul>
+<p>These are <strong>not</strong> semantic errors — they are serialization artifacts of the LLM. The system should coerce them, apply the update, and report the shortcoming.</p>
+<h3 id="why-this-wasn-t-caught-by-tests">Why This Wasn’t Caught by Tests</h3>
+<table>
+<thead>
+<tr>
+<th>Test layer</th>
+<th>Coverage</th>
+<th>Gap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>E2E (Playwright)</strong></td>
+<td>Audio pipeline only</td>
+<td>No distillation test exists at all</td>
+</tr>
+<tr>
+<td><strong>Backend integration</strong></td>
+<td>Happy path (perfect tool calls) + 1 trivial 400</td>
+<td>No tests with realistic LLM-like borderline payloads</td>
+</tr>
+<tr>
+<td><strong>Distiller unit</strong></td>
+<td><code>parseToolCalls()</code> only</td>
+<td>Main loop HTTP call, retry logic, dead-lettering — <strong>zero coverage</strong></td>
+</tr>
+<tr>
+<td><strong>Shared package</strong></td>
+<td><code>validateToolCall()</code> and <code>applyToolCall()</code></td>
+<td>Well-tested, but no coercion exists to test</td>
+</tr>
+</tbody>
+</table>
+<p>The two pieces (distiller HTTP call + backend validation) were tested independently but never together with realistic LLM output.</p>
+<h3 id="retry-logic-flaw">Retry Logic Flaw</h3>
+<p>The current retry logic retries the <strong>same unchanged payload</strong> on any error, including 400s. A 400 (validation failure) will never succeed on retry because the payload doesn’t change. The retries should be reserved for transient errors (500, network failures), not for permanent validation failures. However, after this sprint adds coercion, a 400 that was previously caused by case/number issues will now succeed on the <strong>first</strong> attempt, making the retry issue moot for the common case.</p>
+</section><section id="scope"><h2 id="scope">3. Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ol>
+<li><strong>Coercion layer</strong> (<code>packages/shared/src/distiller/coerce.ts</code>): Pre-processes LLM tool call args to normalize casing, coerce string numbers to numbers, and normalize tool names before Zod validation</li>
+<li><strong>Backend integration tests</strong>: Realistic LLM-generated borderline tool calls (wrong case, string numbers) that now succeed via coercion</li>
+<li><strong>Distiller retry/dead-letter tests</strong>: Extract retry logic into testable function, test retry counter, dead-lettering after <code>MAX_RETRIES</code>, cursor advancement</li>
+<li><strong>Full pipeline integration test</strong>: Exercises the complete backend route with mixed valid/coercible payloads</li>
+<li><strong>Improved error reporting</strong>: Backend 400 response includes per-call failure details; distiller logs response body on failure</li>
+</ol>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Testing the actual LLM/Baseten API (mock LLM client)</li>
+<li>Playwright browser-based e2e tests for distillation (backend-to-backend flow doesn’t route through the browser)</li>
+<li>Changing the dead-letter behavior to use an actual DLQ (drops are still logged, not queued)</li>
+<li>Semantic tool-name aliasing (e.g., <code>draw_shape</code> → <code>create_shape</code> — these are truly wrong and should fail)</li>
+<li>Coercion of content fields (text, note, shapeId, intent — these are content, not types)</li>
+<li>Modifying the web frontend</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">4. Tech Stack</h2>
+<ul>
+<li><strong>Test framework</strong>: Vitest 4.x (<code>globals: true</code>, <code>environment: 'node'</code>)</li>
+<li><strong>Zod</strong>: Existing schema validation with <code>safeParse</code> (add <code>preprocess</code> via coercion function)</li>
+<li><strong>HTTP testing</strong>: <code>supertest</code> (backend integration tests)</li>
+<li><strong>Mocking</strong>: <code>vi.mock()</code>, <code>vi.stubGlobal()</code> for <code>fetch</code>, <code>vi.fn()</code></li>
+<li><strong>Redis mocking</strong>: <code>ioredis</code> mock (existing pattern from backend tests)</li>
+<li><strong>Automerge</strong>: Real <code>AutomergeService</code> in backend tests (existing pattern, WASM works in test env)</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
+<h3 id="task-5-5-1-create-coercion-layer">Task 5.5.1 — Create Coercion Layer</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/coerce.ts</code></p>
+<p>Define the coercion function that pre-processes LLM tool call arguments before Zod validation:</p>
+<pre><code class="language-typescript">export type CoercionReason = 'string_to_number' | 'case_normalization' | 'null_string';
+
+export interface CoercionWarning {
+  path: string;       // e.g., "shape.x", "update.color", "toolName"
+  original: unknown;  // e.g., "100", "Blue"
+  coerced: unknown;   // e.g., 100, "blue"
+  reason: CoercionReason;
+}
+
+export interface CoercionResult {
+  coerced: Record&lt;string, unknown&gt;;
+  warnings: CoercionWarning[];
+  coercedToolName: string;
+}
+
+export function coerceDistillerArgs(
+  toolName: string,
+  args: Record&lt;string, unknown&gt;
+): CoercionResult;
+</code></pre>
+<p><strong>Coercion rules</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Fields</th>
+<th>Example Input → Output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lowercase + normalize tool name</td>
+<td><code>name</code> param</td>
+<td><code>"CreateShape"</code>, <code>"create-shape"</code>, <code>"createshape"</code> → <code>"create_shape"</code></td>
+</tr>
+<tr>
+<td>Lowercase string enums</td>
+<td><code>color</code>, <code>anchor</code>, <code>fill</code>, <code>_type</code></td>
+<td><code>"Light-Blue"</code>, <code>"Top-Left"</code>, <code>"Text"</code> → <code>"light-blue"</code>, <code>"top-left"</code>, <code>"text"</code></td>
+</tr>
+<tr>
+<td>String → number</td>
+<td><code>x</code>, <code>y</code>, <code>w</code>, <code>h</code>, <code>x1</code>, <code>y1</code>, <code>x2</code>, <code>y2</code>, <code>fontSize</code></td>
+<td><code>"100"</code> → <code>100</code>, <code>"3.14"</code> → <code>3.14</code></td>
+</tr>
+<tr>
+<td>String <code>"null"</code> → null</td>
+<td><code>fromId</code>, <code>toId</code>, <code>maxWidth</code></td>
+<td><code>"null"</code> → <code>null</code></td>
+</tr>
+<tr>
+<td>Recursive object walk</td>
+<td><code>shape.*</code>, <code>update.*</code></td>
+<td><code>shape: { x: "100" }</code> → <code>shape: { x: 100 }</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Tool name normalization algorithm</strong>:</p>
+<ol>
+<li>Lowercase</li>
+<li>Replace hyphens and spaces with underscores</li>
+<li>Remove all non-alphanumeric/non-underscore characters</li>
+<li>Expand common contractions: <code>createshape</code> → <code>create_shape</code>, <code>updateshape</code> → <code>update_shape</code>, <code>deleteshape</code> → <code>delete_shape</code></li>
+<li>Match against known names: <code>create_shape</code>, <code>update_shape</code>, <code>delete_shape</code></li>
+<li>If no match, return original unchanged (will fail validation — semantic error, not casing)</li>
+</ol>
+<p><strong>Non-coerced fields</strong> (left as-is, passed through):</p>
+<ul>
+<li>Content strings: <code>text</code>, <code>note</code>, <code>shapeId</code>, <code>intent</code></li>
+<li>Unknown/hallucinated fields (stripped by Zod’s <code>.parse()</code> default behavior)</li>
+</ul>
+<p><strong>Design decision</strong>: Coercion happens in a standalone function called BEFORE <code>safeParse</code>, NOT inside the Zod schemas via <code>z.preprocess()</code>. This keeps the schemas clean and allows the coercion function to collect and return warnings alongside the coerced data.</p>
+<hr>
+<h3 id="task-5-5-2-wire-coercion-into-validatetoolcall">Task 5.5.2 — Wire Coercion into <code>validateToolCall</code></h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
+<p><strong>a. Import coercion function</strong>:</p>
+<pre><code class="language-typescript">import { coerceDistillerArgs, type CoercionWarning } from './coerce';
+</code></pre>
+<p><strong>b. Update <code>ValidatedToolCall</code> type</strong> to include optional <code>warnings</code> on success variants:</p>
+<pre><code class="language-typescript">export type ValidatedToolCall =
+  | { success: true; name: 'create_shape'; data: DistillerCreateActionType; warnings?: CoercionWarning[] }
+  | { success: true; name: 'update_shape'; data: DistillerUpdateActionType; warnings?: CoercionWarning[] }
+  | { success: true; name: 'delete_shape'; data: DistillerDeleteActionType; warnings?: CoercionWarning[] }
+  | { success: false };
+</code></pre>
+<p><strong>c. Update <code>validateToolCall</code></strong> to call coercion before <code>safeParse</code>:</p>
+<pre><code class="language-typescript">export function validateToolCall(name: string, args: Record&lt;string, unknown&gt;): ValidatedToolCall {
+  try {
+    const { coerced, warnings, coercedToolName } = coerceDistillerArgs(name, args);
+    
+    switch (coercedToolName) {
+      case 'create_shape': {
+        const result = DistillerCreateAction.safeParse(coerced);
+        if (result.success) return { 
+          success: true, name: 'create_shape', data: result.data,
+          ...(warnings.length &gt; 0 ? { warnings } : {}),
+        };
+        return { success: false };
+      }
+      case 'update_shape': {
+        const result = DistillerUpdateAction.safeParse(coerced);
+        if (result.success) return { 
+          success: true, name: 'update_shape', data: result.data,
+          ...(warnings.length &gt; 0 ? { warnings } : {}),
+        };
+        return { success: false };
+      }
+      case 'delete_shape': {
+        const result = DistillerDeleteAction.safeParse(coerced);
+        if (result.success) return { 
+          success: true, name: 'delete_shape', data: result.data,
+          ...(warnings.length &gt; 0 ? { warnings } : {}),
+        };
+        return { success: false };
+      }
+      default:
+        return { success: false };
+    }
+  } catch {
+    return { success: false };
+  }
+}
+</code></pre>
+<p><strong>d. Add exports</strong> for <code>coerceDistillerArgs</code>, <code>CoercionWarning</code>, <code>CoercionResult</code> (re-exported from <code>coerce.ts</code>).</p>
+<hr>
+<h3 id="task-5-5-3-coercion-unit-tests">Task 5.5.3 — Coercion Unit Tests</h3>
+<p><strong>New file</strong>: <code>packages/shared/src/distiller/coerce.test.ts</code></p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Test</th>
+<th>Input</th>
+<th>Expected coercion</th>
+<th>Warning path(s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Lowercase tool name</td>
+<td><code>name: "CreateShape"</code></td>
+<td><code>coercedToolName: "create_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Normalize hyphenated</td>
+<td><code>name: "create-shape"</code></td>
+<td><code>"create_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Normalize no separator</td>
+<td><code>name: "createshape"</code></td>
+<td><code>"create_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Normalize with spaces</td>
+<td><code>name: "Create Shape"</code></td>
+<td><code>"create_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Update shape tool name</td>
+<td><code>name: "UpdateShape"</code></td>
+<td><code>"update_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Delete shape tool name</td>
+<td><code>name: "delete-shape"</code></td>
+<td><code>"delete_shape"</code></td>
+<td><code>"toolName"</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Unknown tool name left alone</td>
+<td><code>name: "draw_shape"</code></td>
+<td><code>"draw_shape"</code> (unchanged)</td>
+<td>none</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Already correct tool name</td>
+<td><code>name: "create_shape"</code></td>
+<td><code>"create_shape"</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Lowercase <code>_type</code> literal</td>
+<td><code>_type: "Text"</code></td>
+<td><code>"text"</code></td>
+<td><code>"_type"</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Lowercase <code>_type</code> geo</td>
+<td><code>_type: "Rectangle"</code></td>
+<td><code>"rectangle"</code></td>
+<td><code>"_type"</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td>String <code>x</code> → number</td>
+<td><code>x: "150"</code></td>
+<td><code>150</code></td>
+<td><code>"x"</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td>String <code>y</code> → number</td>
+<td><code>y: "100.5"</code></td>
+<td><code>100.5</code></td>
+<td><code>"y"</code></td>
+</tr>
+<tr>
+<td>13</td>
+<td>String <code>w</code> → number</td>
+<td><code>w: "200"</code></td>
+<td><code>200</code></td>
+<td><code>"w"</code></td>
+</tr>
+<tr>
+<td>14</td>
+<td>String <code>h</code> → number</td>
+<td><code>h: "150"</code></td>
+<td><code>150</code></td>
+<td><code>"h"</code></td>
+</tr>
+<tr>
+<td>15</td>
+<td>Negative number string</td>
+<td><code>x: "-50"</code></td>
+<td><code>-50</code></td>
+<td><code>"x"</code></td>
+</tr>
+<tr>
+<td>16</td>
+<td>Non-numeric string left alone</td>
+<td><code>x: "abc"</code></td>
+<td><code>"abc"</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td>17</td>
+<td>Nested shape coercion</td>
+<td><code>shape: { x: "100", _type: "Note" }</code></td>
+<td><code>shape: { x: 100, _type: "note" }</code></td>
+<td><code>"shape.x"</code>, <code>"shape._type"</code></td>
+</tr>
+<tr>
+<td>18</td>
+<td>Enum color casing</td>
+<td><code>color: "Light-Red"</code></td>
+<td><code>"light-red"</code></td>
+<td><code>"color"</code></td>
+</tr>
+<tr>
+<td>19</td>
+<td>Enum anchor casing</td>
+<td><code>anchor: "Top-Left"</code></td>
+<td><code>"top-left"</code></td>
+<td><code>"anchor"</code></td>
+</tr>
+<tr>
+<td>20</td>
+<td>Enum fill casing</td>
+<td><code>fill: "Solid"</code></td>
+<td><code>"solid"</code></td>
+<td><code>"fill"</code></td>
+</tr>
+<tr>
+<td>21</td>
+<td>String null → null</td>
+<td><code>fromId: "null"</code></td>
+<td><code>null</code></td>
+<td><code>"fromId"</code></td>
+</tr>
+<tr>
+<td>22</td>
+<td>String null for toId</td>
+<td><code>toId: "null"</code></td>
+<td><code>null</code></td>
+<td><code>"toId"</code></td>
+</tr>
+<tr>
+<td>23</td>
+<td>Already valid, no warnings</td>
+<td><code>x: 100, _type: "text"</code></td>
+<td>unchanged</td>
+<td>none</td>
+</tr>
+<tr>
+<td>24</td>
+<td>Mixed coercions</td>
+<td><code>x: "100"</code>, <code>y: 200</code>, <code>text: "hello"</code></td>
+<td><code>x: 100</code>, <code>y: 200</code>, <code>text: "hello"</code></td>
+<td><code>"x"</code></td>
+</tr>
+<tr>
+<td>25</td>
+<td>Update args coercion</td>
+<td><code>update: { x: "50", color: "Blue" }</code></td>
+<td><code>update: { x: 50, color: "blue" }</code></td>
+<td><code>"update.x"</code>, <code>"update.color"</code></td>
+</tr>
+<tr>
+<td>26</td>
+<td>Arrow coords</td>
+<td><code>x1: "0"</code>, <code>x2: "100"</code></td>
+<td><code>x1: 0</code>, <code>x2: 100</code></td>
+<td><code>"x1"</code>, <code>"x2"</code></td>
+</tr>
+<tr>
+<td>27</td>
+<td>Line coords</td>
+<td><code>x1: "0"</code>, <code>y1: "50"</code>, <code>x2: "300"</code>, <code>y2: "0"</code></td>
+<td>numeric equivalents</td>
+<td>4 warnings</td>
+</tr>
+<tr>
+<td>28</td>
+<td>fontSize coercion</td>
+<td><code>fontSize: "16"</code></td>
+<td><code>16</code></td>
+<td><code>"fontSize"</code></td>
+</tr>
+<tr>
+<td>29</td>
+<td>Object coercion (arg itself is object)</td>
+<td><code>{ shape: { x: "100" } }</code></td>
+<td>root object walk</td>
+<td><code>"shape.x"</code></td>
+</tr>
+<tr>
+<td>30</td>
+<td>Delete args coercion</td>
+<td><code>shapeId unchanged</code></td>
+<td>no coercion needed</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes.</p>
+<hr>
+<h3 id="task-5-5-4-update-shared-validatetoolcall-tests">Task 5.5.4 — Update Shared <code>validateToolCall</code> Tests</h3>
+<p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.test.ts</code></p>
+<p>Add tests for <code>validateToolCall</code> with coercion:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Test</th>
+<th>Input to <code>validateToolCall</code></th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Coerces cased tool name + cased <code>_type</code></td>
+<td><code>("CreateShape", {intent, shape: {_type:"Text", x:0, y:0, shapeId:"a"}})</code></td>
+<td><code>success: true</code>, <code>name: "create_shape"</code>, <code>warnings.length &gt; 0</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Coerces numeric string <code>x</code>, <code>y</code></td>
+<td><code>("create_shape", {intent, shape: {x:"100", y:"200", _type:"text", shapeId:"a"}})</code></td>
+<td><code>success: true</code>, <code>data.shape.x === 100</code>, <code>data.shape.y === 200</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Coerces cased enum values</td>
+<td><code>("create_shape", {intent, shape: {color:"Blue", _type:"text", x:0, y:0, shapeId:"a"}})</code></td>
+<td><code>success: true</code>, <code>data.shape.color === "blue"</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Still rejects missing required fields</td>
+<td><code>("create_shape", {intent: "hi"})</code> (no <code>shape</code>)</td>
+<td><code>success: false</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Still rejects completely unknown tool name</td>
+<td><code>("unknown_tool", {})</code></td>
+<td><code>success: false</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Update shape with coercion</td>
+<td><code>("UpdateShape", {intent, update: {shapeId:"s", x:"50", color:"Red"}})</code></td>
+<td><code>success: true</code>, <code>name: "update_shape"</code>, coerced values</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Delete shape with cased name</td>
+<td><code>("DeleteShape", {intent, shapeId:"s"})</code></td>
+<td><code>success: true</code>, <code>name: "delete_shape"</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes (both <code>coerce.test.ts</code> and <code>index.test.ts</code>).</p>
+<hr>
+<h3 id="task-5-5-5-backend-log-coercion-warnings-improve-error-reporting">Task 5.5.5 — Backend: Log Coercion Warnings + Improve Error Reporting</h3>
+<p><strong>Edit file</strong>: <code>apps/backend/src/routes/distiller.routes.ts</code></p>
+<p><strong>a. Log coercion warnings from successful tool calls</strong> (lines 28-35):</p>
+<p>After <code>validateToolCall</code> returns success with <code>warnings</code>, log them:</p>
+<pre><code class="language-typescript">const validCalls: DistillerToolCall[] = toolCalls
+  .map(call =&gt; {
+    const result = validateToolCall(call.name, call.args as Record&lt;string, unknown&gt;);
+    if (result.success &amp;&amp; result.warnings?.length) {
+      logger.warn('Coerced distiller tool call', { 
+        lobbyId, 
+        name: result.name, 
+        warnings: result.warnings 
+      });
+    }
+    return result;
+  })
+  .filter((result): result is Extract&lt;ValidatedToolCall, { success: true }&gt; =&gt; result.success)
+  .map(result =&gt; ({ name: result.name, args: result.data as Record&lt;string, unknown&gt; }));
+</code></pre>
+<p><strong>b. Include per-call failure details in 400 response</strong> (line 33-35):</p>
+<pre><code class="language-typescript">if (validCalls.length === 0) {
+  const failures = results.map(r =&gt; ({
+    name: 'name' in r ? r.name : undefined,
+    success: r.success,
+    ...(r.success &amp;&amp; r.warnings ? { warnings: r.warnings } : {}),
+  }));
+  logger.warn('All tool calls failed validation', { lobbyId, failures });
+  return res.status(400).json({ 
+    error: 'No valid tool calls provided',
+    failures,
+  });
+}
+</code></pre>
+<p>The <code>results</code> variable needs to be hoisted — collect ALL validation results (not just successful ones) before filtering.</p>
+<p><strong>Verification</strong>: The backend test “returns 400 when all tool calls fail validation” still passes (and now includes <code>failures</code> in the response body).</p>
+<hr>
+<h3 id="task-5-5-6-distiller-log-response-body-on-failure">Task 5.5.6 — Distiller: Log Response Body on Failure</h3>
+<p><strong>Edit file</strong>: <code>apps/distiller/src/index.ts</code></p>
+<p><strong>a. In the <code>else</code> branch (line 170-179)</strong> that handles <code>!distillRes.ok</code>, read and log the response body:</p>
+<pre><code class="language-typescript">if (!distillRes.ok) {
+  const body = await distillRes.text();
+  logger.error('Failed to apply distillation updates', { 
+    status: distillRes.status, 
+    lobbyId, 
+    retries,
+    responseBody: body.slice(0, 2000),
+  });
+  // ... existing retry logic
+}
+</code></pre>
+<p>This makes it possible to debug <em>why</em> the backend rejected the payload without needing to reproduce the failure.</p>
+<hr>
+<h3 id="task-5-5-7-extract-distiller-retry-logic-for-testability">Task 5.5.7 — Extract Distiller Retry Logic for Testability</h3>
+<p><strong>Edit file</strong>: <code>apps/distiller/src/index.ts</code></p>
+<p>Extract lines 150-190 (the retry/dead-letter logic) into an exported standalone function:</p>
+<pre><code class="language-typescript">export async function applyDistillationBatch(
+  redis: Redis,
+  lobbyId: string,
+  parsedCalls: Array&lt;{ name: string; args: Record&lt;string, unknown&gt; }&gt;,
+  newLastId: string | undefined,
+  backendUrl: string,
+  psk: string
+): Promise&lt;void&gt; {
+  const MAX_RETRIES = 3;
+  const retryKey = `lobby:${lobbyId}:distiller:retries`;
+
+  const distillRes = await fetch(`${backendUrl}/api/v1/internal/distiller/lobby/${lobbyId}/distill`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-distiller-psk': psk
+    },
+    body: JSON.stringify({ toolCalls: parsedCalls })
+  });
+
+  if (distillRes.ok) {
+    logger.info(`Successfully applied ${parsedCalls.length} distillation updates`, { lobbyId });
+    if (newLastId) await redis.set(`lobby:${lobbyId}:distiller:lastId`, newLastId);
+    await redis.del(retryKey);
+  } else {
+    const body = await distillRes.text();
+    const retries = parseInt(await redis.get(retryKey) || '0', 10) + 1;
+    await redis.set(retryKey, retries.toString());
+    if (retries &gt;= MAX_RETRIES) {
+      logger.error('Dead-lettering failed distillation after max retries', { lobbyId, retries, responseBody: body.slice(0, 2000) });
+      if (newLastId) await redis.set(`lobby:${lobbyId}:distiller:lastId`, newLastId);
+      await redis.del(retryKey);
+    } else {
+      logger.error('Failed to apply distillation updates, will retry', { status: distillRes.status, lobbyId, retries, responseBody: body.slice(0, 2000) });
+    }
+  }
+}
+</code></pre>
+<p>Then in <code>workerLoop()</code>, replace the inline logic with a call to this function:</p>
+<pre><code class="language-typescript">if (toolCalls &amp;&amp; toolCalls.length &gt; 0) {
+  const parsedCalls = parseToolCalls(toolCalls, lobbyId);
+  if (parsedCalls.length &gt; 0) {
+    await applyDistillationBatch(redis, lobbyId, parsedCalls, newLastId, BACKEND_URL, DISTILLER_PSK);
+  } else {
+    if (newLastId) await redis.set(lastIdKey, newLastId);
+    await redis.del(retryKey);
+  }
+} else {
+  if (newLastId) await redis.set(lastIdKey, newLastId);
+  await redis.del(retryKey);
+}
+</code></pre>
+<p><strong>Verification</strong>: <code>tsc --noEmit</code> passes for <code>@caroline/distiller</code>. No behavior change — this is a pure extraction.</p>
+<hr>
+<h3 id="task-5-5-8-distiller-retry-dead-letter-tests">Task 5.5.8 — Distiller Retry/Dead-Letter Tests</h3>
+<p><strong>New file</strong>: <code>apps/distiller/src/retry.test.ts</code></p>
+<p>Test the extracted <code>applyDistillationBatch</code> function with mocked <code>fetch</code> and <code>Redis</code>:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Test</th>
+<th>Mock setup</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Success on first attempt</td>
+<td><code>fetch</code> returns <code>{ ok: true }</code></td>
+<td>Cursor advances, retry key deleted</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Retry on 500, success on 2nd</td>
+<td><code>fetch</code> returns 500, then 200</td>
+<td>retry key = <code>"2"</code>, cursor advances on success</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Retry across 5xx variants</td>
+<td>500, 503, 200</td>
+<td>retry increments each time, succeeds on 3rd</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Dead-letter after 3 failures</td>
+<td><code>fetch</code> returns 400 × 3</td>
+<td>Cursor advances, retry key deleted, dead-letter log</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Dead-letter after network errors</td>
+<td><code>fetch</code> throws × 3</td>
+<td>Same as #4</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Retry key increments correctly</td>
+<td>Before: <code>"1"</code>, another failure</td>
+<td>After: <code>"2"</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Max retries reached at exactly 3</td>
+<td>retries was <code>"3"</code> (from prior)</td>
+<td>Dead-lettered immediately</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Success clears retry key</td>
+<td>retry key was <code>"1"</code>, fetch returns 200</td>
+<td>retry key deleted</td>
+</tr>
+<tr>
+<td>9</td>
+<td>No retry key on first success</td>
+<td>retry key absent, fetch returns 200</td>
+<td>No retry key created</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Cursor not advanced on retry</td>
+<td><code>fetch</code> returns 500</td>
+<td><code>lastId</code> key unchanged</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Cursor advanced on dead-letter</td>
+<td><code>fetch</code> returns 400 × 3</td>
+<td><code>lastId</code> key set to <code>newLastId</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Mock <code>fetch</code></strong>:</p>
+<pre><code class="language-typescript">vi.stubGlobal('fetch', vi.fn());
+</code></pre>
+<p><strong>Mock <code>ioredis</code></strong>:</p>
+<pre><code class="language-typescript">vi.mock('ioredis', () =&gt; ({
+  default: vi.fn(() =&gt; ({
+    get: vi.fn(),
+    set: vi.fn().mockResolvedValue('OK'),
+    del: vi.fn().mockResolvedValue(1),
+    keys: vi.fn().mockResolvedValue([]),
+    on: vi.fn(),
+    quit: vi.fn().mockResolvedValue(undefined),
+  })),
+}));
+</code></pre>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/distiller test --run</code> passes.</p>
+<hr>
+<h3 id="task-5-5-9-backend-integration-realistic-llm-generated-tool-call-tests">Task 5.5.9 — Backend Integration: Realistic LLM-Generated Tool Call Tests</h3>
+<p><strong>Edit file</strong>: <code>apps/backend/src/distiller-pipeline.test.ts</code></p>
+<p>Add tests that exercise the coercion layer end-to-end through the HTTP endpoint. These tests POST borderline tool calls and verify they succeed (with coercion) or fail (when unfixable):</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Test</th>
+<th>Input POST body</th>
+<th>Expected status</th>
+<th>Expected doc state</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Wrong tool name casing</td>
+<td><code>name: "CreateShape"</code> with valid shape</td>
+<td>200</td>
+<td>Shape created in doc</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Wrong <code>_type</code> casing (text)</td>
+<td><code>_type: "Text"</code></td>
+<td>200</td>
+<td>Shape type = <code>"text"</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Wrong <code>_type</code> casing (geo)</td>
+<td><code>_type: "Rectangle"</code></td>
+<td>200</td>
+<td>Geo type resolved correctly</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Number-as-string <code>x</code>, <code>y</code></td>
+<td><code>x: "150"</code>, <code>y: "300"</code></td>
+<td>200</td>
+<td><code>shape.x === 150</code>, <code>shape.y === 300</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Number-as-string <code>w</code>, <code>h</code> (geo)</td>
+<td><code>w: "200"</code>, <code>h: "150"</code></td>
+<td>200</td>
+<td><code>shape.w === 200</code>, <code>shape.h === 150</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Arrow with string coords</td>
+<td><code>x1: "0"</code>, <code>x2: "300"</code></td>
+<td>200</td>
+<td>Arrow created correctly</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Cased color enum</td>
+<td><code>color: "Light-Blue"</code></td>
+<td>200</td>
+<td><code>shape.props.color === "light-blue"</code></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Cased anchor enum</td>
+<td><code>anchor: "Top-Left"</code></td>
+<td>200</td>
+<td>Anchor defaulted correctly</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Cased fill enum</td>
+<td><code>fill: "Solid"</code></td>
+<td>200</td>
+<td>Fill = <code>"solid"</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>String <code>"null"</code> → null</td>
+<td><code>fromId: "null"</code></td>
+<td>200</td>
+<td><code>fromId === null</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td>Mixed valid + coercible</td>
+<td>1 valid + 1 cased tool name</td>
+<td>200, count: 2</td>
+<td>Both applied</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Structurally unfixable</td>
+<td><code>create_shape</code> with no <code>_type</code></td>
+<td>400</td>
+<td>No change to doc</td>
+</tr>
+<tr>
+<td>13</td>
+<td>Unknown tool name</td>
+<td><code>name: "draw_shape"</code></td>
+<td>400</td>
+<td>No change to doc</td>
+</tr>
+<tr>
+<td>14</td>
+<td>No coercion needed (pure valid)</td>
+<td>Already correct input</td>
+<td>200</td>
+<td>No warnings, shape applied</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/backend test --run distiller-pipeline</code> passes.</p>
+<hr>
+<h3 id="task-5-5-10-full-pipeline-integration-test">Task 5.5.10 — Full Pipeline Integration Test</h3>
+<p><strong>Edit file</strong>: <code>apps/backend/src/distiller-pipeline.test.ts</code> (add at end of file)</p>
+<p>Add a test that exercises the full round-trip through the backend endpoint:</p>
+<ol>
+<li><strong>Setup</strong>: Create a lobby doc with one existing shape via <code>POST /distill</code></li>
+<li><strong>Mixed batch</strong>: Post batch containing 1 valid update_shape + 1 coercible create_shape (cased name, string coords)</li>
+<li><strong>Verify response</strong>: 200, <code>count: 2</code>, both applied</li>
+<li><strong>Verify snapshot</strong>: Both shapes present with correct values</li>
+<li><strong>Negative case</strong>: Post batch with 1 unfixable + 1 valid call → verify 200 with 1 applied (partial success)</li>
+<li><strong>Full rejection</strong>: Post batch with 2 unfixable calls → 400 with <code>failures</code> array in response</li>
+</ol>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/backend test --run distiller-pipeline</code> passes.</p>
+<hr>
+<h3 id="verification">Task 5.5.11 — Final Verification</h3>
+<p>Run all test suites and typecheck:</p>
+<pre><code class="language-bash">pnpm --filter @caroline/shared test --run
+pnpm --filter @caroline/backend test --run
+pnpm --filter @caroline/distiller test --run
+pnpm typecheck
+pnpm lint
+</code></pre>
+<p>Also run full CI suite:</p>
+<pre><code class="language-bash">pnpm test:ci
+</code></pre>
+<p><strong>Expected</strong>: All existing tests continue to pass. New tests add ~50+ test cases across 3 packages.</p>
+</section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes new <code>coerce.test.ts</code> + updated <code>index.test.ts</code>)</li>
+<li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes extended <code>distiller-pipeline.test.ts</code> with coercion + integration tests)</li>
+<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>retry.test.ts</code> + refactored <code>applyDistillationBatch</code>)</li>
+<li data-task-id="6.4"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
+<li data-task-id="6.5"><input type="checkbox"> <code>pnpm lint</code> passes</li>
+<li data-task-id="6.6"><input type="checkbox"> <code>pnpm test:ci</code> passes (all packages, single run)</li>
+<li data-task-id="6.7"><input type="checkbox"> Backend 400 response now includes <code>failures</code> array with per-call details</li>
+<li data-task-id="6.8"><input type="checkbox"> Distiller logs response body on failed POST to <code>/distill</code></li>
+<li data-task-id="6.9"><input type="checkbox"> Coercion warnings are logged by the backend route handler</li>
+<li data-task-id="6.10"><input type="checkbox"> LLM-emitted tool calls with case mismatches (e.g., <code>"Text"</code>, <code>"CreateShape"</code>) now succeed</li>
+<li data-task-id="6.11"><input type="checkbox"> LLM-emitted tool calls with numbers-as-strings (e.g., <code>x: "100"</code>) now succeed</li>
+<li data-task-id="6.12"><input type="checkbox"> Structurally broken tool calls (missing required fields) still return 400</li>
+<li data-task-id="6.13"><input type="checkbox"> Completely wrong tool names (e.g., <code>"draw_shape"</code>) still return 400</li>
+<li data-task-id="6.14"><input type="checkbox"> Retry counter correctly tracks attempts and dead-letters after <code>MAX_RETRIES</code></li>
+<li data-task-id="6.15"><input type="checkbox"> Cursor in Redis advances on success and on dead-letter, but NOT on retry</li>
+<li data-task-id="6.16"><input type="checkbox"> No production code behavior changed beyond coercion + improved logging</li>
+</ul>
+</section><section id="risk-mitigation"><h2 id="risk-mitigation">7. Risk Mitigation</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Coercion is too liberal (e.g., converting <code>"abc"</code> to <code>NaN</code>)</td>
+<td>Only coerce strings matching <code>^-?\d+(\.\d+)?$</code>; non-numeric strings pass through unchanged</td>
+</tr>
+<tr>
+<td>Coercion normalizes tool names that mean different things</td>
+<td>Only normalize casing/formatting, NOT semantics. <code>"draw_shape"</code> stays <code>"draw_shape"</code> and fails validation</td>
+</tr>
+<tr>
+<td>Existing tests break due to <code>ValidatedToolCall</code> type change</td>
+<td>The <code>warnings</code> field is optional (<code>warnings?</code>) — existing tests that check <code>result.success &amp;&amp; result.data</code> are unaffected</td>
+</tr>
+<tr>
+<td><code>ValidatedToolCall</code> type change breaks backend route filter</td>
+<td>The <code>.filter()</code> predicate <code>result.success</code> still works for both <code>{ success, warnings }</code> and <code>{ success }</code> variants</td>
+</tr>
+<tr>
+<td>Extracting <code>applyDistillationBatch</code> changes worker loop behavior</td>
+<td>Pure extraction — the function receives the same parameters and performs the same operations in the same order</td>
+</tr>
+<tr>
+<td><code>vi.stubGlobal('fetch')</code> not available in distiller test env</td>
+<td><code>vi.stubGlobal</code> is part of Vitest core; distiller uses <code>globals: true</code> and <code>environment: 'node'</code> (Node 18+ native <code>fetch</code>)</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5.5: Augmentation of Robustness of Tests — Distiller Coercion & Retry Coverage</span>
+</nav>
+
+</article>
+
+</body>
+</html>

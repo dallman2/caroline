@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Testing Substrate — Phase 1 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Testing Substrate</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 1 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Establish a scalable, high-performance testing harness using Vitest across the entire monorepo. This sprint ensures that the code written in Sprint 1 is verified and provides a standard pattern for all future development.</p>
+</section><section id="why-vitest"><h2 id="why-vitest">Why Vitest?</h2>
+<ul>
+<li><strong>Fast:</strong> Leverages Vite’s transformation pipeline for instant start and HMR.</li>
+<li><strong>Unified DX:</strong> Same tool for Frontend and Backend; simplifies configuration and dependency management.</li>
+<li><strong>Modern:</strong> Built-in support for ESM, TypeScript, and top-level await.</li>
+<li><strong>Compatible:</strong> Jest-compatible API, making migration easy if needed.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<h3 id="infrastructure-setup">1. Infrastructure Setup</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>Root Configuration:</strong> Define a <code>vitest.workspace.ts</code> to manage testing across all packages.</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>Dependency Management:</strong> Add <code>vitest</code> and related plugins to the root <code>package.json</code>.</li>
+<li data-task-id="1.3"><input checked type="checkbox"> <strong>Shared Test Utils:</strong> Create <code>packages/testing</code> for shared mocks, database helpers, and Automerge simulators.</li>
+</ul>
+<h3 id="verification">2. Backend Verification (Unit &amp; Integration)</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Auth Tests:</strong> Verify JWT generation/verification and OAuth2 normalization.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Redis Buffer Tests:</strong> Verify stream ingress/egress and time-windowing logic.</li>
+<li data-task-id="2.3"><input checked type="checkbox"> <strong>Automerge Persistence Tests:</strong> Verify doc hydration from Postgres and periodic snapshotting.</li>
+<li data-task-id="2.4"><input checked type="checkbox"> <strong>API Smoke Tests:</strong> Use <code>supertest</code> or Vitest’s built-in fetch to test core routes.</li>
+</ul>
+<h3 id="ci-integration">3. CI Integration</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>NPM Scripts:</strong> Add a global <code>pnpm test</code> command that runs all tests in parallel.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Testing Patterns</h2>
+<h3 id="the-test-database-pattern">1. The “Test Database” Pattern</h3>
+<p>For integration tests involving Postgres, we will use a separate <code>caroline_test</code> database or a schema-based isolation strategy to ensure tests are deterministic and don’t pollute local development data.</p>
+<h3 id="redis-mocking">2. Redis Mocking</h3>
+<p>Use <code>ioredis-mock</code> for unit tests; use a real Redis instance (via Docker) for integration tests.</p>
+<h3 id="automerge-simulators">3. Automerge Simulators</h3>
+<p>Utility to simulate multiple concurrent users syncing changes to verify interleaving integrity.</p>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1.1: Testing Substrate</span>
+</nav>
+
+</article>
+
+</body>
+</html>

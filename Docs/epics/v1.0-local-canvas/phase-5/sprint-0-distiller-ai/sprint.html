@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Distiller AI (The Brain) — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Distiller AI (The Brain)</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement the “Distiller” LLM integration to convert live speaker transcripts into structured whiteboard nodes within the Automerge document.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>With the audio pipeline (Sprint 3) and local sensors (Sprint 3) establishing a stream of metadata, we now need the “Brain” to process this data. The Distiller must understand the conversational context and manipulate the shared state (Automerge) to reflect insights, action items, and visual diagrams discussed by participants.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><strong>LLM Integration</strong>: Selection of an appropriate model (e.g., GPT-4o or Gemini 1.5 Pro) and establishment of baseline prompts.</li>
+<li><strong>Transcript Processing</strong>: Refining the merger logic to handle multi-speaker interleaving.</li>
+<li><strong>Whiteboard Tools</strong>: A set of JSON-schema tools allowing the LLM to create/update nodes, edges, and clusters.</li>
+<li><strong>State Reflection</strong>: A system for presenting the current Automerge document state to the LLM in a token-efficient, cache-friendly format.</li>
+<li><strong>Smoke Testing</strong>: Verification of the end-to-end distillation loop from transcript to document patch.</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li><strong>Real-time Voice Synthesis</strong>: (Moved to Epic v2.0).</li>
+<li><strong>Complex Visual Reasoning</strong>: (Requires Multimodal, deferred to Epic v2.0).</li>
+<li><strong>Persistent User Memory/Long-term RAG</strong>: (Focus is on the current session’s “sliding window”).</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>LLM Gateway</strong>: Baseten (OpenAI-compatible inference).</li>
+<li><strong>Client</strong>: <code>openai</code> SDK (configured for Baseten).</li>
+<li><strong>Initial Model</strong>: <code>openai/gpt-oss-120b</code> (per <code>example_code.ts</code>).</li>
+<li><strong>State Management</strong>: Automerge (JS/WASM).</li>
+<li><strong>Context Construction</strong>: Custom “State-to-Text” serializer for efficient prompting.</li>
+<li><strong>Infrastructure</strong>: Redis Streams (Input), Postgres/Drizzle (Output/Persistence).</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<h3 id="foundation-and-connectivity-0-1">1. Foundation &amp; Connectivity (0 -&gt; 1)</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>Baseten Integration</strong>: Set up the <code>openai</code> client using Baseten’s base URL and API key.</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>Token Loop Test</strong>: Implement a simple agent wrapper to prove we can send transcripts and receive tokens (streaming).</li>
+<li data-task-id="1.3"><input checked type="checkbox"> <strong>Tool Call Proof-of-Concept</strong>: Verify that the Baseten-hosted model can correctly emit tool call tokens for the whiteboard schema.</li>
+</ul>
+<h3 id="whiteboard-tooling">2. Whiteboard Tooling</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Whiteboard Toolset</strong>: Define JSON schema for <code>create_node</code>, <code>update_node</code>, <code>link_nodes</code>, and <code>group_elements</code>.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Tool Executor</strong>: Build the bridge between LLM tool calls and Automerge document changes.</li>
+</ul>
+<h3 id="state-awareness">3. State Awareness</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>Context Construction</strong>: Implement a “snapshot + delta” system to show the LLM the current whiteboard state without exhausting token windows.</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>Doc Serializer</strong>: Create an agent-friendly markdown/JSON representation of the Automerge graph.</li>
+</ul>
+<h3 id="integration-and-validation">4. Integration &amp; Validation</h3>
+<ul>
+<li data-task-id="4.1"><input checked type="checkbox"> <strong>Smoke Test</strong>: Create a test suite that feeds a sample transcript into the Distiller and validates the resulting Automerge patches.</li>
+<li data-task-id="4.2"><input checked type="checkbox"> <strong>Sanity Layer</strong>: Implement strict schema validation for all LLM-emitted patches before applying them to the lobby state.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> <strong>Connectivity</strong>: A script can successfully stream a “Hello World” completion from Baseten.</li>
+<li><input checked type="checkbox"> <strong>Tooling</strong>: The LLM successfully emits a <code>create_node</code> tool call given a specific prompt.</li>
+<li><input checked type="checkbox"> <strong>Functional</strong>: The LLM can successfully create a “Summary” node based on a 1-minute transcript chunk.</li>
+<li><input checked type="checkbox"> <strong>Performance</strong>: End-to-end latency remains under 10 seconds.</li>
+<li><input checked type="checkbox"> <strong>Efficiency</strong>: The context construction system avoids redundant state transmission for consecutive LLM calls.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5: Distiller AI (The Brain)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

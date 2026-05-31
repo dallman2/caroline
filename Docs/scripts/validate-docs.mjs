@@ -49,6 +49,16 @@ export async function validateDocs(opts = {}) {
     }
   } catch {}
 
+  // Collect top-level non-epic directories as valid contextual data-epic values
+  try {
+    const topEntries = await readdir(docsRoot, { withFileTypes: true });
+    for (const e of topEntries) {
+      if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules' && e.name !== 'scripts' && e.name !== 'css' && e.name !== 'templates' && e.name !== 'epics') {
+        epicDirs.add(e.name);
+      }
+    }
+  } catch {}
+
   for await (const filePath of walkHtml(docsRoot)) {
     filesChecked++;
     const relPath = relative(docsRoot, filePath);

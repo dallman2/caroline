@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7: Audio Pipeline E2E Integration Test — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="7" data-status="active">
+
+<header>
+  <h1>Sprint 7: Audio Pipeline E2E Integration Test</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 7</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement a structured end-to-end (E2E) test that validates the core audio pipeline by injecting a pre-recorded audio file and verifying successful transcription.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>The audio pipeline involves multiple components: frontend capture, WebRTC/Socket transport, and the <code>audio-worker</code> for transcription. Manually testing this with a microphone is slow and non-deterministic. A automated test using a fixed audio file will allow for rapid iteration and regression testing of the entire pipeline.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li><strong>In-Scope</strong>:
+<ul>
+<li>Creating a test utility to stream audio data from a file into the <code>TranscriptionService</code>.</li>
+<li>Simulating the frontend audio processing layer.</li>
+<li>Verifying the end-to-end flow from file input to transcription event receipt.</li>
+<li>Integration with Vitest in the <code>apps/web</code> or a dedicated testing package.</li>
+</ul>
+</li>
+<li><strong>Out-of-Scope</strong>:
+<ul>
+<li>Testing real microphone hardware.</li>
+<li>Testing full UI rendering (focus is on the service/pipeline layer).</li>
+<li>Production-grade audio transcoding (using a compatible format for the test).</li>
+</ul>
+</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li>Vitest</li>
+<li><code>@caroline/shared</code> for logging and types.</li>
+<li>Node.js <code>fs</code> and <code>stream</code> for file handling (in the test environment).</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<ul>
+<li><input checked type="checkbox"> <strong>Research &amp; Setup</strong>
+<ul>
+<li><input checked type="checkbox"> Identify optimal audio format for injection (PCM S16LE 16kHz).</li>
+<li><input checked type="checkbox"> Prepare a small sample audio file (<code>test-audio.wav</code>).</li>
+</ul>
+</li>
+<li><input checked type="checkbox"> <strong>Test Utility Implementation</strong>
+<ul>
+<li><input checked type="checkbox"> Create <code>AudioFileSource</code> simulation logic in <code>audio-pipeline.e2e.test.ts</code>.</li>
+<li><input checked type="checkbox"> Implement <code>audio-pipeline.e2e.test.ts</code>.</li>
+</ul>
+</li>
+<li><input checked type="checkbox"> <strong>Integration</strong>
+<ul>
+<li><input checked type="checkbox"> Connect simulated flow to <code>TranscriptionService</code>.</li>
+<li><input checked type="checkbox"> Mock/Configure signaling and SSE for the test environment.</li>
+</ul>
+</li>
+<li><input checked type="checkbox"> <strong>Verification</strong>
+<ul>
+<li><input checked type="checkbox"> Run test and assert that transcription matches expected.</li>
+</ul>
+</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> A Vitest command can run the E2E test.</li>
+<li><input checked type="checkbox"> The test successfully simulates reading an audio file and receiving a transcription event.</li>
+<li><input checked type="checkbox"> Success is defined as receiving a <code>transcription</code> event with non-empty text.</li>
+</ul>
+</section><section id="future-running-against-deployed-environments"><h2 id="future-running-against-deployed-environments">Future: Running against Deployed Environments</h2>
+<p>The current Vitest-based test is a <strong>simulated E2E</strong> (running in JSDOM with mocked network transports). To run against a live <strong>deployed</strong> environment:</p>
+<ol>
+<li><strong>Playwright Integration</strong>: Use Playwright with the following flags to inject the <code>test-audio.wav</code> directly into the browser’s mic stream:<pre><code class="language-bash">--use-fake-ui-for-media-stream
+--use-fake-device-for-media-stream
+--use-file-for-fake-audio-capture=test-audio.wav
+</code></pre>
+</li>
+<li><strong>Environment Variable Overrides</strong>: Point the API client to the production/staging domain instead of relative paths.</li>
+</ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.7: Audio Pipeline E2E Integration Test</span>
+</nav>
+
+</article>
+
+</body>
+</html>

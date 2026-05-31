@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Pipeline Regression Tests — Audio & Distiller Backbone — Phase 5 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="4" data-status="active">
+
+<header>
+  <h1>Sprint 4: Pipeline Regression Tests — Audio & Distiller Backbone</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Phase 5 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">1. Objective</h2>
+<p>Build two critical regression tests that give us confidence in the system’s backbone:</p>
+<ol>
+<li>
+<p><strong>Audio Pipeline Test</strong>: Verify that audio entering the system (simulating a user’s WebRTC connection) survives the entire encode→transport→decode→transcription chain, terminating at the point where it would be handed to the AssemblyAI API. Answers: <em>“Does the audio even make it to the transcriber model?”</em></p>
+</li>
+<li>
+<p><strong>Distiller/Tool Pipeline Test</strong>: Verify that a known transcript produces a tool call that flows through validation, Automerge application, and document state change. Answers: <em>“Does the transcription we get back from the STT model actually affect the action we intend it to?”</em></p>
+</li>
+</ol>
+<p>Eliminate manual pipeline debugging by codifying the backbone’s expected behavior.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">2. Rationale &amp; Context</h2>
+<p>The two pipelines (audio→transcription and transcript→distiller→tool→doc) are the critical paths of the system. When they break — and they have repeatedly — the entire product is dead. The breakage modes have included:</p>
+<ul>
+<li>RTCP packets misinterpreted as Opus audio (Sprint 3.9, Bug 1)</li>
+<li>Node stream auto-destroy killing the decode pipeline (Sprint 3.9, Bug 2)</li>
+<li>WAV encoding doubling audio data (Sprint 3.9, Bug 3)</li>
+<li>Missing required tldraw props causing validation errors on sync (Sprint 5.3)</li>
+<li>Distiller tool calls with malformed JSON silently dropped</li>
+<li>Audio producer paused at consumer-creation time causing silent RTP drops</li>
+</ul>
+<p>Each of these was discovered manually, often after the pipeline was silently failing for an indeterminate period. These regression tests give us a fast feedback loop: break a pipeline, the test fails immediately.</p>
+<h3 id="overview">Architecture Overview</h3>
+<pre><code>Audio Pipeline:
+  Frontend (WebRTC/Opus) → mediasoup Router → PlainTransport → UDP → Audio Worker
+  Audio Worker: RTP parse → Opus decode → PCM buffer → downsample 48kHz→16kHz → WAV → AssemblyAI.transcribeChunk()
+
+Distiller Pipeline:
+  Audio Worker → Redis Stream → Distiller (fetchBuffer → mergeTranscripts →
+  constructContext → LLM → parseToolCalls → POST /api/v1/internal/distiller/:id/distill)
+  → Backend (validateToolCall → applyDistillation → Automerge.change → SSE broadcast)
+</code></pre>
+<p><strong>Key constraint</strong>: <code>mediasoup</code> is native C++ and cannot be bundled in a Vitest/Node test environment. The “full stack” audio test is therefore achieved via <strong>two bookend tests</strong> that cover the parts we control, with the mediasoup relay between them being the framework’s responsibility.</p>
+</section><section id="scope"><h2 id="scope">3. Scope</h2>
+<ul>
+<li>
+<p><strong>In-Scope:</strong></p>
+<ul>
+<li>Test 1a: Backend <code>TranscriptionService</code> audio routing (producer → PlainTransport → consumer creation)</li>
+<li>Test 1b: Audio worker RTP reception through <code>transcribeChunk()</code> call (UDP socket → Opus decode → WAV → provider call)</li>
+<li>Test 2a: Backend distiller endpoint (POST validation → <code>applyDistillation</code> → Automerge doc change → SSE broadcast)</li>
+<li>Test 2b: Distiller worker sub-functions (<code>fetchLobbyBuffer</code>, <code>mergeTranscripts</code>, LLM output dispatch to backend)</li>
+<li>Creating <code>apps/audio-worker/vitest.config.ts</code> (does not exist yet)</li>
+<li>Exporting <code>fetchLobbyBuffer</code> and <code>mergeTranscripts</code> from <code>apps/distiller/src/index.ts</code> for testability</li>
+</ul>
+</li>
+<li>
+<p><strong>Out-of-Scope:</strong></p>
+<ul>
+<li>Testing mediasoup’s actual WebRTC transport, DTLS handshake, or RTP packet routing (native C++ module)</li>
+<li>Testing the actual AssemblyAI API (mock provider at boundary)</li>
+<li>Testing the actual LLM/Baseten API (mock LLM client)</li>
+<li>End-to-end Playwright browser tests (these are unit/integration tests, not E2E)</li>
+<li>Testing the frontend’s <code>TranscriptionService</code>, <code>AutomergeSyncService</code>, or <code>useLobbyStore</code> (those have their own test suites)</li>
+<li>Modifying production code behavior — only export additions for testability</li>
+</ul>
+</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">4. Tech Stack</h2>
+<ul>
+<li><strong>Test framework</strong>: Vitest 4.x (already used project-wide)</li>
+<li><strong>Mocking</strong>: <code>vi.mock()</code>, <code>vi.fn()</code>, <code>vi.useFakeTimers()</code>, <code>vi.setSystemTime()</code></li>
+<li><strong>HTTP testing</strong>: <code>supertest</code> (already used in backend tests)</li>
+<li><strong>Redis mocking</strong>: <code>ioredis-mock</code> (already used in <code>redis.service.test.ts</code> and exported from <code>@caroline/testing</code>)</li>
+<li><strong>Opus codec</strong>: <code>@discordjs/opus</code> <code>OpusEncoder</code> class — provides both <code>encode(PCM → Opus)</code> and <code>decode(Opus → PCM)</code> (already a dependency of <code>@caroline/audio-worker</code>)</li>
+<li><strong>UDP</strong>: Node.js built-in <code>dgram</code> module</li>
+<li><strong>WAV</strong>: <code>wavefile</code> package (already a dependency of <code>@caroline/audio-worker</code>)</li>
+<li><strong>Automerge</strong>: <code>@automerge/automerge</code> WASM (already available in backend test environment; <code>automerge.service.test.ts</code> uses real Automerge successfully)</li>
+</ul>
+<h3 id="test-infrastructure-gaps-to-fill">Test infrastructure gaps to fill</h3>
+<table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No <code>vitest.config.ts</code> for audio-worker</td>
+<td>Create with <code>globals: true</code>, <code>environment: 'node'</code>, shared aliases</td>
+</tr>
+<tr>
+<td><code>fetchLobbyBuffer</code> / <code>mergeTranscripts</code> are private</td>
+<td>Add <code>export</code> keyword to function declarations in <code>apps/distiller/src/index.ts</code></td>
+</tr>
+<tr>
+<td>No <code>TranscriptionService</code> unit tests exist</td>
+<td>Create test with mocked mediasoup types and mocked <code>api.client</code></td>
+</tr>
+</tbody>
+</table>
+</section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
+<h3 id="task-5-4-1-create-apps-audio-worker-vitest-config-ts">Task 5.4.1 — Create <code>apps/audio-worker/vitest.config.ts</code></h3>
+<p><strong>File</strong>: <code>apps/audio-worker/vitest.config.ts</code>  (NEW)</p>
+<p>Use the same structure as <code>apps/backend/vitest.config.ts</code>:</p>
+<pre><code class="language-typescript">import { defineConfig } from 'vitest/config';
+import path from 'path';
+
+export default defineConfig({
+  test: {
+    globals: true,
+    environment: 'node',
+  },
+  resolve: {
+    alias: {
+      '@caroline/shared': path.resolve(__dirname, '../../packages/shared/src'),
+      '@caroline/testing': path.resolve(__dirname, '../../packages/testing/src'),
+    },
+  },
+});
+</code></pre>
+<p><strong>Verification</strong>: After creating this file, <code>pnpm --filter @caroline/audio-worker test --run</code> should at least find and run the existing <code>rtp-parser.test.ts</code>.</p>
+<hr>
+<h3 id="task-5-4-2-test-1b-audio-worker-rtp-transcription-pipeline">Task 5.4.2 — Test 1b: Audio Worker RTP → Transcription Pipeline</h3>
+<p><strong>File</strong>: <code>apps/audio-worker/src/TranscriptionManager.test.ts</code>  (NEW)</p>
+<p>This test verifies that when RTP packets containing Opus-encoded audio arrive at the audio worker’s UDP socket, the audio worker correctly decodes, downsamples, creates a WAV buffer, and calls <code>transcriptionProvider.transcribeChunk()</code>.</p>
+<h4 id="what-to-mock">What to mock</h4>
+<p><strong><code>ioredis</code></strong>: The <code>TranscriptionManager</code> constructor creates <code>new Redis()</code>. Mock the entire module:</p>
+<pre><code class="language-typescript">vi.mock('ioredis', () =&gt; {
+  const MockRedis = vi.fn().mockImplementation(() =&gt; ({
+    publish: vi.fn().mockResolvedValue(undefined),
+    xadd: vi.fn().mockResolvedValue('stream-id'),
+    on: vi.fn(),
+    quit: vi.fn().mockResolvedValue(undefined),
+  }));
+  return { default: MockRedis };
+});
+</code></pre>
+<p><strong><code>./metrics</code></strong>: The <code>TranscriptionManager</code> imports <code>activeTranscriptions</code>, <code>rtpPacketsReceived</code>, <code>rtpParseErrors</code>, <code>decodingDuration</code>, <code>utteranceLatency</code> from <code>./metrics</code>. Mock these as simple objects:</p>
+<pre><code class="language-typescript">vi.mock('./metrics', () =&gt; ({
+  activeTranscriptions: { inc: vi.fn(), dec: vi.fn() },
+  rtpPacketsReceived: { inc: vi.fn() },
+  rtpParseErrors: { inc: vi.fn() },
+  decodingDuration: { startTimer: vi.fn(() =&gt; vi.fn()) },
+  utteranceLatency: { observe: vi.fn() },
+}));
+</code></pre>
+<p><strong><code>AssemblyAIProvider</code></strong>: Create manually, not with <code>vi.mock()</code>. The constructor takes an API key string. The mock needs only <code>transcribeChunk</code>:</p>
+<pre><code class="language-typescript">const mockTranscribeChunk = vi.fn().mockResolvedValue([]);
+const mockProvider = {
+  transcribeChunk: mockTranscribeChunk,
+} as unknown as AssemblyAIProvider;
+</code></pre>
+<p><strong><code>prom-client</code></strong>: The <code>@caroline/shared</code> logger may trigger <code>prom-client</code> imports. If errors occur, add:</p>
+<pre><code class="language-typescript">vi.mock('prom-client', () =&gt; ({
+  Counter: vi.fn(() =&gt; ({ inc: vi.fn() })),
+  Gauge: vi.fn(() =&gt; ({ inc: vi.fn(), dec: vi.fn(), set: vi.fn() })),
+  Histogram: vi.fn(() =&gt; ({ observe: vi.fn(), startTimer: vi.fn(() =&gt; vi.fn()) })),
+  register: { setDefaultLabels: vi.fn(), contentType: 'text/plain', metrics: vi.fn().mockResolvedValue('') },
+}));
+</code></pre>
+<h4 id="synthetic-audio-generation">Synthetic audio generation</h4>
+<p>Generate 48kHz stereo 16-bit PCM in pure JS (no file dependencies):</p>
+<pre><code class="language-typescript">import { OpusEncoder } from '@discordjs/opus';
+
+function generateSinePCM(
+  frequency: number,
+  sampleRate: number,
+  channels: number,
+  durationMs: number
+): Buffer {
+  const totalSamples = Math.floor((sampleRate * durationMs) / 1000) * channels;
+  const buf = Buffer.alloc(totalSamples * 2); // 16-bit = 2 bytes per sample
+  for (let i = 0; i &lt; totalSamples; i++) {
+    const t = Math.floor(i / channels) / sampleRate;
+    const amplitude = 16000;
+    const sample = Math.round(Math.sin(2 * Math.PI * frequency * t) * amplitude);
+    buf.writeInt16LE(sample, i * 2);
+  }
+  return buf;
+}
+</code></pre>
+<p>Each 20ms frame at 48kHz stereo = <code>48000 * 0.02 * 2 = 1920</code> samples = <code>1920 * 2 = 3840</code> bytes of PCM.</p>
+<p>Encode each frame:</p>
+<pre><code class="language-typescript">const encoder = new OpusEncoder(48000, 2);
+const frameSize = 48000 * 0.02 * 2 * 2; // 3840 bytes
+const frames: Buffer[] = [];
+for (let i = 0; i &lt; pcmBuffer.length; i += frameSize) {
+  const frame = pcmBuffer.subarray(i, i + frameSize);
+  frames.push(encoder.encode(frame));
+}
+</code></pre>
+<h4 id="rtp-packet-construction">RTP packet construction</h4>
+<p>Copy the <code>buildRtpPacket</code> helper from <code>apps/audio-worker/src/rtp-parser.test.ts:14-80</code> (or import if extracted). Each frame gets wrapped:</p>
+<pre><code class="language-typescript">const rtpPacket = buildRtpPacket({ payloadType: 111, payload: opusFrame });
+</code></pre>
+<p>The payload type must be consistent across all packets because the <code>TranscriptionManager</code> locks to the first non-RTCP packet’s PT.</p>
+<h4 id="test-flow">Test flow</h4>
+<pre><code class="language-typescript">describe('TranscriptionManager - RTP to Transcription Pipeline', () =&gt; {
+  it('receives RTP packets, decodes Opus, creates WAV, and calls transcribeChunk', async () =&gt; {
+    // 1. Lock system time
+    vi.setSystemTime(new Date('2025-01-01T00:00:00Z'));
+
+    // 2. Create mocks and TranscriptionManager
+    const manager = new TranscriptionManager(mockProvider);
+
+    // 3. Start transcription → get UDP port
+    const info = await manager.startTranscription(
+      'test-lobby',
+      'test-producer',
+      'test-user',
+      { codecs: [{ mimeType: 'audio/opus', payloadType: 100 }] }
+    );
+    expect(info.port).toBeGreaterThan(0);
+
+    // 4. Generate audio and encode
+    const pcm = generateSinePCM(440, 48000, 2, 1000); // 1s of audio
+    const encoder = new OpusEncoder(48000, 2);
+    const frameSize = 3840;
+    const opusFrames: Buffer[] = [];
+    for (let i = 0; i &lt; pcm.length; i += frameSize) {
+      opusFrames.push(encoder.encode(pcm.subarray(i, i + frameSize)));
+    }
+
+    // 5. Build RTP packets
+    const rtpPackets = opusFrames.map(frame =&gt;
+      buildRtpPacket({ payloadType: 111, payload: frame })
+    );
+
+    // 6. Send packets via UDP
+    const clientSocket = dgram.createSocket('udp4');
+    for (const pkt of rtpPackets) {
+      clientSocket.send(pkt, info.port, '127.0.0.1');
+      // Small wait for async processing
+      await new Promise(r =&gt; setTimeout(r, 5));
+    }
+
+    // 7. Advance time past 4s chunk window + send one more packet
+    vi.advanceTimersByTime(4000);
+    clientSocket.send(rtpPackets[0]!, info.port, '127.0.0.1');
+    await new Promise(r =&gt; setTimeout(r, 50));
+
+    // 8. Assert transcribeChunk was called
+    expect(mockTranscribeChunk).toHaveBeenCalledTimes(1);
+    const wavBuffer: Buffer = mockTranscribeChunk.mock.calls[0][0];
+    expect(wavBuffer.length).toBeGreaterThan(44); // larger than WAV header
+    expect(wavBuffer.slice(0, 4).toString()).toBe('RIFF');
+
+    // 9. Cleanup
+    await manager.stopTranscription('test-producer');
+    clientSocket.close();
+  });
+});
+</code></pre>
+<p><strong>Edge cases to test</strong>:</p>
+<ul>
+<li>Silent PCM (all zeros) → <code>transcribeChunk</code> NOT called (maxAmp check in emitChunk)</li>
+<li>RTP packets with mismatched PT → skipped, no decode errors</li>
+<li>UDP socket binding on port 0 returns a real port</li>
+</ul>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/audio-worker test --run</code> passes.</p>
+<hr>
+<h3 id="task-5-4-3-test-1a-backend-audio-routing-transcriptionservice">Task 5.4.3 — Test 1a: Backend Audio Routing (<code>TranscriptionService</code>)</h3>
+<p><strong>File</strong>: <code>apps/backend/src/transcription-pipeline.test.ts</code>  (NEW)</p>
+<p>This test verifies that when a new audio producer arrives in mediasoup, the <code>TranscriptionService</code> correctly:</p>
+<ol>
+<li>Calls the audio worker’s <code>/transcribe/start</code> endpoint</li>
+<li>Creates a <code>PlainTransport</code> on the mediasoup router</li>
+<li>Connects the <code>PlainTransport</code> to the audio worker’s returned UDP port</li>
+<li>Creates a consumer from the producer piped to the <code>PlainTransport</code></li>
+<li>Resumes the producer if paused (required for pipeline to work)</li>
+<li>Registers consumer event handlers</li>
+</ol>
+<h4 id="mock-strategy">Mock strategy</h4>
+<p><strong><code>ioredis</code></strong>: Mock entire module (same pattern as Task 5.4.2, but <code>TranscriptionService</code> creates TWO Redis instances — one for publish/xadd, one for subscription). The subscription Redis must emit a <code>'message'</code> callback for test assertions.</p>
+<p><strong><code>./api.client</code></strong>: Mock <code>createInternalClient</code> to return a spy:</p>
+<pre><code class="language-typescript">const mockWorkerCall = vi.fn().mockResolvedValue({ ip: '127.0.0.1', port: 9999 });
+vi.mock('./services/api.client', () =&gt; ({
+  createInternalClient: vi.fn(() =&gt; mockWorkerCall),
+}));
+</code></pre>
+<p><strong><code>mediasoup</code></strong>: Not mocked at module level — instead, create mock POJOs for the types used by <code>TranscriptionService.handleAudioProducer</code>:</p>
+<pre><code class="language-typescript">const mockTransport = {
+  id: 'transport-1',
+  connect: vi.fn().mockResolvedValue(undefined),
+  consume: vi.fn().mockResolvedValue({
+    id: 'consumer-1',
+    kind: 'audio',
+    type: 'simple',
+    paused: false,
+    resume: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(),
+  }),
+  close: vi.fn(),
+};
+
+const mockRouter = {
+  rtpCapabilities: {
+    codecs: [{ kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2, payloadType: 100 }],
+    headerExtensions: [],
+  },
+  createPlainTransport: vi.fn().mockResolvedValue(mockTransport),
+};
+
+const mockProducer = {
+  id: 'producer-1',
+  kind: 'audio',
+  paused: true,
+  appData: { userId: 'user-1' },
+  rtpParameters: { codecs: [{ mimeType: 'audio/opus', payloadType: 100 }] },
+  resume: vi.fn().mockResolvedValue(undefined),
+  on: vi.fn(),
+};
+</code></pre>
+<p><strong><code>WebRtcService</code></strong>: Create a mock that extends <code>EventEmitter</code>:</p>
+<pre><code class="language-typescript">class MockWebRtcService extends EventEmitter {
+  getOrCreateRouter = vi.fn().mockResolvedValue(mockRouter);
+  init = vi.fn().mockResolvedValue(undefined);
+}
+</code></pre>
+<p><strong><code>SseService</code></strong>: Plain mock:</p>
+<pre><code class="language-typescript">const mockSseService = {
+  addClient: vi.fn(),
+  broadcast: vi.fn(),
+  broadcastUtterance: vi.fn(),
+  replayHistory: vi.fn(),
+};
+</code></pre>
+<h4 id="test-flow">Test flow</h4>
+<pre><code class="language-typescript">describe('TranscriptionService - Audio Producer Handling', () =&gt; {
+  it('pipes a new audio producer to the audio worker via PlainTransport', async () =&gt; {
+    const mockWebRtc = new MockWebRtcService();
+    const service = new TranscriptionService(
+      mockWebRtc as unknown as WebRtcService,
+      mockSseService as unknown as SseService
+    );
+
+    // Simulate a newproducer event
+    mockWebRtc.emit('newproducer', {
+      producer: mockProducer,
+      lobbyId: 'test-lobby',
+    });
+
+    // Wait for async handler to complete
+    await vi.waitFor(() =&gt; {
+      expect(mockWorkerCall).toHaveBeenCalledWith('/transcribe/start', expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({
+          lobbyId: 'test-lobby',
+          producerId: 'producer-1',
+          participantId: 'user-1',
+        }),
+      }));
+    });
+
+    // Assert PlainTransport created
+    expect(mockRouter.createPlainTransport).toHaveBeenCalled();
+    
+    // Assert transport connected to worker
+    expect(mockTransport.connect).toHaveBeenCalledWith({
+      ip: '127.0.0.1',
+      port: 9999,
+    });
+
+    // Assert consumer created
+    expect(mockTransport.consume).toHaveBeenCalledWith({
+      producerId: 'producer-1',
+      rtpCapabilities: expect.any(Object),
+    });
+
+    // Assert producer resumed (was paused)
+    expect(mockProducer.resume).toHaveBeenCalled();
+  });
+});
+</code></pre>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/backend test --run transcription-pipeline</code> (or full suite) passes.</p>
+<hr>
+<h3 id="task-5-4-4-test-2a-backend-distiller-endpoint">Task 5.4.4 — Test 2a: Backend Distiller Endpoint</h3>
+<p><strong>File</strong>: <code>apps/backend/src/distiller-pipeline.test.ts</code>  (NEW)</p>
+<p>This test verifies the <code>POST /api/v1/internal/distiller/lobby/:id/distill</code> endpoint and the <code>applyDistillation</code> → Automerge change pipeline.</p>
+<h4 id="mock-strategy">Mock strategy</h4>
+<p>Use the existing <code>createApp()</code> DI pattern (same as <code>api.test.ts</code>). The key services:</p>
+<pre><code class="language-typescript">const mockAuthService = {
+  verifyToken: vi.fn().mockReturnValue({ sub: 'user-123' }),
+  checkPermission: vi.fn().mockResolvedValue(true),
+};
+
+const mockRedisService = {
+  getBufferWindow: vi.fn().mockResolvedValue([]),
+  appendToStream: vi.fn().mockResolvedValue('msg-1'),
+};
+
+// REAL AutomergeService + SyncService (uses Automerge WASM)
+const realAutomergeService = new AutomergeService();
+
+const mockWebRtcService = {
+  init: vi.fn().mockResolvedValue(undefined),
+  on: vi.fn(),
+};
+
+const mockSseService = {
+  addClient: vi.fn(),
+  broadcast: vi.fn(),
+  broadcastUtterance: vi.fn(),
+  replayHistory: vi.fn(),
+};
+</code></pre>
+<p><strong>Critical</strong>: The <code>AutomergeService</code> constructor creates a PostgreSQL pool via <code>pg</code>, which will fail in test. Mock <code>pg</code> or use <code>vi.mock('pg')</code>:</p>
+<pre><code class="language-typescript">vi.mock('pg', () =&gt; {
+  const mockPool = {
+    query: vi.fn().mockResolvedValue({ rows: [], rowCount: 0 }),
+    connect: vi.fn().mockResolvedValue({ query: vi.fn(), release: vi.fn() }),
+    end: vi.fn().mockResolvedValue(undefined),
+  };
+  return { default: { Pool: vi.fn(() =&gt; mockPool) } };
+});
+</code></pre>
+<p>Also mock <code>ioredis</code> (the <code>TranscriptionService</code> inside <code>createApp()</code> creates Redis connections):</p>
+<pre><code class="language-typescript">vi.mock('ioredis', () =&gt; {
+  const mockRedis = {
+    publish: vi.fn().mockResolvedValue(undefined),
+    xadd: vi.fn().mockResolvedValue('id'),
+    subscribe: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(),
+    quit: vi.fn().mockResolvedValue(undefined),
+  };
+  return { default: vi.fn(() =&gt; ({ ...mockRedis })) };
+});
+</code></pre>
+<h4 id="test-cases">Test cases</h4>
+<ol>
+<li>
+<p><strong>Happy path — create_shape tool call</strong>:</p>
+<pre><code class="language-typescript">it('applies a create_shape tool call and modifies the Automerge doc', async () =&gt; {
+  const app = createApp(
+    mockAuthService,
+    mockRedisService,
+    realAutomergeService,
+    undefined, // SyncService uses default (real)
+    mockWebRtcService as any,
+    mockSseService as any,
+  );
+
+  const res = await request(app)
+    .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+    .set('x-distiller-psk', 'caroline-internal-secret')
+    .send({
+      toolCalls: [{
+        name: 'create_shape',
+        args: {
+          intent: 'regression test',
+          shape: {
+            _type: 'text',
+            shapeId: 'test-shape-1',
+            x: 100,
+            y: 200,
+            text: 'Hello from regression test',
+            color: 'blue',
+          },
+        },
+      }],
+    });
+
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe('applied');
+  expect(res.body.count).toBe(1);
+
+  // Verify doc state via snapshot endpoint
+  const snapshotRes = await request(app)
+    .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
+    .set('x-distiller-psk', 'caroline-internal-secret');
+
+  expect(snapshotRes.status).toBe(200);
+  const doc = snapshotRes.body;
+  const shape = doc.whiteboard.records['shape:test-shape-1'];
+  expect(shape).toBeDefined();
+  expect(shape.type).toBe('text');
+  expect(shape.x).toBe(100);
+  expect(shape.y).toBe(200);
+  expect(shape.props.text).toBe('Hello from regression test');
+  expect(shape.props.color).toBe('blue');
+});
+</code></pre>
+</li>
+<li>
+<p><strong>401 — Wrong PSK</strong>:</p>
+<pre><code class="language-typescript">it('returns 401 for incorrect PSK', async () =&gt; {
+  const res = await request(app)
+    .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+    .set('x-distiller-psk', 'wrong-secret')
+    .send({ toolCalls: [] });
+  expect(res.status).toBe(401);
+});
+</code></pre>
+</li>
+<li>
+<p><strong>400 — No tool calls</strong>:</p>
+<pre><code class="language-typescript">it('returns 400 for missing toolCalls', async () =&gt; {
+  const res = await request(app)
+    .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+    .set('x-distiller-psk', 'caroline-internal-secret')
+    .send({});
+  expect(res.status).toBe(400);
+});
+</code></pre>
+</li>
+<li>
+<p><strong>400 — All tool calls invalid</strong>:</p>
+<pre><code class="language-typescript">it('returns 400 when all tool calls fail validation', async () =&gt; {
+  const res = await request(app)
+    .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+    .set('x-distiller-psk', 'caroline-internal-secret')
+    .send({
+      toolCalls: [{
+        name: 'create_shape',
+        args: { invalid: true }, // missing required fields
+      }],
+    });
+  expect(res.status).toBe(400);
+  expect(res.body.error).toBe('No valid tool calls provided');
+});
+</code></pre>
+</li>
+<li>
+<p><strong>Update shape</strong> — verify doc mutation:
+Create a shape first, then update it, verify <code>props.text</code> changed.</p>
+</li>
+<li>
+<p><strong>Delete shape</strong> — verify record removed:
+Create then delete, verify <code>doc.whiteboard.records['shape:...']</code> is undefined.</p>
+</li>
+</ol>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/backend test --run distiller-pipeline</code> passes.</p>
+<hr>
+<h3 id="task-5-4-5-export-distiller-internals-for-testing">Task 5.4.5 — Export Distiller Internals for Testing</h3>
+<p><strong>File</strong>: <code>apps/distiller/src/index.ts</code>  (EDIT)</p>
+<p>Currently <code>fetchLobbyBuffer</code> (line 60) and <code>mergeTranscripts</code> (line 86) are module-private. Add <code>export</code> to make them testable:</p>
+<ul>
+<li>Line 60: change <code>async function fetchLobbyBuffer(...)</code> to <code>export async function fetchLobbyBuffer(...)</code></li>
+<li>Line 86: change <code>function mergeTranscripts(...)</code> to <code>export function mergeTranscripts(...)</code></li>
+</ul>
+<p>This matches the existing pattern of <code>parseToolCalls</code> (line 25) which is already exported.</p>
+<p><strong>Verification</strong>: <code>tsc --noEmit</code> passes for <code>@caroline/distiller</code>. No behavior change — these functions are already used internally, we’re just making them importable by tests.</p>
+<hr>
+<h3 id="task-5-4-6-test-2b-distiller-worker-sub-functions">Task 5.4.6 — Test 2b: Distiller Worker Sub-Functions</h3>
+<p><strong>File</strong>: <code>apps/distiller/src/pipeline.test.ts</code>  (NEW)</p>
+<p>This test verifies the distiller’s stream consumption, transcript merging, context construction, and backend dispatch.</p>
+<h4 id="mock-strategy">Mock strategy</h4>
+<p><strong><code>ioredis</code></strong>: Use <code>ioredis-mock</code> (already available via <code>@caroline/testing</code>). Seed it with known stream entries before each test.</p>
+<p><strong><code>./llm</code></strong>: Mock the LLM client to return a controlled tool call response:</p>
+<pre><code class="language-typescript">vi.mock('./llm', () =&gt; ({
+  createLLMClient: vi.fn(() =&gt; ({
+    chat: {
+      completions: {
+        create: vi.fn().mockResolvedValue({
+          choices: [{
+            message: {
+              tool_calls: [{
+                id: 'call-1',
+                type: 'function',
+                function: {
+                  name: 'create_shape',
+                  arguments: JSON.stringify({
+                    intent: 'test',
+                    shape: { _type: 'text', shapeId: 'test', x: 100, y: 200, text: 'hi' },
+                  }),
+                },
+              }],
+            },
+          }],
+        }),
+      },
+    },
+  })),
+}));
+</code></pre>
+<p><strong><code>fetch</code> (global)</strong>: The distiller uses native <code>fetch</code> to call the backend. Mock it:</p>
+<pre><code class="language-typescript">const mockFetch = vi.fn();
+global.fetch = mockFetch;
+</code></pre>
+<p>Mock responses for snapshot and distill endpoints.</p>
+<h4 id="test-cases">Test cases</h4>
+<ol>
+<li>
+<p><strong><code>mergeTranscripts</code> — merges consecutive same-user entries</strong>:</p>
+<pre><code class="language-typescript">it('merges consecutive transcripts from same user', () =&gt; {
+  const entries = [
+    { id: '1', userId: 'user-a', type: 'transcript', content: 'Hello', timestamp: '1' },
+    { id: '2', userId: 'user-a', type: 'transcript', content: 'world', timestamp: '2' },
+    { id: '3', userId: 'user-b', type: 'transcript', content: 'Hi there', timestamp: '3' },
+  ] as any[];
+  const merged = mergeTranscripts(entries);
+  expect(merged).toHaveLength(2);
+  expect(merged[0]!.content).toBe('Hello world');
+  expect(merged[0]!.userId).toBe('user-a');
+  expect(merged[1]!.content).toBe('Hi there');
+  expect(merged[1]!.userId).toBe('user-b');
+});
+</code></pre>
+</li>
+<li>
+<p><strong><code>mergeTranscripts</code> — skips non-transcript entries</strong>:</p>
+<pre><code class="language-typescript">it('skips non-transcript type entries', () =&gt; {
+  const entries = [
+    { id: '1', userId: 'user-a', type: 'cursor', content: '...' },
+    { id: '2', userId: 'user-a', type: 'transcript', content: 'Hello', timestamp: '2' },
+  ] as any[];
+  const merged = mergeTranscripts(entries);
+  expect(merged).toHaveLength(1);
+});
+</code></pre>
+</li>
+<li>
+<p><strong><code>mergeTranscripts</code> — handles empty array</strong>:</p>
+<pre><code class="language-typescript">it('returns empty array for no transcripts', () =&gt; {
+  expect(mergeTranscripts([{ id: '1', type: 'cursor' }] as any)).toHaveLength(0);
+});
+</code></pre>
+</li>
+<li>
+<p><strong><code>fetchLobbyBuffer</code> — reads from Redis stream</strong>:</p>
+<pre><code class="language-typescript">it('fetches entries from a Redis stream', async () =&gt; {
+  const mockRedis = createRedisMock();
+  await mockRedis.xadd('lobby:test:stream', '*', 'userId', 'user-a', 'type', 'transcript', 'content', 'hello');
+  // ... inject mockRedis into fetchLobbyBuffer or test via integration
+});
+</code></pre>
+<p><strong>Note</strong>: <code>fetchLobbyBuffer</code> currently uses a module-level <code>redis</code> variable. For testability, we should either:</p>
+<ul>
+<li><strong>Option A</strong> (preferred): Pass <code>redis</code> as a parameter: <code>fetchLobbyBuffer(redis, lobbyId, lastId)</code>. This is a minor refactor that keeps the function pure.</li>
+<li><strong>Option B</strong>: Mock the module-level <code>redis</code> variable via <code>vi.mock</code>.</li>
+</ul>
+<p>The <code>mergeTranscripts</code> test requires <code>@caroline/shared</code> alias to be set in distiller’s <code>vitest.config.ts</code> — this already exists.</p>
+</li>
+<li>
+<p><strong>Context construction</strong> — existing tests in <code>context.test.ts</code> already cover <code>constructDistillerContext</code>. No new tests needed beyond verifying the integration flow.</p>
+</li>
+<li>
+<p><strong>End-to-end dispatch flow</strong> — optional additional test that wires <code>fetchLobbyBuffer</code> + <code>mergeTranscripts</code> + mocked LLM + mocked <code>fetch</code> dispatch:</p>
+<pre><code class="language-typescript">it('dispatches LLM tool calls to backend', async () =&gt; {
+  // Mock backend responses
+  mockFetch
+    .mockResolvedValueOnce({ ok: true, json: () =&gt; Promise.resolve({ whiteboard: { records: {} } }) })
+    .mockResolvedValueOnce({ ok: true, json: () =&gt; Promise.resolve({ status: 'applied' }) });
+
+  // Populate Redis stream
+  await mockRedis.xadd('lobby:test:stream', '*', 'userId', 'u1', 'type', 'transcript', 'content', 'Draw a blue circle');
+
+  // Fetch and merge
+  const buffer = await fetchLobbyBuffer(mockRedis, 'test', null);
+  const transcripts = mergeTranscripts(buffer);
+  
+  // Verify
+  expect(transcripts).toHaveLength(1);
+  expect(transcripts[0]!.content).toBe('Draw a blue circle');
+});
+</code></pre>
+</li>
+</ol>
+<p><strong>Verification</strong>: <code>pnpm --filter @caroline/distiller test --run</code> passes.</p>
+<hr>
+<h3 id="verification">Task 5.4.7 — Final Verification</h3>
+<p>Run all test suites:</p>
+<pre><code class="language-bash">pnpm --filter @caroline/audio-worker test --run
+pnpm --filter @caroline/backend test --run
+pnpm --filter @caroline/distiller test --run
+</code></pre>
+<p>Also run the full suite:</p>
+<pre><code class="language-bash">pnpm test:ci
+</code></pre>
+<p>And typecheck:</p>
+<pre><code class="language-bash">pnpm typecheck
+</code></pre>
+<p><strong>Expected</strong>: All existing tests continue to pass. The new 4 test files add 15-20 test cases across the two pipelines.</p>
+</section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/audio-worker test --run</code> passes (includes new <code>TranscriptionManager.test.ts</code>)</li>
+<li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes new <code>transcription-pipeline.test.ts</code> and <code>distiller-pipeline.test.ts</code>)</li>
+<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>pipeline.test.ts</code>)</li>
+<li data-task-id="6.4"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
+<li data-task-id="6.5"><input type="checkbox"> Test 1b: Verified that synthetic audio → Opus encode → RTP packets → UDP → decode → WAV → <code>transcribeChunk()</code> call succeeds end-to-end within the audio worker</li>
+<li data-task-id="6.6"><input type="checkbox"> Test 1a: Verified that a new audio producer triggers PlainTransport creation, worker notification, and consumer piping in the backend</li>
+<li data-task-id="6.7"><input type="checkbox"> Test 2a: Verified that a valid tool call POSTed to the distiller endpoint produces correct Automerge document changes (create, update, delete) and returns 401/400 for invalid requests</li>
+<li data-task-id="6.8"><input type="checkbox"> Test 2b: Verified <code>mergeTranscripts</code> correctly merges consecutive same-speaker entries and skips non-transcript types</li>
+<li data-task-id="6.9"><input type="checkbox"> No production code behavior changed — only export additions for testability</li>
+<li data-task-id="6.10"><input type="checkbox"> All package builds succeed (<code>pnpm build</code>)</li>
+</ul>
+</section><section id="risk-mitigation"><h2 id="risk-mitigation">7. Risk Mitigation</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mediasoup native module not loadable in test</td>
+<td>Test 1a mocks all mediasoup types as POJOs — never imports the real module</td>
+</tr>
+<tr>
+<td>Automerge WASM not found in test</td>
+<td><code>automerge.service.test.ts</code> already proves WASM works in backend tests; follow same pattern</td>
+</tr>
+<tr>
+<td>Audio worker test depends on <code>@discordjs/opus</code> native bindings</td>
+<td><code>@discordjs/opus</code> is already a dependency; its native binaries must be installable in test env (same as dev env)</td>
+</tr>
+<tr>
+<td>PostgreSQL connection in <code>AutomergeService</code> constructor</td>
+<td>Mock <code>pg</code> Pool at module level so no real DB connection is attempted</td>
+</tr>
+<tr>
+<td><code>TranscriptionService</code> constructor creates Redis connections</td>
+<td>Mock <code>ioredis</code> globally so Redis connections are no-ops</td>
+</tr>
+<tr>
+<td>Distiller <code>fetchLobbyBuffer</code> hardcodes module-level <code>redis</code></td>
+<td>Refactor to accept <code>redis</code> as parameter (Option A in Task 5.4.6)</td>
+</tr>
+<tr>
+<td><code>fetch</code> global not available in Node 18</td>
+<td>Vitest’s <code>node</code> environment uses Node 18+ which has native <code>fetch</code>; no polyfill needed</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5.4: Pipeline Regression Tests — Audio & Distiller Backbone</span>
+</nav>
+
+</article>
+
+</body>
+</html>
