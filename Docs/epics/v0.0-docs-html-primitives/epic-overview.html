@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v0.0 — Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d;
+    --surface: #1f2028;
+    --text: #f3f4f6;
+    --text-muted: #9ca3af;
+    --border: #2e303a;
+    --accent: #c084fc;
+    --accent-dim: #aa3bff;
+    --danger: #ff4444;
+    --success: #44ff44;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px;
+    --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+    max-width: 1126px;
+    margin: 0 auto;
+    padding: calc(var(--unit) * 4);
+  }
+  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  h4 { font-size: 18px; margin: calc(var(--unit) * 2) 0 var(--unit); color: var(--text-muted); }
+  p { margin-bottom: var(--unit); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  li[data-task-id] { list-style: none; margin-left: -24px; }
+  li[data-task-id] input[type="checkbox"] { margin-right: var(--unit); accent-color: var(--accent); width: 18px; height: 18px; cursor: pointer; }
+  li[data-task-id] input[type="checkbox"]:checked + * { color: var(--text-muted); text-decoration: line-through; }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  td code { font-size: 13px; }
+  [data-status="completed"] { color: var(--success); }
+  [data-status="active"] { color: var(--accent); }
+  [data-status="planned"] { color: var(--text-muted); }
+  [data-status="blocked"] { color: var(--danger); }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  @media (max-width: 768px) {
+    body { padding: calc(var(--unit) * 2); }
+    h1 { font-size: 36px; }
+    h2 { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v0.0-docs-html-primitives" data-status="active">
+
+<header>
+  <h1>Epic Overview: v0.0 — Docs HTML Primitives</h1>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+
+  <p>Replace all project documentation in <code>Docs/</code> with semantically meaningful HTML. This enables simple, deterministic JavaScript scripts to query and validate the docs, giving agents a reliable way to understand what open work remains and an easier way to mark tasks as complete.</p>
+
+  <p>Using HTML documents linked together in a logical hierarchy provides two benefits:</p>
+  <ol>
+    <li><strong>Human browsing</strong> — Click through the docs in a web browser, following breadcrumb navigation and index pages.</li>
+    <li><strong>Agent understanding</strong> — Agents parse the <code>data-*</code> attribute taxonomy to programmatically query task state, validate document structure, detect drift from the codebase, and navigate the hierarchy.</li>
+  </ol>
+
+  <p>Once migration is complete, all agent instructions are updated to <strong>mandate</strong> HTML doc updates after any code work, preventing immediate drift and eliminating tech debt from stale documentation.</p>
+
+  <p>This epic also cleans up residual Gemini CLI and Claude Code configurations in the repository, consolidating on OpenCode as the sole agent platform.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Feature</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>P0</td><td>CSS design system extracted from <code>DESIGN.md</code> tokens</td></tr>
+        <tr><td>P1</td><td>HTML semantic schema with <code>data-*</code> attribute taxonomy</td></tr>
+        <tr><td>P2</td><td>Boilerplate templates for 7 artifact types</td></tr>
+        <tr><td>P3</td><td>JS scripts: query, validate, generate-index, mark-complete, check-drift, convert-md, serve</td></tr>
+        <tr><td>P4</td><td>Migration of all ~59 <code>Docs/</code> files from markdown to HTML</td></tr>
+        <tr><td>P5</td><td>Migration of <code>DESIGN.md</code> to <code>DESIGN.html</code> with machine-readable token data</td></tr>
+        <tr><td>P6</td><td>Hierarchy navigation: breadcrumbs on every page, index pages at every level</td></tr>
+        <tr><td>P7</td><td>Drift detection: cross-reference doc state against filesystem</td></tr>
+        <tr><td>P8</td><td>Drift remediation: fix all discrepancies discovered</td></tr>
+        <tr><td>P9</td><td><code>AGENTS.md</code> rewrite: documentation conventions, subagent mandates</td></tr>
+        <tr><td>P10</td><td>New <code>docs-manager</code> subagent definition</td></tr>
+        <tr><td>P11</td><td>OpenCode <code>.opencode/</code> configuration: skills + rules</td></tr>
+        <tr><td>P12</td><td>Gemini CLI / Claude Code cleanup: gitignore, manifesto, AGENTS.md references</td></tr>
+        <tr><td>P13</td><td>Local docs web server (<code>Docs/scripts/serve.mjs</code>)</td></tr>
+        <tr><td>P14</td><td>Vitest suites for all doc scripts</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred)</h3>
+
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Feature</th><th>Rationale</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>D1</td>
+          <td>Migration of non-<code>Docs/</code> markdown (root README, package READMEs)</td>
+          <td>Out of scope for this epic; the root README and per-package READMEs serve different purposes (npm publishing, GitHub rendering) and don't benefit from the HTML task-query system</td>
+        </tr>
+        <tr>
+          <td>D2</td>
+          <td>Automated markdown-to-HTML bridge for future docs</td>
+          <td>This epic removes markdown entirely. No ongoing conversion pipeline is needed — docs are authored directly in HTML after migration</td>
+        </tr>
+        <tr>
+          <td>D3</td>
+          <td>GitHub Pages or hosted docs deployment</td>
+          <td>The local <code>serve.mjs</code> script is sufficient. Docs are browsed via <code>file://</code> or the local dev server</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="3"><a href="phase-0/">Phase 0</a></td>
+        <td><a href="phase-0/sprint-0-css-design-system/">Sprint 0</a></td>
+        <td>CSS Design System</td>
+        <td data-status="planned">Planned</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-1-html-schema-templates/">Sprint 1</a></td>
+        <td>HTML Schema &amp; Templates</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-2-js-toolchain/">Sprint 2</a></td>
+        <td>JS Toolchain</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 1</td>
+      </tr>
+      <tr>
+        <td rowspan="4"><a href="phase-1/">Phase 1</a></td>
+        <td>Sprint 0</td>
+        <td>Conversion Script</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>High-Priority Migration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 0</td>
+      </tr>
+      <tr>
+        <td>Sprint 2</td>
+        <td>Remaining Migration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 1</td>
+      </tr>
+      <tr>
+        <td>Sprint 3</td>
+        <td>Hierarchy Generation &amp; Cleanup</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 1 + Sprint 2</td>
+      </tr>
+      <tr>
+        <td rowspan="2"><a href="phase-2/">Phase 2</a></td>
+        <td>Sprint 0</td>
+        <td>Drift Detection Engine</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>Drift Remediation</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2 Sprint 0</td>
+      </tr>
+      <tr>
+        <td rowspan="4"><a href="phase-3/">Phase 3</a></td>
+        <td>Sprint 0</td>
+        <td>AGENTS.md Rewrite</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>OpenCode Configuration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 3 Sprint 0</td>
+      </tr>
+      <tr>
+        <td>Sprint 2</td>
+        <td>Platform Cleanup</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2 (parallel with Sprint 1)</td>
+      </tr>
+      <tr>
+        <td>Sprint 3</td>
+        <td>End-to-End Verification</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0 + Sprint 1 + Sprint 2</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="architecture">
+  <h2>Architecture of the Docs System</h2>
+
+  <section>
+    <h3>HTML Semantic Layer</h3>
+
+    <p>Every doc artifact carries a <code>data-*</code> attribute taxonomy that makes it machine-queryable:</p>
+
+    <table>
+      <thead>
+        <tr><th>Attribute</th><th>Purpose</th><th>Example Values</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>data-doc-type</code></td><td>Artifact classifier</td><td><code>epic-overview</code>, <code>sprint-plan</code>, <code>audit</code>, <code>phase-index</code>, <code>epic-index</code></td></tr>
+        <tr><td><code>data-epic</code></td><td>Owning epic</td><td><code>v1.0-local-canvas</code></td></tr>
+        <tr><td><code>data-phase</code></td><td>Phase number</td><td><code>0</code>–<code>7</code></td></tr>
+        <tr><td><code>data-sprint</code></td><td>Sprint number</td><td><code>0</code>, <code>1.1</code></td></tr>
+        <tr><td><code>data-status</code></td><td>Completion state</td><td><code>active</code>, <code>completed</code>, <code>planned</code>, <code>blocked</code></td></tr>
+        <tr><td><code>data-task-id</code></td><td>Task identifier</td><td><code>0.1</code>, <code>2.3</code></td></tr>
+        <tr><td><code>data-files</code></td><td>Affected file paths</td><td><code>Docs/css/docs-base.css</code> (space-separated)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h3>File Naming Convention</h3>
+
+    <table>
+      <thead>
+        <tr><th>Level</th><th>File</th><th>Purpose</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Root</td><td><code>Docs/index.html</code></td><td>Entry point listing all epics, audits, architecture docs</td></tr>
+        <tr><td>Epic</td><td><code>epic-overview.html</code></td><td>Prose specification document for the epic</td></tr>
+        <tr><td>Epic</td><td><code>index.html</code></td><td>Auto-generated navigation listing phases</td></tr>
+        <tr><td>Phase</td><td><code>index.html</code></td><td>Phase overview listing sprints with dependencies</td></tr>
+        <tr><td>Sprint</td><td><code>sprint.html</code></td><td>Sprint execution plan (replaces old <code>README.md</code>)</td></tr>
+        <tr><td>Sprint</td><td><code>&lt;name&gt;.html</code></td><td>Supplementary artifacts (retrospectives, debug logs, topology docs)</td></tr>
+        <tr><td>Audit</td><td><code>&lt;name&gt;.html</code></td><td>Audit report</td></tr>
+        <tr><td>Reference</td><td><code>&lt;name&gt;.html</code></td><td>Reference documentation</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h3>JS Toolchain</h3>
+
+    <table>
+      <thead>
+        <tr><th>Script</th><th>Purpose</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>Docs/scripts/query-open-tasks.mjs</code></td><td>Extract all unchecked tasks into a flat report grouped by epic/phase/sprint</td></tr>
+        <tr><td><code>Docs/scripts/validate-docs.mjs</code></td><td>Validate HTML structure against schema, link integrity, attribute correctness</td></tr>
+        <tr><td><code>Docs/scripts/generate-index.mjs</code></td><td>Regenerate all <code>index.html</code> navigation pages</td></tr>
+        <tr><td><code>Docs/scripts/mark-tasks-complete.mjs</code></td><td>Flip task checkboxes to checked given a task-ID manifest</td></tr>
+        <tr><td><code>Docs/scripts/check-doc-drift.mjs</code></td><td>Cross-reference doc state against filesystem for drift</td></tr>
+        <tr><td><code>Docs/scripts/convert-md-to-html.mjs</code></td><td>One-time markdown-to-HTML converter using <code>markdown-it</code></td></tr>
+        <tr><td><code>Docs/scripts/serve.mjs</code></td><td>Static file server serving <code>Docs/</code> on localhost:4040</td></tr>
+      </tbody>
+    </table>
+
+    <p>All scripts are standalone Node.js ESM modules. No dependency on the Caroline monorepo. DOM parsing via <code>linkedom</code>. Scripts are invoked with <code>node Docs/scripts/&lt;name&gt;.mjs [args]</code>.</p>
+  </section>
+</section>
+
+<section id="conventions">
+  <h2>Agent Conventions</h2>
+
+  <p>Once this epic is complete, the following conventions replace the markdown-based documentation rules:</p>
+
+  <ol>
+    <li><strong>Creating work:</strong> When scaffolding a new epic, phase, or sprint, copy the corresponding template from <code>.opencode/templates/docs/</code> and populate it.</li>
+    <li><strong>Completing a task:</strong> After code work, run <code>node Docs/scripts/mark-tasks-complete.mjs &lt;json-manifest&gt;</code> to update the HTML doc.</li>
+    <li><strong>Adding scope:</strong> Edit the HTML doc directly to add new <code>&lt;li&gt;</code> task items with appropriate <code>data-*</code> attributes.</li>
+    <li><strong>Before declaring work done:</strong> Run <code>node Docs/scripts/validate-docs.mjs</code> and confirm zero violations.</li>
+    <li><strong>If hierarchy changed:</strong> Run <code>node Docs/scripts/generate-index.mjs</code> to regenerate index pages.</li>
+    <li><strong>During planning:</strong> Run <code>node Docs/scripts/query-open-tasks.mjs</code> to see the open-task inventory.</li>
+  </ol>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria</h2>
+
+  <ul>
+    <li><input type="checkbox"> <code>Docs/css/docs-base.css</code> has every DESIGN.md token as a CSS custom property</li>
+    <li><input type="checkbox"> All ~59 markdown files replaced with semantically valid HTML equivalents</li>
+    <li><input type="checkbox"> Every sprint task has <code>&lt;input type="checkbox"&gt;</code> with <code>data-task-id</code> and <code>data-files</code></li>
+    <li><input type="checkbox"> <code>Docs/index.html</code> navigates full hierarchy with breadcrumbs on every page</li>
+    <li><input type="checkbox"> <code>query-open-tasks.mjs</code> outputs correct open-task inventory</li>
+    <li><input type="checkbox"> <code>validate-docs.mjs</code> passes with zero errors</li>
+    <li><input type="checkbox"> <code>generate-index.mjs</code> correctly regenerates all index pages</li>
+    <li><input type="checkbox"> <code>mark-tasks-complete.mjs</code> correctly flips checkboxes</li>
+    <li><input type="checkbox"> <code>check-doc-drift.mjs</code> produces actionable drift report</li>
+    <li><input type="checkbox"> <code>convert-md-to-html.mjs</code> correctly converts representative samples</li>
+    <li><input type="checkbox"> <code>serve.mjs</code> serves <code>Docs/</code> on localhost:4040 with correct MIME types</li>
+    <li><input type="checkbox"> All JS scripts have passing Vitest suites</li>
+    <li><input type="checkbox"> AGENTS.md mandates HTML doc updates after code work</li>
+    <li><input type="checkbox"> <code>docs-manager</code> subagent definition present and functional</li>
+    <li><input type="checkbox"> <code>.opencode/</code> contains skill and rule for doc management</li>
+    <li><input type="checkbox"> No <code>.gemini/</code> or <code>.claude/</code> references remain in the repository</li>
+    <li><input type="checkbox"> Agent E2E: create sprint → complete task → validate → query shows correct state</li>
+    <li><input type="checkbox"> <code>pnpm lint</code> and <code>pnpm typecheck</code> pass with no regressions</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">v0.0 Docs HTML Primitives</span>
+</nav>
+
+</article>
+
+</body>
+</html>

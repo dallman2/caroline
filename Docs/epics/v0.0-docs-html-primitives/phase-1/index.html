@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 1: Bulk Migration — v0.0 Docs HTML Primitives</title>
+<style>
+  :root {
+    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
+    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --radius: 6px; --unit: 8px;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 18px; }
+  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
+  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
+  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
+  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin-bottom: var(--unit); }
+  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
+  li { margin-bottom: var(--unit); }
+  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
+  pre code { background: none; border: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
+  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { font-size: 16px; }
+  [data-status="completed"] { color: var(--success); }
+  [data-status="active"] { color: var(--accent); }
+  [data-status="planned"] { color: var(--text-muted); }
+  [data-status="blocked"] { color: var(--danger); }
+  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
+  .breadcrumb a { color: var(--accent); }
+  .breadcrumb [aria-current="page"] { color: var(--text); }
+  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 36px; } h2 { font-size: 20px; } }
+</style>
+</head>
+<body>
+
+<article data-doc-type="phase-index" data-epic="v0.0-docs-html-primitives" data-phase="1" data-status="planned">
+
+<header>
+  <h1>Phase 1: Bulk Migration</h1>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Convert all ~59 markdown files in <code>Docs/</code> to semantically valid HTML, establish the hierarchy navigation system (breadcrumbs + index pages), and remove the original markdown files. This is the largest phase by file count.</p>
+</section>
+
+<section id="sprints">
+  <h2>Sprints</h2>
+
+  <table>
+    <thead>
+      <tr><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Sprint 0</td>
+        <td>Conversion Script</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0 (needs schema, templates, CSS)</td>
+      </tr>
+      <tr>
+        <td>Sprint 1</td>
+        <td>High-Priority Migration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 0 (uses conversion script)</td>
+      </tr>
+      <tr>
+        <td>Sprint 2</td>
+        <td>Remaining Migration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 1 (completes the file set)</td>
+      </tr>
+      <tr>
+        <td>Sprint 3</td>
+        <td>Hierarchy Generation &amp; Cleanup</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 Sprint 1 + Sprint 2 (all files must exist)</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="migration-priority">
+  <h2>Migration Priority</h2>
+
+  <table>
+    <thead>
+      <tr><th>Artifact Type</th><th>Count</th><th>Priority</th><th>Rationale</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Sprint READMEs</td><td>~27</td><td>High</td><td>Core task data — these contain all the checkboxes and file references</td></tr>
+      <tr><td>Epic overviews</td><td>2</td><td>High</td><td>Cross-reference targets; contain phase tables that feed <code>generate-index.mjs</code></td></tr>
+      <tr><td>Epic backlogs</td><td>3</td><td>Medium</td><td>Deferred feature tracking</td></tr>
+      <tr><td>Risk registries</td><td>2</td><td>Medium</td><td>Active risk tracking</td></tr>
+      <tr><td>Architecture docs</td><td>3</td><td>Medium</td><td>System overview, MCP integration spec</td></tr>
+      <tr><td>RESIDUAL.md</td><td>1</td><td>Medium</td><td>Phase-level deferred work tracking</td></tr>
+      <tr><td>Audit docs</td><td>2</td><td>Low</td><td>Audio pipeline and explicit-any audit reports</td></tr>
+      <tr><td>Reference docs</td><td>1</td><td>Low</td><td>External reference documentation</td></tr>
+      <tr><td>Supplementary sprint docs</td><td>~10</td><td>Low</td><td>Debug logs, retrospectives, topology, work-item stubs</td></tr>
+      <tr><td>DESIGN.md</td><td>1</td><td>High</td><td>Migrate to <code>DESIGN.html</code> with machine-readable token data in a <code>&lt;script type="application/json"&gt;</code> block</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="dependency-chain">
+  <h2>Dependency Chain</h2>
+  <pre><code>Sprint 0 → Sprint 1 → Sprint 2 → Sprint 3</code></pre>
+  <p>Strictly sequential. Each sprint builds on the output of the previous one.</p>
+</section>
+
+<section id="deliverables">
+  <h2>Phase Deliverables</h2>
+  <ul>
+    <li><code>Docs/scripts/convert-md-to-html.mjs</code> — markdown-to-HTML converter using <code>markdown-it</code></li>
+    <li>59+ HTML files replacing all markdown originals</li>
+    <li>All <code>index.html</code> navigation pages at epic, phase, and root levels</li>
+    <li>Breadcrumb <code>&lt;nav&gt;</code> on every page</li>
+    <li>Zero remaining <code>.md</code> files in <code>Docs/</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Phase 1: Bulk Migration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

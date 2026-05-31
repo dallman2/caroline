@@ -129,6 +129,7 @@ services:
       - "${ASCENT_HOST_PORT:-5080}:80"
     labels:
       service_name: "caroline-ascent"
+      com.docker.compose.project: "caroline-app"
     networks:
       - caroline-app
 
