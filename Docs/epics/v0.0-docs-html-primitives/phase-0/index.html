@@ -3,115 +3,40 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Phase 0: Primitives — v0.0 Docs HTML Primitives</title>
-<style>
-  :root {
-    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
-    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    --radius: 6px; --unit: 8px;
-  }
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  html { font-size: 18px; }
-  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
-  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
-  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
-  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  p { margin-bottom: var(--unit); }
-  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
-  li { margin-bottom: var(--unit); }
-  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
-  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
-  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
-  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
-  td { font-size: 16px; }
-  [data-status="completed"] { color: var(--success); }
-  [data-status="active"] { color: var(--accent); }
-  [data-status="planned"] { color: var(--text-muted); }
-  [data-status="blocked"] { color: var(--danger); }
-  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
-  .breadcrumb a { color: var(--accent); }
-  .breadcrumb [aria-current="page"] { color: var(--text); }
-  .dep-table td:first-child { white-space: nowrap; }
-  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 36px; } h2 { font-size: 20px; } }
-</style>
+<title>Phase 0 — v0.0-docs-html-primitives</title>
+<link rel="stylesheet" href="../../../css/docs-base.css">
 </head>
 <body>
-
-<article data-doc-type="phase-index" data-epic="v0.0-docs-html-primitives" data-phase="0" data-status="planned">
-
-<header>
-  <h1>Phase 0: Primitives</h1>
-</header>
-
-<section id="objective">
-  <h2>Objective</h2>
-  <p>Build the CSS design system, HTML semantic schema, boilerplate templates, and JavaScript toolchain scripts that all subsequent phases depend on. This phase establishes the entire foundation — nothing else in this epic can proceed without it.</p>
-</section>
+<article data-doc-type="phase-index" data-epic="v0.0-docs-html-primitives" data-phase="0" data-status="active">
+<header><h1>Phase 0</h1></header>
 
 <section id="sprints">
   <h2>Sprints</h2>
-
-  <table class="dep-table">
-    <thead>
-      <tr><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a href="sprint-0-css-design-system/">Sprint 0</a></td>
+  <table>
+    <thead><tr><th>Sprint</th><th>Name</th><th>Status</th></tr></thead>
+    <tbody><tr>
+        <td><a href="sprint-0-css-design-system/sprint.html">Sprint 0</a></td>
         <td>CSS Design System</td>
-        <td data-status="planned">Planned</td>
-        <td>—</td>
+        <td data-status="completed">Completed</td>
       </tr>
-      <tr>
-        <td><a href="sprint-1-html-schema-templates/">Sprint 1</a></td>
-        <td>HTML Schema &amp; Templates</td>
-        <td data-status="planned">Planned</td>
-        <td>Sprint 0 (templates use CSS classes)</td>
+<tr>
+        <td><a href="sprint-1-html-schema-templates/sprint.html">Sprint 1</a></td>
+        <td>HTML Schema & Templates</td>
+        <td data-status="completed">Completed</td>
       </tr>
-      <tr>
-        <td><a href="sprint-2-js-toolchain/">Sprint 2</a></td>
+<tr>
+        <td><a href="sprint-2-js-toolchain/sprint.html">Sprint 2</a></td>
         <td>JS Toolchain</td>
-        <td data-status="planned">Planned</td>
-        <td>Sprint 1 (scripts reference schema)</td>
-      </tr>
-    </tbody>
+        <td data-status="completed">Completed</td>
+      </tr></tbody>
   </table>
 </section>
 
-<section id="dependency-chain">
-  <h2>Dependency Chain</h2>
-  <pre><code>Sprint 0 (CSS) → Sprint 1 (Schema + Templates) → Sprint 2 (Scripts)</code></pre>
-  <p>Strictly sequential. Each sprint produces artifacts that the next one consumes.</p>
-</section>
-
-<section id="deliverables">
-  <h2>Phase Deliverables</h2>
-  <ul>
-    <li><code>Docs/css/docs-base.css</code> — CSS custom properties for full Aperture palette, typography, spacing, shadows, radii; light + dark mode via <code>prefers-color-scheme</code></li>
-    <li><code>Docs/css/docs-print.css</code> — print-optimized stylesheet</li>
-    <li><code>Docs/css/docs-schema.js</code> — shared validation module defining expected HTML structure for all artifact types</li>
-    <li><code>Docs/templates/</code> — boilerplate HTML templates for 7 artifact types: sprint-plan, epic-overview, epic-backlog, risk-registry, audit, reference, retrospective</li>
-    <li><code>Docs/scripts/query-open-tasks.mjs</code> — extracts unchecked tasks across all docs</li>
-    <li><code>Docs/scripts/validate-docs.mjs</code> — validates HTML structure, data attributes, links</li>
-    <li><code>Docs/scripts/generate-index.mjs</code> — regenerates all index.html navigation pages</li>
-    <li><code>Docs/scripts/mark-tasks-complete.mjs</code> — flips checkboxes given a task-ID manifest</li>
-    <li><code>Docs/scripts/serve.mjs</code> — static file server on localhost:4040</li>
-    <li><code>Docs/index.html</code> — root navigation entry point</li>
-    <li>Vitest suites for all 5 scripts</li>
-  </ul>
-</section>
-
 <nav class="breadcrumb" aria-label="Breadcrumb">
-  <a href="../index.html">v0.0 Docs HTML Primitives</a>
+  <a href="../index.html">v0.0-docs-html-primitives</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Phase 0: Primitives</span>
+  <span aria-current="page">Phase 0</span>
 </nav>
-
 </article>
-
 </body>
 </html>

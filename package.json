@@ -22,6 +22,7 @@
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.5.0",
     "ioredis-mock": "^8.13.1",
+    "linkedom": "^0.18.12",
     "supertest": "^7.2.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.59.2",

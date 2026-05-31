@@ -4,41 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Phase 1: Bulk Migration — v0.0 Docs HTML Primitives</title>
-<style>
-  :root {
-    --bg: #16171d; --surface: #1f2028; --text: #f3f4f6; --text-muted: #9ca3af;
-    --border: #2e303a; --accent: #c084fc; --success: #44ff44; --danger: #ff4444;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    --radius: 6px; --unit: 8px;
-  }
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  html { font-size: 18px; }
-  body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.45; max-width: 1126px; margin: 0 auto; padding: calc(var(--unit) * 4); }
-  h1 { font-size: 56px; line-height: 1.18; margin-bottom: calc(var(--unit) * 4); }
-  h2 { font-size: 24px; line-height: 1.18; margin: calc(var(--unit) * 4) 0 calc(var(--unit) * 2); padding-bottom: var(--unit); border-bottom: 1px solid var(--border); }
-  h3 { font-size: 20px; margin: calc(var(--unit) * 3) 0 var(--unit); color: var(--accent); }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  p { margin-bottom: var(--unit); }
-  ul, ol { margin: calc(var(--unit) * 2) 0 calc(var(--unit) * 2) calc(var(--unit) * 3); }
-  li { margin-bottom: var(--unit); }
-  code { font-family: var(--mono); font-size: 14px; background: var(--surface); padding: 2px 6px; border-radius: var(--radius); border: 1px solid var(--border); }
-  pre { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--unit); overflow-x: auto; margin: var(--unit) 0; }
-  pre code { background: none; border: none; padding: 0; }
-  table { width: 100%; border-collapse: collapse; margin: calc(var(--unit) * 2) 0; }
-  th, td { text-align: left; padding: var(--unit); border: 1px solid var(--border); }
-  th { background: var(--surface); font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
-  td { font-size: 16px; }
-  [data-status="completed"] { color: var(--success); }
-  [data-status="active"] { color: var(--accent); }
-  [data-status="planned"] { color: var(--text-muted); }
-  [data-status="blocked"] { color: var(--danger); }
-  .breadcrumb { font-size: 14px; color: var(--text-muted); margin-top: calc(var(--unit) * 6); padding-top: calc(var(--unit) * 2); border-top: 1px solid var(--border); }
-  .breadcrumb a { color: var(--accent); }
-  .breadcrumb [aria-current="page"] { color: var(--text); }
-  @media (max-width: 768px) { body { padding: calc(var(--unit) * 2); } h1 { font-size: 36px; } h2 { font-size: 20px; } }
-</style>
+<link rel="stylesheet" href="../../../css/docs-base.css">
 </head>
 <body>
 
