@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP Agent Discovery & Integration Protocol — architecture</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="architecture" data-status="active">
+
+<header>
+  <h1>MCP Agent Discovery & Integration Protocol</h1>
+  
+</header>
+
+<p>This document outlines the v1 integration specification for Synthetic Agents (headless clients) connecting to Caroline. It relies entirely on the open-source  <strong>Model Context Protocol (MCP)</strong> , adopting it exactly as-is without requiring custom primitives for v1.</p>
+<p>In this topology, <strong>Caroline acts as the MCP Server</strong> and the external synthetic agent (e.g., a local OpenHands instance, Cursor, or a Jira sync-bot) acts as the  <strong>MCP Client</strong> .</p>
+<section id="authentication-and-the-handshake"><h2 id="authentication-and-the-handshake">1. Authentication &amp; The Handshake</h2>
+<p>Because v1 relies on single-use, expiring JWT links for access control, the “Human Blessing” is handled out-of-band (a human generates the link and passes it to the agent).</p>
+<ol>
+<li><strong>Connection &amp; Auth:</strong> The external agent opens an SSE (Server-Sent Events) connection to Caroline’s Agentic API Gateway at <code>GET /lobby/{id}/mcp/sse</code>.</li>
+<li><strong>JWT Validation:</strong> The agent passes the single-use JWT invite link in the HTTP <code>Authorization</code> header.</li>
+<li><strong>Upgrade:</strong> If the JWT is valid and the lobby capacity (max 4 agents) has not been reached, Caroline upgrades the connection and responds with a unique <code>POST</code> endpoint for the agent to send its JSON-RPC messages. A persistent <code>lobby_membership</code> record is created for the agent.</li>
+</ol>
+</section><section id="rationale"><h2 id="rationale">2. Initialization &amp; Intent (The “Rationale”)</h2>
+<p>Once connected, the agent must declare its identity and intent using standard MCP initialization fields.</p>
+<ol>
+<li><strong>The Request:</strong> The agent sends an <code>initialize</code> JSON-RPC message.</li>
+<li><strong>The Rationale Payload:</strong> To maintain transparency with the humans in the lobby, the agent <em>must</em> include a human-readable justification in the metadata payload.
+<ul>
+<li><em>Example:</em> <code>clientInfo: { name: "JiraBot", version: "1.0", metadata: { justification: "JiraBot needs access to list nodes to sync tickets mentioned on the whiteboard." } }</code></li>
+</ul>
+</li>
+<li><strong>The UI Toast:</strong> Caroline broadcasts this intent to the Human Edge UI. Humans see an active roster indicating:  <em>“Agent Joined: JiraBot - Purpose: Syncing tickets”</em> .</li>
+<li><strong>Capability Enforcement:</strong> Caroline responds with the <code>InitializeResult</code>. Crucially, Caroline enforces the v1 read-only constraint here by returning a <code>capabilities</code> object that exposes <code>resources</code> and <code>resourceTemplates</code>, but explicitly <strong>omits</strong> <code>tools</code>.</li>
+</ol>
+</section><section id="the-projection-layer-and-subscriptions"><h2 id="the-projection-layer-and-subscriptions">3. The Projection Layer &amp; Subscriptions</h2>
+<p>In a real-time CRDT environment, polling is an anti-pattern, and forcing agents to parse raw Automerge ledgers is a massive integration blocker. Caroline uses MCP’s <code>Resources</code> primitive to solve both problems.</p>
+<ol>
+<li><strong>Discovery:</strong> The agent sends a <code>resources/list</code> request. Caroline responds with available data URIs (e.g., <code>board://lobby-xyz/nodes</code>, <code>board://lobby-xyz/transcript</code>).</li>
+<li><strong>Subscription:</strong> The agent sends a <code>resources/subscribe</code> request for the <code>nodes</code> URI.</li>
+<li><strong>The Projection Event Loop:</strong> * When a human mutates the canvas or the Distiller commits a patch, the Automerge document updates.
+<ul>
+<li>Caroline’s backend intercepts this update and acts as a  <strong>State Projection Layer</strong> . It squashes the CRDT ledger, strips away the tombstone history, and serializes the current canvas state into a clean, flat JSON array of nodes and edges.</li>
+<li>Caroline pushes this flat JSON to the agent via a standard MCP <code>notifications/resources/updated</code> event over the SSE channel.</li>
+<li><em>Result:</em> The agent remains strictly reactive and receives instantly parsable JSON, entirely ignorant of the underlying CRDT complexity.</li>
+</ul>
+</li>
+</ol>
+</section><section id="lifecycle-and-revocation-the-kill-switch"><h2 id="lifecycle-and-revocation-the-kill-switch">4. Lifecycle &amp; Revocation (The Kill Switch)</h2>
+<p>Agent discovery includes the right to revoke access instantly.</p>
+<p>Because the initial connection generated a <code>lobby_membership</code> record, human admins can view the agent in the “Active Agents” UI sidebar. If an admin clicks “Kick,” Caroline destroys the <code>lobby_membership</code> record and instantly drops the SSE TCP connection, severing the agent’s access to the firehose.</p>
+</section><section id="deferred-capabilities-v1-1-write-access"><h2 id="deferred-capabilities-v1-1-write-access">5. Deferred Capabilities (v1.1 Write-Access)</h2>
+<p>In v1, tools are omitted from the handshake. Once v1.1 introduces write-access and conflict resolution, Caroline will expose MCP <code>tools</code> to trusted agents.</p>
+<p>Future tools will likely include:</p>
+<ul>
+<li><code>submit_mutation_request(node_id, proposed_content)</code>: Allows the agent to propose a board change (which the Distiller/backend arbitrates).</li>
+<li><code>propose_new_node(content, semantic_neighbor_id)</code>: Allows the agent to draft a new idea on the board.</li>
+<li><code>ask_question_on_node(node_id, question)</code>: An asynchronous tool that places a visual “Question” badge on a specific node in the human UI, allowing the agent to request clarification without firing a blocking toast notification.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">MCP Agent Discovery & Integration Protocol</span>
+</nav>
+
+</article>
+
+</body>
+</html>

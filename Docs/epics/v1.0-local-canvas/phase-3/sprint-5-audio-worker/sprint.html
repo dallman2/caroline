@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: Decoupled Audio Worker & Client VAD — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="5" data-status="completed">
+
+<header>
+  <h1>Sprint 5: Decoupled Audio Worker & Client VAD</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 5</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>To resolve the CPU bottlenecks and latency issues of the current audio pipeline, we are moving silence detection (VAD) to the client and decoupling the audio decoding/transcription logic into a dedicated, scalable Node.js worker service. This ensures the main Express API remains responsive under load while maintaining a unified TypeScript ecosystem.</p>
+</section><section id="rationale"><h2 id="rationale">Rationale</h2>
+<p>The previous architecture spawned an <code>ffmpeg</code> child process for every 4-second audio chunk, which saturated the host OS and blocked the main Node.js event loop. By moving silence gating to the frontend, we drastically reduce incoming data volume. By moving the decoding pipeline to a dedicated worker, we isolate the remaining CPU-bound work from the core API.</p>
+<p>Detailed routing diagrams can be found in <a href="./audio-topology.html">Audio Topology</a>.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li><strong>Client-Side:</strong> Implement Voice Activity Detection (VAD) before the WebRTC/WebSocket transport to drop silent frames early.</li>
+<li><strong>Infrastructure:</strong> Create a new <code>apps/audio-worker</code> package in the monorepo.</li>
+<li><strong>Backend:</strong> Migrate the Mediasoup/WebRTC ingestion and AssemblyAI streaming logic to the new worker. The main backend will only handle signaling and room state.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<h3 id="client-side-vad-voice-activity-detection">1. Client-Side VAD (Voice Activity Detection)</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>VAD Implementation:</strong> Integrate a robust VAD mechanism into the frontend <code>useTranscription</code> hook. (Implemented in <code>TranscriptionService.ts</code>).</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>Speech Gating:</strong> Modify the local audio pipeline so that the Mediasoup <code>Producer</code> only sends RTP packets when speech is actively detected.</li>
+</ul>
+<h3 id="audio-worker-infrastructure-apps-audio-worker">2. Audio Worker Infrastructure (<code>apps/audio-worker</code>)</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Package Setup:</strong> Scaffold a new Node.js application <code>apps/audio-worker</code> utilizing the standard shared configurations.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Dockerization:</strong> Create a <code>Dockerfile</code> for the new worker and add it to <code>docker-compose.yml</code> and <code>docker-compose.dev.yml</code> as <code>caroline-audio-worker</code>.</li>
+</ul>
+<h3 id="pipeline-migration-and-refactor">3. Pipeline Migration &amp; Refactor</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>Ingress Migration:</strong> Move the <code>TranscriptionManager</code> and related Mediasoup routing logic from the main backend into the <code>audio-worker</code>.</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>In-Memory Decoding:</strong> Replace the <code>ffmpeg</code> child processes with an in-memory native Node.js Opus decoder.</li>
+<li data-task-id="3.3"><input checked type="checkbox"> <strong>Real-Time Streaming:</strong> Refactor the <code>AssemblyAIProvider</code> to use the AssemblyAI Real-Time WebSocket API.</li>
+</ul>
+<h3 id="integration-and-routing">4. Integration &amp; Routing</h3>
+<ul>
+<li data-task-id="4.1"><input checked type="checkbox"> <strong>Signaling Handshake:</strong> Ensure the main backend still handles initial authentication and WebRTC signaling, but routes the actual media transport establishment to the <code>audio-worker</code>.</li>
+<li data-task-id="4.2"><input checked type="checkbox"> <strong>Egress (SSE):</strong> Ensure the transcribed text emitted by the <code>audio-worker</code> is correctly piped back to the main backend’s Redis Stream or directly broadcast to the SSE service for client delivery.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> <strong>Decoupled Architecture:</strong> The main backend (<code>apps/backend</code>) no longer spawns <code>ffmpeg</code> processes or decodes audio.</li>
+<li><input checked type="checkbox"> <strong>Client Gating:</strong> Network inspection shows that audio packets are only sent from the browser when the user is actively speaking.</li>
+<li><input checked type="checkbox"> <strong>Latency Benchmark:</strong> The end-to-end latency (from speech ending to the transcript appearing via SSE) is reduced to &lt; 1.5 seconds, thanks to the Real-Time API integration.</li>
+<li><input checked type="checkbox"> <strong>Observability (Tempo/Mimir):</strong>
+<ul>
+<li><input checked type="checkbox"> <strong>Tracing:</strong> <code>initTracer</code> is called, enabling distributed tracing via Tempo.</li>
+<li><input checked type="checkbox"> <strong>Metrics:</strong> <code>/metrics</code> endpoint is exposed with counters for RTP packets and histograms for decoding latency.</li>
+<li><input checked type="checkbox"> <strong>Dashboard:</strong> Dedicated “Audio Worker Overview” dashboard added to the observability stack.</li>
+</ul>
+</li>
+<li><input checked type="checkbox"> <strong>Smoke Test:</strong> The full pipeline (<code>Mic -&gt; Client VAD -&gt; Audio Worker -&gt; AssemblyAI -&gt; Backend -&gt; SSE -&gt; UI</code>) functions without errors in the local Docker environment.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.5: Decoupled Audio Worker & Client VAD</span>
+</nav>
+
+</article>
+
+</body>
+</html>

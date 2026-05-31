@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Transport Controls & Video — Phase 6 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="1" data-status="active">
+
+<header>
+  <h1>Sprint 1: Transport Controls & Video</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 6 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Give users real control over what media is captured and transmitted — adding video alongside audio, replacing the destructive stop/start cycle with a lightweight mute toggle, and introducing the room-wide “Off-the-Record” safety mechanism.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>The current transcription flow (<code>useTranscription.ts</code>) auto-starts on lobby mount and the only way to stop is full teardown: close WebRTC transport, close SSE, destroy AudioContext. Resuming requires a multi-second reconnect cycle through mediasoup transport creation + SSE reconnection. A mute/pause model is instant — <code>MediaStreamTrack.enabled = false</code> is sub-millisecond.</p>
+<p>Video was promised in the epic spec (<code>epic-overview.md:21</code>) as peer-to-peer communication independent of transcription. The backend WebRTC signaling (<code>routes/webrtc.routes.ts</code>) already supports VP8 video produce/consume — only the client-side capture and rendering are missing.</p>
+<p>Global Mute (“Off-the-Record”) was specified in <code>epic-overview.md:30</code> as a room-wide safety mechanism requiring <em>all</em> active users to consent before transcription resumes. The 30-second disconnect expiration prevents permanently deadlocked rooms when a consenting user leaves.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><strong>Video capture &amp; rendering</strong>: <code>getUserMedia</code> with video constraints (640x480 per spec), WebRTC video producer via existing mediasoup send transport, sidebar <code>VideoPanel</code> component showing self-view + peer tiles</li>
+<li><strong>Per-user mute toggle</strong>: Replace START_TRANSCRIPTION / STOP_TRANSCRIPTION button with mute/unmute; modify <code>useTranscription</code> to pause/resume <code>MediaStreamTrack</code> without destroying transport or SSE connection; volume meter responds to mute state</li>
+<li><strong>Global mute backend</strong>: State machine tracking mute initiator, consent status per user, 30s disconnect expiration; SSE broadcast of <code>lobby:mute-requested</code> and <code>lobby:unmuted</code> events</li>
+<li><strong>Global mute UI</strong>: In-chrome <code>GlobalMuteBanner</code> component — shows mute state, consent button for non-initiating users, consent progress indicator (N/M consented), mute initiator identifier</li>
+<li><strong>Video device selection</strong>: Add video input device to <code>SettingsDialog</code> (pairs with existing audio device selector in <code>AudioDeviceContext</code>)</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Screen sharing</li>
+<li>Video layouts (grid view, speaker view, active-speaker detection)</li>
+<li>Recording / session capture</li>
+<li>Video quality controls / bandwidth adaptation</li>
+<li>E2E encryption of media streams</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Frontend</strong>: React 19, existing <code>TranscriptionService</code> (rename to <code>MediaService</code>), mediasoup-client <code>Device</code> + <code>Transport</code> classes, <code>navigator.mediaDevices.getUserMedia</code>, <code>MediaStreamTrack.enabled</code></li>
+<li><strong>Backend</strong>: Existing <code>WebRtcService</code> (<code>apps/backend/src/services/webrtc.service.ts</code>), <code>SseService</code> (<code>apps/backend/src/services/sse.service.ts</code>), Express routes</li>
+<li><strong>State</strong>: In-memory mute state machine on backend (no database persistence needed — mute does not survive lobby restart), SSE for real-time broadcast</li>
+<li><strong>No new dependencies</strong></li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<h3 id="video-transport">1. Video Transport</h3>
+<ul>
+<li data-task-id="1.1"><input type="checkbox"> <p>[ ] <strong>Task 1.1 — Add video capture to MediaService</strong></p>
+<ul>
+<li>File: <code>apps/web/src/services/transcription/TranscriptionService.ts</code> (rename to <code>MediaService.ts</code>)</li>
+<li>Add <code>getUserMedia</code> with <code>video: { width: 640, height: 480, frameRate: 15 }</code> constraint alongside audio</li>
+<li>Store video track and audio track separately</li>
+<li>Update class name and exports; update all imports across web app</li>
+</ul>
+</li>
+<li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 1.2 — Produce video via mediasoup</strong></p>
+<ul>
+<li>In <code>MediaService</code>: after audio producer is created, create a second producer for the video track via the same send transport</li>
+<li>Call <code>transport.produce({ track: videoTrack, codecOptions: { videoGoogleStartBitrate: 300 } })</code></li>
+<li>Handle video producer lifecycle (pause/resume/close) in sync with audio</li>
+</ul>
+</li>
+<li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 1.3 — Unify VideoPanel into ParticipantsSidebar</strong></p>
+<ul>
+<li>File: <code>apps/web/src/components/lobby/ParticipantsSidebar.tsx</code> + <code>ParticipantsSidebar.module.css</code></li>
+<li>Merge VideoPanel functionality into the existing ParticipantsSidebar (16.25rem width). Delete <code>VideoPanel.tsx</code> and <code>VideoPanel.module.css</code>.</li>
+<li>Per-participant conditional rendering: participants with video enabled show a video tile (self: <code>&lt;video&gt;</code> with <code>srcObject</code>; peers: placeholder stubs for future remote consume). Participants without video show a text row with <code>StatusDot</code>, name, and metadata.</li>
+<li>Self always first in the list. Global mute overlay (<code>OFF THE RECORD</code>) covers video tile when active.</li>
+<li>LobbyView layout becomes 3-panel: <code>ParticipantsSidebar | CanvasArea | TranscriptSidebar</code>.</li>
+<li><strong>Out-of-scope</strong>: Remote peer video consumption (consuming incoming mediasoup video producers). Peer tiles remain stubs. This is deferred to Sprint 4 (Task 4.12) where real participant presence data is wired in.</li>
+</ul>
+</li>
+<li data-task-id="1.4"><input type="checkbox"> <p>[ ] <strong>Task 1.4 — Video device selection in SettingsDialog</strong></p>
+<ul>
+<li>File: <code>apps/web/src/components/settings/SettingsDialog.tsx</code></li>
+<li>Add video input device enumeration via <code>navigator.mediaDevices.enumerateDevices()</code> (filter <code>videoinput</code> kind)</li>
+<li>Select dropdown matching existing audio device pattern</li>
+<li>Persist selected video device ID to localStorage (<code>caroline:selectedVideoDeviceId</code>)</li>
+<li>Apply selected device on next <code>getUserMedia</code> call</li>
+</ul>
+</li>
+</ul>
+<h3 id="per-user-mute">2. Per-User Mute</h3>
+<ul>
+<li data-task-id="2.1"><input type="checkbox"> <p>[ ] <strong>Task 1.5 — Refactor start/stop to mute/unmute in useTranscription</strong></p>
+<ul>
+<li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
+<li>Replace <code>startRecording()</code> / <code>stopRecording()</code> with <code>toggleMute()</code> / <code>setMuted(boolean)</code></li>
+<li>Mute: set <code>audioTrack.enabled = false</code>, keep WebRTC transport and SSE connection alive, set <code>isRecording = false</code> (UI distinction: “muted” vs “recording”)</li>
+<li>Unmute: set <code>audioTrack.enabled = true</code>, set <code>isRecording = true</code></li>
+<li>Remove transport teardown from old <code>stopRecording</code>; transport lifecycle becomes: create on mount, destroy on unmount only</li>
+</ul>
+</li>
+<li data-task-id="2.2"><input type="checkbox"> <p>[ ] <strong>Task 1.6 — Update TranscriptSidebar mute button</strong></p>
+<ul>
+<li>File: <code>apps/web/src/components/lobby/TranscriptSidebar.tsx</code></li>
+<li>Replace START_TRANSCRIPTION / STOP_TRANSCRIPTION <code>Button</code> with mute/unmute toggle</li>
+<li>Button states: “MUTE” (mic icon, recording) ↔ “UNMUTE” (mic-off icon, muted)</li>
+<li>Remove <code>loadingStatus</code> progress indicator (no reconnect delay)</li>
+<li>Volume meter shows zero / flat line when muted</li>
+</ul>
+</li>
+<li data-task-id="2.3"><input type="checkbox"> <p>[ ] <strong>Task 1.7 — Global mute overrides per-user mute</strong></p>
+<ul>
+<li>When global mute is active, all local tracks are force-muted regardless of per-user toggle</li>
+<li>Per-user mute button shows disabled/locked state during global mute</li>
+<li>On global unmute, restore each user’s per-user mute preference</li>
+</ul>
+</li>
+</ul>
+<h3 id="global-mute-off-the-record">3. Global Mute (Off-the-Record)</h3>
+<ul>
+<li data-task-id="3.1"><input type="checkbox"> <p>[ ] <strong>Task 1.8 — Backend mute state machine</strong></p>
+<ul>
+<li>File: <code>apps/backend/src/services/mute.service.ts</code> (new)</li>
+<li>State machine per lobby: <code>idle</code> | <code>muted</code> | <code>awaiting_consent</code></li>
+<li><code>initiateMute(lobbyId, userId)</code>: transition to <code>muted</code>, record initiator, broadcast <code>lobby:mute-requested</code> via SSE</li>
+<li><code>requestUnmute(lobbyId, userId)</code>: transition to <code>awaiting_consent</code>, track consent per user, broadcast consent progress</li>
+<li><code>registerConsent(lobbyId, userId)</code>: mark user as consented; when ALL active users have consented → transition to <code>idle</code>, broadcast <code>lobby:unmuted</code></li>
+<li>Disconnect handler: when user disconnects, remove from consent tracking; if all remaining users have consented, unmute</li>
+<li>30s expiration: on transition to <code>awaiting_consent</code>, set a timer; if timer fires and not all users have consented, expire stale consent entries for disconnected users, re-evaluate</li>
+</ul>
+</li>
+<li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 1.9 — Backend mute routes</strong></p>
+<ul>
+<li>File: <code>apps/backend/src/routes/mute.routes.ts</code> (new)</li>
+<li><code>POST /api/v1/lobby/:id/mute</code> — body: <code>{}</code>, authenticated. Initiates global mute. Returns <code>{ status: 'muted', initiator: userId }</code></li>
+<li><code>POST /api/v1/lobby/:id/unmute</code> — body: <code>{ action: 'request' | 'consent' }</code>. <code>request</code> starts consent flow; <code>consent</code> registers user consent. Returns <code>{ status, consented: [...], remaining: [...] }</code></li>
+<li><code>GET /api/v1/lobby/:id/mute/status</code> — returns current mute state: <code>{ muted, awaitingConsent, initiatorId, consentedUserIds, pendingUserIds }</code></li>
+</ul>
+</li>
+<li data-task-id="3.3"><input type="checkbox"> <p>[ ] <strong>Task 1.10 — SSE broadcast integration</strong></p>
+<ul>
+<li>In <code>MuteService</code>: after each state transition, call <code>SseService.broadcast(lobbyId, event, payload)</code></li>
+<li>Events: <code>lobby:mute-requested { initiatorId }</code>, <code>lobby:unmute-requested { requesterId }</code>, <code>lobby:consent-update { consented, pending }</code>, <code>lobby:unmuted {}</code></li>
+<li><code>SseService</code>: add generic <code>broadcast(type, payload)</code> method if not already present</li>
+</ul>
+</li>
+<li data-task-id="3.4"><input type="checkbox"> <p>[ ] <strong>Task 1.11 — Frontend GlobalMuteBanner component</strong></p>
+<ul>
+<li>File: <code>apps/web/src/components/lobby/GlobalMuteBanner.tsx</code> + <code>GlobalMuteBanner.module.css</code></li>
+<li>In-chrome banner at top of <code>LobbyView</code> (below Header, spanning full width)</li>
+<li>States:
+<ul>
+<li><code>muted</code>: shows red/orange banner — “Off the Record — Transcription paused by [initiator name]” with “Request Unmute” button</li>
+<li><code>awaiting_consent</code>: shows yellow banner — “Resume requested — N/M consented” with “Consent” button for users who haven’t consented yet</li>
+<li><code>idle</code>: hidden</li>
+</ul>
+</li>
+<li>Listens to SSE events via existing SSE connection (extend <code>useTranscription</code> or create <code>useMute</code> hook)</li>
+</ul>
+</li>
+<li data-task-id="3.5"><input type="checkbox"> <p>[ ] <strong>Task 1.12 — useMute hook</strong></p>
+<ul>
+<li>File: <code>apps/web/src/hooks/useMute.ts</code> (new)</li>
+<li>Connects to SSE mute events, manages <code>muteState</code> (idle, muted, awaitingConsent), consented list, pending list</li>
+<li>Exposes: <code>muteState</code>, <code>initiateMute()</code>, <code>requestUnmute()</code>, <code>consent()</code></li>
+<li>Calls mute endpoints via <code>apiClient</code></li>
+</ul>
+</li>
+</ul>
+<h3 id="integration">4. Integration</h3>
+<ul>
+<li data-task-id="4.1"><input type="checkbox"> <p>[ ] <strong>Task 1.13 — Wire GlobalMuteBanner + mute state into LobbyView</strong></p>
+<ul>
+<li>File: <code>apps/web/src/views/LobbyView.tsx</code></li>
+<li>Render <code>GlobalMuteBanner</code> between Header and the three-panel layout</li>
+<li>Pass mute state down to <code>TranscriptSidebar</code> (to show disabled state on per-user mute button) and <code>ParticipantsSidebar</code> (to show “OFF THE RECORD” overlay on video tiles)</li>
+<li>Handle mute state from <code>useMute</code> hook</li>
+</ul>
+</li>
+<li data-task-id="4.2"><input type="checkbox"> <p>[ ] <strong>Task 1.14 — Wire mute state into MediaService</strong></p>
+<ul>
+<li><code>MediaService</code> listens to global mute state: when globally muted, force-disable all media tracks</li>
+<li>Restore per-user mute preferences on global unmute</li>
+</ul>
+</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input type="checkbox"> Self-view video tile renders inside ParticipantsSidebar when camera permission is granted</li>
+<li><input type="checkbox"> Video device selector in Settings persists selection and applies on next lobby join</li>
+<li><input type="checkbox"> Mute button pauses audio track; volume meter drops to zero within 100ms; unmute resumes without reconnection delay</li>
+<li><input type="checkbox"> Global mute: initiating user triggers banner on all connected clients showing initiator name</li>
+<li><input type="checkbox"> Global mute consent: all users consent → banner disappears, transcription resumes; partial consent shows progress</li>
+<li><input type="checkbox"> Stale consent expires after 30s of user disconnect, unblocking the room</li>
+<li><input type="checkbox"> Per-user mute button is disabled/frozen during global mute; restores on unmute</li>
+<li><input type="checkbox"> Audio transport is NOT destroyed during mute — only track-level pause</li>
+<li><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (mute routes)</li>
+<li><input type="checkbox"> <code>pnpm --filter @caroline/web test --run</code> passes (ParticipantsSidebar includes video tile, GlobalMuteBanner smoke tests)</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 6.1: Transport Controls & Video</span>
+</nav>
+
+</article>
+
+</body>
+</html>

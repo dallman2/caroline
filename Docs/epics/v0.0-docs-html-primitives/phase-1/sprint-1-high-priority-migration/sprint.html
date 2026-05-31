@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: High-Priority Migration — Phase 1 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="1" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: High-Priority Migration</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 1 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Convert the highest-value documents to HTML using the converter script from Sprint 0: all ~27 sprint READMEs, both epic overviews, and <code>DESIGN.md</code>. Manually review each output to populate <code>data-files</code> attributes, verify auto-derived task IDs, and fix section mapping errors. Update the <code>docs-base.test.ts</code> to parse <code>DESIGN.html</code> instead of <code>DESIGN.md</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Sprint READMEs are the core task-data source — they contain all the checkboxes and file references that feed <code>query-open-tasks.mjs</code> and <code>mark-tasks-complete.mjs</code>. Epic overviews are cross-reference targets that feed <code>generate-index.mjs</code> with phase/sprint tables. <code>DESIGN.md</code> is the design token source of truth that feeds the CSS test suite. Converting these first unblocks the toolchain for the remaining migration in Sprint 2.</p>
+  <p>The converter script produces structurally valid HTML, but since the original markdown has no <code>data-*</code> attributes, each output needs manual review to:</p>
+  <ul>
+    <li>Verify auto-derived <code>data-task-id</code> values match the intended section numbering</li>
+    <li>Populate <code>data-files</code> with the actual file paths referenced in the task prose</li>
+    <li>Fix section mapping where markdown headings don't cleanly map to template sections</li>
+    <li>Correct any breadcrumb link targets</li>
+  </ul>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>27 sprint READMEs converted and reviewed across v1.0-local-canvas and v1.2-ascent-landing</li>
+      <li>2 epic overviews (v1.0-local-canvas, v1.2-ascent-landing) converted and reviewed</li>
+      <li><code>DESIGN.md</code> → <code>DESIGN.html</code> with <code>&lt;script type="application/json"&gt;</code> token data block</li>
+      <li><code>docs-base.test.ts</code> updated to parse <code>DESIGN.html</code> instead of <code>DESIGN.md</code></li>
+      <li>All converted files pass <code>validate-docs.mjs</code></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Converting backlogs, risk registries, architecture, audits, references, or supplementary docs (Sprint 2)</li>
+      <li>Removing original <code>.md</code> files (Sprint 3)</li>
+      <li>Regenerating index pages (Sprint 3)</li>
+      <li>Populating <code>data-files</code> for tasks in non-sprint-plan docs (e.g. epic overview acceptance criteria — deferred until we add task checkboxes there)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Sprint READMEs</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Batch convert all sprint READMEs</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Run the converter on all 27 sprint README.md files:</p>
+        <ul>
+          <li>v1.0-local-canvas: phases 0–7, ~24 sprint READMEs</li>
+          <li>v1.2-ascent-landing: phase 1, ~3 sprint READMEs</li>
+        </ul>
+        <p>Each README.md in a sprint directory becomes <code>sprint.html</code> alongside it. The converter auto-derives <code>data-task-id</code> from section headers and wraps content in the sprint-plan template.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Manual review of all 27 sprint HTMLs</strong>
+        <data data-files="Docs/epics/v1.0-local-canvas/**/sprint.html Docs/epics/v1.2-ascent-landing/**/sprint.html"></data>
+        <p>For each converted sprint plan:</p>
+        <ul>
+          <li><strong>Task IDs:</strong> Verify auto-derived <code>data-task-id</code> values match the intended section numbering. Section "1. Foundation" with 3 checkboxes should produce 1.1, 1.2, 1.3. Fix any mismatches.</li>
+          <li><strong>File references:</strong> Read the task prose and populate <code>&lt;data data-files="..."&gt;</code> with the actual file paths mentioned.</li>
+          <li><strong>Section mapping:</strong> Verify "Objective" / "Rationale" / "Scope" / "Tech Stack" sections map to the correct template sections. Fix headings that got misclassified.</li>
+          <li><strong>Breadcrumbs:</strong> Verify both links resolve to existing pages.</li>
+          <li><strong>Status:</strong> If all checkboxes are checked, ensure <code>data-status="completed"</code> on the <code>&lt;article&gt;</code>.</li>
+        </ul>
+        <p>This is the largest manual step in Phase 1. Expected effort: ~15–20 minutes per sprint × 27 sprints ≈ 7–9 hours.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Epic Overviews</h3>
+  <ol>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Convert epic overviews</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs Docs/epics/v1.0-local-canvas/epic-overview.md Docs/epics/v1.2-ascent-landing/epic-overview.md"></data>
+        <p>Convert both epic overview markdown files to HTML:</p>
+        <ul>
+          <li><code>Docs/epics/v1.0-local-canvas/epic-overview.md</code> → <code>epic-overview.html</code></li>
+          <li><code>Docs/epics/v1.2-ascent-landing/epic-overview.md</code> → <code>epic-overview.html</code></li>
+        </ul>
+        <p>The converter maps the heading hierarchy to <code>&lt;section&gt;</code> elements with <code>id</code> attributes derived from heading text.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Manual review of epic overviews</strong>
+        <data data-files="Docs/epics/v1.0-local-canvas/epic-overview.html Docs/epics/v1.2-ascent-landing/epic-overview.html"></data>
+        <p>Verify both epic overviews:</p>
+        <ul>
+          <li>Scope tables (in-scope / out-of-scope) rendered correctly as <code>&lt;table&gt;</code> elements</li>
+          <li>Phase structure tables are machine-readable (rows with phase/sprint/name/status columns)</li>
+          <li>Component topology sections preserved with correct heading nesting</li>
+          <li>Acceptance criteria converted as <code>&lt;input type="checkbox"&gt;</code> items</li>
+          <li>Breadcrumbs link to the correct epic index</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. DESIGN.md</h3>
+  <ol>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Convert DESIGN.md → DESIGN.html and update test</strong>
+        <data data-files="DESIGN.md DESIGN.html Docs/css/docs-base.test.ts"></data>
+        <p>This is a manual conversion with special handling:</p>
+        <ul>
+          <li>Create <code>DESIGN.html</code> at the repository root as a <code>data-doc-type="reference"</code> document</li>
+          <li>Extract the YAML frontmatter's color palette and typography data into a <code>&lt;script type="application/json"&gt;</code> block for machine readability</li>
+          <li>Convert the prose sections (Palette, Typography, Spacing, Elevation) to semantic HTML</li>
+          <li>Update <code>Docs/css/docs-base.test.ts</code> to:
+            <ul>
+              <li>Parse <code>DESIGN.html</code> instead of <code>DESIGN.md</code></li>
+              <li>Read tokens from the <code>&lt;script type="application/json"&gt;</code> block instead of parsing YAML</li>
+              <li>Verify all tests still pass against the CSS custom properties</li>
+            </ul>
+          </li>
+        </ul>
+        <p>After this task, <code>DESIGN.md</code> is replaced by <code>DESIGN.html</code> and the CSS test suite uses the HTML source.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Conversion</td><td><code>node Docs/scripts/convert-md-to-html.mjs</code> (built in Sprint 0)</td></tr>
+      <tr><td>Validation</td><td><code>node Docs/scripts/validate-docs.mjs</code> (from Phase 0)</td></tr>
+      <tr><td>DESIGN token extraction</td><td>Manual JSON serialization of YAML frontmatter</td></tr>
+      <tr><td>Test update</td><td>Vitest (<code>Docs/css/docs-base.test.ts</code>)</td></tr>
+      <tr><td>Browsing</td><td><code>node Docs/scripts/serve.mjs</code> (localhost:4040) for visual review</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>All 27 sprint READMEs exist as <code>sprint.html</code> with correct <code>data-doc-type="sprint-plan"</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Every sprint plan passes <code>validate-docs.mjs</code></span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Every task item has a populated <code>data-files</code> attribute where the prose references a file path</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Both epic overviews exist as <code>epic-overview.html</code> with correct structure</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>DESIGN.html</code> exists with <code>&lt;script type="application/json"&gt;</code> token data block</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>docs-base.test.ts</code> parses <code>DESIGN.html</code> and all tests pass</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>query-open-tasks.mjs</code> correctly reports open tasks from the migrated sprint plans</span>
+      <code>node Docs/scripts/query-open-tasks.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 30 HTML files are browseable via <code>serve.mjs</code> with correct breadcrumb navigation</span>
+      <code>node Docs/scripts/serve.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1: Bulk Migration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: High-Priority Migration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

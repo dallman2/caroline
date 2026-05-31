@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Caroline Design System</title>
+<link rel="stylesheet" href="Docs/css/docs-base.css">
+<script type="application/json" id="design-tokens">
+{
+  "palette.primary.light": "#aa3bff",
+  "palette.primary.dark": "#c084fc",
+  "palette.surface.base.light": "#ffffff",
+  "palette.surface.base.dark": "#16171d",
+  "palette.surface.inset.light": "#f4f3ec",
+  "palette.surface.inset.dark": "#1f2028",
+  "palette.surface.overlay.light": "rgba(255, 255, 255, 0.8)",
+  "palette.surface.overlay.dark": "rgba(22, 23, 29, 0.8)",
+  "palette.text.headline.light": "#08060d",
+  "palette.text.headline.dark": "#f3f4f6",
+  "palette.text.body.light": "#6b6375",
+  "palette.text.body.dark": "#9ca3af",
+  "palette.border.light": "#e5e4e7",
+  "palette.border.dark": "#2e303a",
+  "palette.status.danger": "#ff4444",
+  "palette.status.success": "#44ff44",
+  "palette.status.info": "#2196F3",
+  "palette.aperture.white": "#E5E7E9",
+  "palette.aperture.green": "#5C6B4A",
+  "palette.aperture.rust": "#A85A32",
+  "palette.aperture.cyan": "#00AEEF",
+  "palette.aperture.orange": "#F37021",
+  "palette.aperture.grime": "#2B2D2F",
+  "typography.family.sans": "system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  "typography.family.mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+  "typography.size.h1": "56px",
+  "typography.size.h2": "24px",
+  "typography.size.body": "18px",
+  "typography.size.caption": "12px",
+  "typography.line-height.body": "1.45",
+  "typography.line-height.headline": "1.18",
+  "spacing.unit": "8px",
+  "spacing.container": "1126px",
+  "shadows.default": "rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px",
+  "shadows.dark": "rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px",
+  "radii.small": "4px",
+  "radii.medium": "6px",
+  "radii.large": "8px",
+  "radii.full": "9999px"
+}
+</script>
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="design-system">
+
+<header>
+  <h1>Caroline Design System</h1>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>Caroline is a collaborative workspace that blends infinite-canvas whiteboarding with real-time audio intelligence. The design system reflects a "Technical Humanism" — it is precise and performant, yet warm and approachable, set against a backdrop of industrial evolution and reclaimed space.</p>
+</section>
+
+<section id="design-intent">
+  <h2>Design Intent</h2>
+
+  <h3>Technical Humanism &amp; The Laboratory</h3>
+  <p>The interface communicates reliability through a rigorous underlying grid. It draws heavy inspiration from high-stakes testing environments—specifically the clinical, unfeeling perfection of a laboratory set against the inevitable decay of time.</p>
+  <ul>
+    <li><strong>Sterile Perfection</strong>: Using <strong>Aperture White</strong>, we create spaces that feel clinical and intentional.</li>
+    <li><strong>Vibrant Decay</strong>: The presence of <strong>Overgrowth Green</strong> and <strong>Industrial Rust</strong> reminds the user that this is a living system, where nature and entropy are aggressively reclaiming human achievement.</li>
+  </ul>
+
+  <h3>Spatial Layering &amp; The Void</h3>
+  <p>Caroline uses depth to organize information, suggesting a facility built into a cavernous, subterranean world.</p>
+  <ul>
+    <li><strong>The Base</strong>: The canvas or main background, often utilizing <strong>Subterranean Grime</strong> for depth in dark mode.</li>
+    <li><strong>The Inset</strong>: Used for code blocks or secondary metadata, suggesting a "drilled-down" level of detail within the facility's walls.</li>
+    <li><strong>The Active Tech</strong>: <strong>Electric Cyan</strong> and <strong>Repulsion Orange</strong> are used sparingly to represent active technology, "hardlight" bridges of information, and the vintage, bold energy of the system's foundational era.</li>
+  </ul>
+
+  <h3>Approachable Precision</h3>
+  <p>Visual cues like the "tick marks" at section boundaries and the use of monospace for counters and IDs suggest a tool built with engineering precision. Generous whitespace and a focus on legibility ensure that the tool remains accessible to non-technical collaborators.</p>
+</section>
+
+<section id="visual-language">
+  <h2>Visual Language</h2>
+
+  <h3>Color &amp; Contrast: The Testing Track</h3>
+  <p>The system supports both Light and Dark modes, leveraging the Aperture palette to shift the mood:</p>
+  <ul>
+    <li><strong>Light Mode</strong>: Focuses on the <strong>Aperture White</strong> and <strong>Electric Cyan</strong>, emphasizing the sterile "Testing Track" aesthetic.</li>
+    <li><strong>Dark Mode</strong>: Leans into <strong>Subterranean Grime</strong> and <strong>Industrial Rust</strong>, highlighting the facility's hidden, cavernous nature.</li>
+  </ul>
+
+  <h3>Layout &amp; Spacing</h3>
+  <p>The layout follows a strict 8px grid. Components are built to be responsive, with specific font size and spacing adjustments for smaller screens to ensure the "creative first" posture is maintained across devices.</p>
+
+  <h3>Motion &amp; Feedback: Kinetic Energy</h3>
+  <p>Transitions are snappy (typically 0.1s to 0.3s). Interactive elements use the "Portal" colors (<strong>Cyan</strong> and <strong>Orange</strong>) to provide unambiguous state feedback, mirroring the kinetic energy of propulsion and repulsion.</p>
+</section>
+
+<section id="tokens">
+  <h2>Design Tokens</h2>
+
+  <h3>Aperture Palette</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Light</th><th>Dark</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Primary</td><td>#aa3bff</td><td>#c084fc</td><td><code>--primary</code> / <code>--primary-dark</code></td></tr>
+      <tr><td>Surface Base</td><td>#ffffff</td><td>#16171d</td><td><code>--surface-base</code></td></tr>
+      <tr><td>Surface Inset</td><td>#f4f3ec</td><td>#1f2028</td><td><code>--surface-inset</code></td></tr>
+      <tr><td>Surface Overlay</td><td>rgba(255,255,255,0.8)</td><td>rgba(22,23,29,0.8)</td><td><code>--surface-overlay</code></td></tr>
+      <tr><td>Text Headline</td><td>#08060d</td><td>#f3f4f6</td><td><code>--text-headline</code></td></tr>
+      <tr><td>Text Body</td><td>#6b6375</td><td>#9ca3af</td><td><code>--text-body</code></td></tr>
+      <tr><td>Border</td><td>#e5e4e7</td><td>#2e303a</td><td><code>--border</code></td></tr>
+      <tr><td>White</td><td colspan="2">#E5E7E9</td><td><code>--aperture-white</code></td></tr>
+      <tr><td>Green</td><td colspan="2">#5C6B4A</td><td><code>--aperture-green</code></td></tr>
+      <tr><td>Rust</td><td colspan="2">#A85A32</td><td><code>--aperture-rust</code></td></tr>
+      <tr><td>Cyan</td><td colspan="2">#00AEEF</td><td><code>--aperture-cyan</code></td></tr>
+      <tr><td>Orange</td><td colspan="2">#F37021</td><td><code>--aperture-orange</code></td></tr>
+      <tr><td>Grime</td><td colspan="2">#2B2D2F</td><td><code>--aperture-grime</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Status Colors</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Danger</td><td>#ff4444</td><td><code>--status-danger</code></td></tr>
+      <tr><td>Success</td><td>#44ff44</td><td><code>--status-success</code></td></tr>
+      <tr><td>Info</td><td>#2196F3</td><td><code>--status-info</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Typography</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Sans Family</td><td>system-ui, 'Segoe UI', Roboto, ...</td><td><code>--font-sans</code></td></tr>
+      <tr><td>Mono Family</td><td>ui-monospace, SFMono-Regular, Menlo, ...</td><td><code>--font-mono</code></td></tr>
+      <tr><td>H1 Size</td><td>56px</td><td><code>--font-size-h1</code></td></tr>
+      <tr><td>H2 Size</td><td>24px</td><td><code>--font-size-h2</code></td></tr>
+      <tr><td>Body Size</td><td>18px</td><td><code>--font-size-body</code></td></tr>
+      <tr><td>Caption Size</td><td>12px</td><td><code>--font-size-caption</code></td></tr>
+      <tr><td>Line Height Body</td><td>1.45</td><td><code>--line-height-body</code></td></tr>
+      <tr><td>Line Height Headline</td><td>1.18</td><td><code>--line-height-headline</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Spacing &amp; Layout</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Spacing Unit</td><td>8px</td><td><code>--spacing-unit</code></td></tr>
+      <tr><td>Container Max Width</td><td>1126px</td><td><code>--container-max</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Shadows</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Default</td><td>rgba(0,0,0,0.1) 0 10px 15px -3px, rgba(0,0,0,0.05) 0 4px 6px -2px</td><td><code>--shadow-default</code></td></tr>
+      <tr><td>Dark</td><td>rgba(0,0,0,0.4) 0 10px 15px -3px, rgba(0,0,0,0.25) 0 4px 6px -2px</td><td><code>--shadow-dark</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Radii</h3>
+  <table>
+    <thead><tr><th>Token</th><th>Value</th><th>CSS Variable</th></tr></thead>
+    <tbody>
+      <tr><td>Small</td><td>4px</td><td><code>--radius-small</code></td></tr>
+      <tr><td>Medium</td><td>6px</td><td><code>--radius-medium</code></td></tr>
+      <tr><td>Large</td><td>8px</td><td><code>--radius-large</code></td></tr>
+      <tr><td>Full</td><td>9999px</td><td><code>--radius-full</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+</article>
+
+</body>
+</html>

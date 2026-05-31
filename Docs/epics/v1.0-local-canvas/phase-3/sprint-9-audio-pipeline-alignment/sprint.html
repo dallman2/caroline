@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 9: Audio Pipeline Alignment — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="9" data-status="active">
+
+<header>
+  <h1>Sprint 9: Audio Pipeline Alignment</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 9</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Fix a series of cascading failures in the audio-worker’s decode and transcription pipeline that prevented any usable transcript output from reaching the frontend or distiller. Parameterize the audio pipeline so that codec settings are centrally declared and configurable via environment variables.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>After Sprint 3.5 introduced the decoupled audio-worker with in-memory Opus decoding, the pipeline was structurally correct but produced zero transcripts in practice. Investigation revealed three independent bugs layered on top of each other, each masking the next:</p>
+<ol>
+<li>
+<p><strong>RTCP packets misidentified as Opus audio.</strong> Mediasoup’s PlainTransport multiplexes RTP and RTCP on the same UDP socket. RTCP Sender Reports (type 200) were passing through the payload-type filter because the filter compared against 8-bit RTCP type values (200-204) on a 7-bit RTP PT field (max 127). RTCP type 200 = <code>0xC8</code> maps to marker=1, PT=72 in RTP parsing. These non-audio packets were fed to the Opus decoder, corrupting its state.</p>
+</li>
+<li>
+<p><strong>Node.js stream auto-destroy killed the decoder.</strong> The <code>prism-media</code> Opus decoder wraps <code>@discordjs/opus</code> in a Node.js Transform stream. In Node 20, Transform streams default to <code>autoDestroy: true</code>. The single decode error from the RTCP packet destroyed the entire stream, silently dropping all subsequent packets. The audio-worker continued receiving 600+ RTP packets per session with zero successful decodes.</p>
+</li>
+<li>
+<p><strong>WAV encoding doubled the audio data.</strong> The <code>wavefile</code> library’s <code>fromScratch()</code> method interpreted a raw <code>Buffer</code> as an array of byte-sized sample values. Each byte was encoded as a 16-bit sample, doubling the data size and producing garbled audio at the wrong effective sample rate. AssemblyAI returned empty transcripts because the audio was unrecognizable.</p>
+</li>
+</ol>
+<p>Additionally, the pipeline had magic numbers scattered across the decode, resample, and WAV encoding stages (sample rate, channel count, bit depth, frame size), making it difficult to reason about or reconfigure without tracing through every stage manually.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li><strong>In-Scope</strong>:
+<ul>
+<li>Diagnosing and fixing the three-layer decode/encode bug chain.</li>
+<li>Replacing prism-media’s stream-based decoder with direct <code>@discordjs/opus</code> synchronous decoding.</li>
+<li>Implementing per-packet error isolation so one bad packet cannot kill the pipeline.</li>
+<li>Fixing the WAV encoding to pass <code>Int16Array</code> instead of raw <code>Buffer</code>.</li>
+<li>Extracting all audio pipeline constants into a centralized, env-var-configurable module.</li>
+<li>Merging consecutive same-speaker transcript chunks on the frontend and in the distiller.</li>
+<li>Fixing transcript timestamps in the sidebar (was using render time, not event time).</li>
+</ul>
+</li>
+<li><strong>Out-of-Scope</strong>:
+<ul>
+<li>Changing the transcription provider (AssemblyAI).</li>
+<li>Implementing real-time streaming transcription (still using batch per-chunk).</li>
+<li>Multi-speaker diarization improvements.</li>
+</ul>
+</li>
+</ul>
+</section><section id="bugs-fixed"><h2 id="bugs-fixed">Bugs Fixed</h2>
+<h3 id="bug-1-rtcp-packets-fed-to-opus-decoder">Bug 1: RTCP Packets Fed to Opus Decoder</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>"The compressed data passed is corrupted"</code> error ~400ms after first packet.</li>
+<li><strong>Root Cause</strong>: The RTCP filter <code>if (payloadType &gt;= 200)</code> could never trigger because the RTP header parser reads PT as a 7-bit field (0-127). RTCP SR (type 200 / <code>0xC8</code>) appears as PT=72 after the marker bit is stripped.</li>
+<li><strong>Fix</strong>: Replaced the impossible RTCP filter with PT-locking: the first packet’s PT is recorded as the Opus PT, and all subsequent packets with a different PT are skipped. This correctly filters RTCP (PT 72-76) and any other non-Opus traffic.</li>
+<li><strong>Files</strong>: <code>apps/audio-worker/src/TranscriptionManager.ts</code></li>
+</ul>
+<h3 id="bug-2-stream-auto-destroy-on-first-error">Bug 2: Stream Auto-Destroy on First Error</h3>
+<ul>
+<li><strong>Symptom</strong>: Single error event, then complete silence — 600+ packets received, zero decoded.</li>
+<li><strong>Root Cause</strong>: <code>prism-media</code>’s <code>opus.Decoder</code> is a Node.js Transform stream. In Node 20, <code>autoDestroy</code> defaults to <code>true</code>. The RTCP-triggered decode error destroyed the stream; all subsequent <code>decoder.write()</code> calls silently returned <code>false</code>.</li>
+<li><strong>Fix</strong>: Replaced <code>prism-media</code> stream wrapper with direct <code>@discordjs/opus</code> <code>OpusEncoder.decode()</code> calls. Each packet is decoded synchronously inside a try/catch, so one bad packet cannot affect subsequent decodes. Removed <code>prism-media</code> from the bundle (<code>tsup.config.ts</code> <code>noExternal</code>).</li>
+<li><strong>Files</strong>: <code>apps/audio-worker/src/TranscriptionManager.ts</code>, <code>apps/audio-worker/tsup.config.ts</code></li>
+</ul>
+<h3 id="bug-3-wav-encoding-doubled-audio-data">Bug 3: WAV Encoding Doubled Audio Data</h3>
+<ul>
+<li><strong>Symptom</strong>: AssemblyAI returned empty transcripts for every chunk despite valid PCM data (non-zero amplitude).</li>
+<li><strong>Root Cause</strong>: <code>wavefile.fromScratch(1, 16000, '16', buffer)</code> treats a <code>Buffer</code> as an array of byte-sized values. Each byte became a 16-bit sample, producing 2x the expected data size and garbled audio.</li>
+<li><strong>Fix</strong>: Convert the PCM buffer to an <code>Int16Array</code> view before passing to <code>fromScratch()</code>, so each 16-bit sample is correctly preserved.</li>
+<li><strong>Files</strong>: <code>apps/audio-worker/src/TranscriptionManager.ts</code></li>
+</ul>
+</section><section id="audio-pipeline-parameterization"><h2 id="audio-pipeline-parameterization">Audio Pipeline Parameterization</h2>
+<p>Created <code>apps/audio-worker/src/audio-config.ts</code> with centralized constants and env var overrides:</p>
+<table>
+<thead>
+<tr>
+<th>Env Var</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPUS_SAMPLE_RATE</code></td>
+<td>48000</td>
+<td>Opus decoder input sample rate (Hz)</td>
+</tr>
+<tr>
+<td><code>OPUS_CHANNELS</code></td>
+<td>1</td>
+<td>Opus decoder channel count</td>
+</tr>
+<tr>
+<td><code>OPUS_FRAME_DURATION_MS</code></td>
+<td>20</td>
+<td>Opus frame duration (ms)</td>
+</tr>
+<tr>
+<td><code>TRANSCRIPTION_SAMPLE_RATE</code></td>
+<td>16000</td>
+<td>Output WAV sample rate for transcription (Hz)</td>
+</tr>
+<tr>
+<td><code>CHUNK_DURATION_MS</code></td>
+<td>4000</td>
+<td>PCM buffer duration before sending to transcription provider</td>
+</tr>
+</tbody>
+</table>
+<p>Derived constants (<code>OPUS_FRAME_SIZE</code>, <code>DOWNSAMPLE_FACTOR</code>, <code>DOWNSAMPLE_STRIDE</code>, <code>BYTES_PER_INPUT_SAMPLE</code>) are computed from the above, so changing a single value propagates correctly through the decode, resample, and WAV encoding stages.</p>
+</section><section id="transcript-merging"><h2 id="transcript-merging">Transcript Merging</h2>
+<p>The 4-second chunking boundary is an implementation detail that was leaking into the user-facing transcript display. Each chunk produced a separate <code>[SELF]</code> entry in the sidebar.</p>
+<ul>
+<li><strong>Frontend (<code>useTranscription.ts</code>)</strong>: Consecutive same-speaker transcript events are now merged by appending text to the existing entry. Rolling buffer increased from 10 to 50 entries to accommodate merged content.</li>
+<li><strong>Frontend (<code>TranscriptSidebar.tsx</code>)</strong>: Timestamps now reflect the transcript’s event time (from the audio-worker) instead of <code>new Date()</code> at render time. Added <code>timestamp</code> to <code>TranscriptEntry</code> interface.</li>
+<li><strong>Distiller (<code>index.ts</code>)</strong>: Added <code>mergeTranscripts()</code> utility that stitches consecutive same-userId entries from the Redis stream before downstream processing.</li>
+</ul>
+</section><section id="files-changed"><h2 id="files-changed">Files Changed</h2>
+<ul>
+<li><code>apps/audio-worker/src/audio-config.ts</code> — <strong>new</strong>, centralized audio pipeline configuration</li>
+<li><code>apps/audio-worker/src/TranscriptionManager.ts</code> — direct Opus decoding, PT-locking, WAV fix, parameterization</li>
+<li><code>apps/audio-worker/tsup.config.ts</code> — removed <code>prism-media</code> from <code>noExternal</code></li>
+<li><code>apps/web/src/hooks/useTranscription.ts</code> — same-speaker transcript merging</li>
+<li><code>apps/web/src/components/lobby/TranscriptSidebar.tsx</code> — timestamp fix, <code>TranscriptEntry</code> type update</li>
+<li><code>apps/distiller/src/index.ts</code> — <code>mergeTranscripts()</code> for Redis stream consumption</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> Opus decode succeeds on first packet (<code>"First successful decode"</code> in logs).</li>
+<li><input checked type="checkbox"> RTCP packets (PT=72) are filtered and logged as skipped.</li>
+<li><input checked type="checkbox"> Decode errors are isolated per-packet; pipeline continues after bad packets.</li>
+<li><input checked type="checkbox"> WAV data chunk size matches input PCM buffer size (1:1 ratio, not 2:1).</li>
+<li><input checked type="checkbox"> AssemblyAI returns non-empty transcripts for spoken audio.</li>
+<li><input checked type="checkbox"> Frontend displays merged transcript entries per speaker turn, not per 4-second chunk.</li>
+<li><input checked type="checkbox"> Transcript timestamps reflect actual event time.</li>
+<li><input checked type="checkbox"> Audio pipeline constants are configurable via environment variables without code changes.</li>
+</ul>
+</section><section id="lessons-learned"><h2 id="lessons-learned">Lessons Learned</h2>
+<ul>
+<li><strong>RTP vs RTCP demux</strong>: When using mediasoup’s PlainTransport with RTCP mux, the consumer must demux by comparing the 7-bit PT field against known values, not by checking for 8-bit RTCP type codes. The marker bit absorbs the high bit of the RTCP type field.</li>
+<li><strong>Node.js stream auto-destroy</strong>: Node 20’s default <code>autoDestroy: true</code> on Transform streams means a single error event destroys the stream. For audio pipelines where packet loss is expected, either disable auto-destroy or avoid streams entirely for the decode step.</li>
+<li><strong>wavefile Buffer semantics</strong>: <code>wavefile.fromScratch()</code> interprets a <code>Buffer</code> as an array of element-sized values, not as raw bytes. Always pass a typed array (<code>Int16Array</code>, <code>Float32Array</code>) that matches the declared bit depth.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.9: Audio Pipeline Alignment</span>
+</nav>
+
+</article>
+
+</body>
+</html>

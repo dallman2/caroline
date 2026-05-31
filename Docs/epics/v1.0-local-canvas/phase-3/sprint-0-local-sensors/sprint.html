@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Local Sensor Extraction (The Edge) — Phase 3 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Local Sensor Extraction (The Edge)</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 3 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement local AI extraction on the user’s hardware to preserve bandwidth and privacy. This sprint focuses on the “Edge” part of the Edge-Cloud symbiosis, ensuring that heavy ML processing (transcription, vision) happens locally before sending lightweight metadata to the backend.</p>
+</section><section id="detailed-work-items"><h2 id="detailed-work-items">Detailed Work Items</h2>
+<h3 id="auto-lobby-foundation-ux-bridge">0. Auto-Lobby Foundation (UX Bridge)</h3>
+<p>Streamline the first-time user experience by bypassing the empty state.</p>
+<ul>
+<li data-task-id="0.1"><input checked type="checkbox"> <strong>First-Run Detection:</strong> Implement logic in the <code>LoginView</code> or <code>useAuth</code> hook to check for existing lobbies upon successful authentication.</li>
+<li data-task-id="0.2"><input checked type="checkbox"> <strong>Auto-Provisioning:</strong> If zero lobbies exist, automatically trigger a <code>createLobby</code> request and redirect the user to the new <code>/lobby/:id</code>.</li>
+<li data-task-id="0.3"><input checked type="checkbox"> <strong>Smoke Test:</strong> Log in with a fresh user account and verify immediate redirection to a functional whiteboard.</li>
+</ul>
+<h3 id="continuous-dictation-engine-wasm-webgpu">1. Continuous Dictation Engine (WASM + WebGPU)</h3>
+<p>Establish the primary transcription pipeline using Transformers.js v3.</p>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>Whisper Integration:</strong> Load <code>openai/whisper-small</code> in a Web Worker using WebGPU (<code>fp16</code> precision).</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>Audio Pipeline:</strong> Implement a 16kHz <code>AudioContext</code> with an <code>AudioWorklet</code> for real-time sample buffering.</li>
+<li data-task-id="1.3"><input checked type="checkbox"> <strong>Vite/WASM Optimization:</strong> Ensure WASM files and worker scripts are correctly bundled and served.</li>
+<li data-task-id="1.4"><input checked type="checkbox"> <strong>Smoke Test:</strong> Verify the worker initializes and the <code>AudioWorklet</code> emits data packets.</li>
+</ul>
+<h3 id="tier-2-fallback-web-speech-api">2. Tier 2 Fallback (Web Speech API)</h3>
+<p>Ensure graceful degradation for hardware without WebGPU support.</p>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Capability Detection:</strong> Implement a robust check for <code>navigator.gpu</code>.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Speech API Bridge:</strong> Implement a standard <code>webkitSpeechRecognition</code> wrapper that emits the same <code>TranscriptionEvent</code> schema as the Whisper engine.</li>
+<li data-task-id="2.3"><input checked type="checkbox"> <strong>Auto-Switching:</strong> Automatically fallback if the Whisper model fails to load or WebGPU is unavailable.</li>
+<li data-task-id="2.4"><input checked type="checkbox"> <strong>Smoke Test:</strong> Force fallback mode and verify interim/final transcripts are emitted to the UI.</li>
+</ul>
+<h3 id="diarization-heuristics">3. Diarization Heuristics</h3>
+<p>Handle different acoustic environments.</p>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>Shared-Mic Mode:</strong> Add a UI toggle to switch between <code>Transcript-per-mic</code> (tagged with <code>userId</code>) and <code>Shared-Mic</code> (tagged as <code>room:unknown</code>).</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>Smoke Test:</strong> Verify metadata tags change correctly when toggling modes.</li>
+</ul>
+</section><section id="sprint-extensions-alternative-pipelines"><h2 id="sprint-extensions-alternative-pipelines">Sprint Extensions (Alternative Pipelines)</h2>
+<ul>
+<li><a href="./Sprints_3.3_3.4.html">Sprint 3.3: Whisper Integration (Retrograde)</a></li>
+<li><a href="./Sprints_3.3_3.4.html#sprint-34-alternative-transcription-pipelines">Sprint 3.4: Alternative Transcription Pipelines</a></li>
+</ul>
+</section><section id="verification"><h2 id="verification">Infrastructure &amp; Verification</h2>
+<ul>
+<li><strong>Build &amp; Deployment:</strong> The full stack (Web, Backend, Distiller, Postgres, Redis, and Observability) is successfully containerized and deployed via Docker Compose.</li>
+<li><strong>Web App:</strong> Accessible at <code>http://localhost:5050</code> (default) with Nginx proxying <code>/api</code> and <code>/auth</code> to the backend.</li>
+<li><strong>WebGPU Performance:</strong> Verified <code>transformers.js</code> initialization with WebGPU backend in the browser.</li>
+<li><strong>Metadata Flow:</strong> <code>TranscriptionService</code> successfully sends final transcripts as telemetry to the backend ingress.</li>
+<li><strong>Privacy Audit:</strong> Confirmed no raw audio/video data is transmitted; only processed metadata reaches the backend.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Local Sensor Extraction (The Edge)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

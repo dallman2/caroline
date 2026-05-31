@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Item: Observability Scaffolding (LGTM Stack) — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Work Item: Observability Scaffolding (LGTM Stack)</h1>
+  
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Establish the observability foundation for tracing, metrics, and structured logging using the LGTM stack (Loki, Grafana, Tempo, Mimir) to monitor the real-time data loop.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li>Structured logging patterns using standard primitives.</li>
+<li>OpenTelemetry (OTel) instrumentation for tracing.</li>
+<li>Metrics collection for system health and LLM performance.</li>
+<li>Docker Compose configuration for the LGTM stack.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<ul>
+<li><input type="checkbox"> <strong>Structured Logging:</strong>
+<ul>
+<li><input type="checkbox"> Define a standard <code>LogPayload</code> interface in <code>packages/shared</code>.</li>
+<li><input type="checkbox"> Implement a lightweight wrapper around <code>console.log</code> that enforces JSON output and includes <code>trace_id</code>, <code>lobby_id</code>, and <code>service_name</code>.</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>Tracing (Tempo):</strong>
+<ul>
+<li><input type="checkbox"> Initialize OpenTelemetry SDK in <code>apps/backend</code> and <code>apps/distiller</code>.</li>
+<li><input type="checkbox"> Configure the OTLP exporter to send traces to Tempo.</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>Metrics (Mimir/Prometheus):</strong>
+<ul>
+<li><input type="checkbox"> Instrument key paths (e.g., Redis stream depth, Distiller latency).</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>LGTM Stack Setup:</strong>
+<ul>
+<li><input type="checkbox"> Create <code>docker-compose.obs.yml</code> to spin up Grafana, Loki (Logs), Tempo (Traces), and Mimir (Metrics).</li>
+<li><input type="checkbox"> Configure Grafana dashboards for “Ambient Stream Health” and “Distiller Performance.”</li>
+</ul>
+</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><input type="checkbox"> Verify that service logs appear as structured JSON in the console.</li>
+<li><input type="checkbox"> Open Grafana and confirm traces are flowing from <code>backend</code> to <code>distiller</code> for a single request.</li>
+<li><input type="checkbox"> Verify that metrics are being scraped and are visible in Grafana.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Work Item: Observability Scaffolding (LGTM Stack)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

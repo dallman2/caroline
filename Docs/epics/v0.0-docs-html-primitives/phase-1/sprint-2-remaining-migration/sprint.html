@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Remaining Migration — Phase 1 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="1" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Remaining Migration</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 1 Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Convert all remaining markdown files that were not handled in Sprint 1: epic backlogs, risk registries, architecture docs, <code>RESIDUAL.md</code>, audits, references, and supplementary sprint documents. Run batch validation and fix all violations so the entire ~60-file HTML tree is structurally sound.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>With the high-priority sprint plans and epic overviews converted in Sprint 1, the remaining files are lower-volume but more structurally diverse. These include documents that don't follow the sprint-plan checklist pattern — backlogs with deferred feature tables, risk registries with open question tracking, architecture specs with deep heading hierarchies, and various one-off supplementary docs.</p>
+  <p>By the end of this sprint, every markdown file in <code>Docs/</code> has an HTML equivalent. This is the prerequisite for Sprint 3's cleanup pass where original <code>.md</code> files are removed and index navigation is regenerated.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>3 epic backlogs (v1.1-cloud-collaboration, v1.2-ascent-landing, v2.0-multimodal-agents)</li>
+      <li>2 risk registries (architecture, v1.2-ascent-landing)</li>
+      <li>3 architecture docs (system-overview, risk-registry, mcp-integration)</li>
+      <li>1 RESIDUAL.md (v1.2-ascent-landing phase 1) → <code>residual</code> doc type</li>
+      <li>2 audit docs (audio-pipeline, explicit-any-audit)</li>
+      <li>1 reference doc (pnpm-shared-workspace-lockfile)</li>
+      <li>~10 supplementary sprint docs (debug logs, retrospectives, topology docs, work-item stubs)</li>
+      <li>Batch validation via <code>validate-docs.mjs</code> with full violation resolution</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Removing original <code>.md</code> files (Sprint 3)</li>
+      <li>Regenerating index pages (Sprint 3)</li>
+      <li>Adding task checkboxes to documents that don't already have them (e.g. architecture specs are prose, not task-trackers)</li>
+      <li>Perfect manual enrichment of <code>data-files</code> on non-sprint-plan docs (backlogs, risk registries — their structure is primarily tabular, not task-oriented)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Backlogs, Risks, Architecture, Residual</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Convert backlogs, risk registries, architecture, and residual</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Run the converter on these 9 files:</p>
+
+        <h4>Backlogs (3)</h4>
+        <ul>
+          <li><code>Docs/epics/v1.1-cloud-collaboration/epic-backlog.md</code></li>
+          <li><code>Docs/epics/v1.2-ascent-landing/epic-backlog.md</code></li>
+          <li><code>Docs/epics/v2.0-multimodal-agents/epic-backlog.md</code></li>
+        </ul>
+
+        <h4>Risk Registries (2)</h4>
+        <ul>
+          <li><code>Docs/architecture/risk-registry.md</code></li>
+          <li><code>Docs/epics/v1.2-ascent-landing/risk-registry.md</code></li>
+        </ul>
+
+        <h4>Architecture (3)</h4>
+        <ul>
+          <li><code>Docs/architecture/system-overview.md</code></li>
+          <li><code>Docs/architecture/mcp-integration.md</code></li>
+          <li>Plus the risk registry above (also in architecture)</li>
+        </ul>
+
+        <h4>Residual (1)</h4>
+        <ul>
+          <li><code>Docs/epics/v1.2-ascent-landing/phase-1/RESIDUAL.md</code> → uses the new <code>residual</code> doc type</li>
+        </ul>
+
+        <p>Spot-check a representative from each category for structural correctness before proceeding to batch validation.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Audits, References, Supplementary</h3>
+  <ol>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Convert audits, references, and supplementary sprint docs</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Run the converter on the remaining ~13 files:</p>
+
+        <h4>Audits (2)</h4>
+        <ul>
+          <li><code>Docs/audits/audio-pipeline.md</code></li>
+          <li><code>Docs/audits/explicit-any-audit.md</code></li>
+        </ul>
+
+        <h4>References (1)</h4>
+        <ul>
+          <li><code>Docs/references/pnpm-shared-workspace-lockfile.md</code></li>
+        </ul>
+
+        <h4>Supplementary Sprint Docs (~10)</h4>
+        <ul>
+          <li><code>debug-log.md</code> — phase 2 sprint 0</li>
+          <li><code>sprint-3.4-retrospective.md</code> — phase 3 sprint 4 (retrospective)</li>
+          <li><code>audio-topology.md</code> — phase 3 sprint 5 (reference)</li>
+          <li>Core-foundation stubs: <code>auth-identity-setup.md</code>, <code>automerge-setup.md</code>, <code>db-schemas.md</code>, <code>k8s-docker-infra.md</code>, <code>observability-setup.md</code>, <code>redis-architecture.md</code>, <code>redis-setup.md</code></li>
+        </ul>
+
+        <p>For core-foundation stubs that are very short (often just a heading and one paragraph), the converter will produce a valid but minimal HTML document. These are work-item tracking stubs — leave them as-is.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Batch Validation</h3>
+  <ol>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Batch validate all converted files</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs"></data>
+        <p>Run <code>validate-docs.mjs</code> across the entire ~60-file HTML tree and resolve every violation:</p>
+        <ul>
+          <li><strong>Missing required sections:</strong> Add placeholder sections where the markdown didn't have corresponding content</li>
+          <li><strong>Broken <code>&lt;a href&gt;</code> links:</strong> Fix relative paths, especially in breadcrumbs and cross-references</li>
+          <li><strong>Missing <code>data-*</code> attributes:</strong> Ensure every <code>&lt;article&gt;</code> has the required attributes for its doc type</li>
+          <li><strong>Invalid status values:</strong> Correct any <code>data-status</code> values not in the allowed set</li>
+          <li><strong>Missing breadcrumbs:</strong> Add <code>&lt;nav class="breadcrumb"&gt;</code> to any document that lacks one</li>
+        </ul>
+        <p>The output of this task must be zero violations.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Conversion</td><td><code>node Docs/scripts/convert-md-to-html.mjs</code></td></tr>
+      <tr><td>Validation</td><td><code>node Docs/scripts/validate-docs.mjs</code></td></tr>
+      <tr><td>Schema</td><td><code>Docs/css/docs-schema.js</code></td></tr>
+      <tr><td>Browsing</td><td><code>node Docs/scripts/serve.mjs</code> (localhost:4040) for visual spot-checking</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>All 3 epic backlogs exist as <code>epic-backlog.html</code> with correct <code>data-doc-type="epic-backlog"</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 2 risk registries exist as <code>risk-registry.html</code> with correct <code>data-doc-type="risk-registry"</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 3 architecture docs exist as <code>.html</code> with correct structure</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>RESIDUAL.md</code> is converted to <code>residual.html</code> with <code>data-doc-type="residual"</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 2 audits exist as <code>.html</code> with <code>data-doc-type="audit"</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All ~10 supplementary sprint docs converted and browseable</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>validate-docs.mjs</code> passes with zero violations across the entire tree</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1: Bulk Migration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Remaining Migration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

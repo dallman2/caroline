@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Conversion Script — Phase 1 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="1" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Conversion Script</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 0 (needs schema, templates, CSS)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build the <code>convert-md-to-html.mjs</code> script — a standalone Node.js ESM module that converts a markdown file into a semantically valid HTML document wrapped in the appropriate template structure. Also create the <code>residual</code> doc type (template + schema entry). This script is the single piece of infrastructure Phase 1 depends on for all subsequent migration work.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 0 delivered the design system (CSS), semantic schema, templates, and JS toolchain — but all on a small, hand-authored set of documents. Phase 1 must convert 59 existing markdown files. Manually rewriting each one is error-prone and slow. A converter script automates the structural transformation, producing HTML that passes <code>validate-docs.mjs</code> with minimal manual touch-up.</p>
+  <p>The existing markdown files use plain <code>- [x]</code> checkbox syntax and have no <code>data-*</code> attributes. The converter infers doc type from file path, auto-derives <code>data-task-id</code> from section header numbering, and wraps the converted body in the correct template shell. The resulting HTML will need manual enrichment in Sprints 1–2 to populate <code>data-files</code> attributes (not inferrable from markdown prose).</p>
+  <p>The <code>residual</code> doc type is a new addition: a container for work items that were descoped during a sprint and need to be tracked for future backlog planning. It needs its own template and schema entry before the converter can handle <code>RESIDUAL.md</code> files.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Install <code>markdown-it</code> as a root devDependency</li>
+      <li>New <code>residual</code> doc type in <code>docs-schema.js</code> and <code>Docs/templates/residual.html</code></li>
+      <li>Core conversion: markdown → HTML body via <code>markdown-it</code> (tables, fenced code, strikethrough, linkify)</li>
+      <li>Doc type detection from file path (README.md→sprint-plan, epic-overview.md→epic-overview, epic-backlog.md→epic-backlog, risk-registry.md→risk-registry, RESIDUAL.md→residual, audits/*.md→audit, references/*.md→reference, architecture/*.md→reference, supplementary docs→reference/retrospective based on filename)</li>
+      <li>Auto-derived <code>data-task-id</code> from section header numbering (heading "1. Foundation" → tasks 1.1, 1.2, 1.3 under it)</li>
+      <li>Metadata extraction from directory path: <code>data-epic</code>, <code>data-phase</code>, <code>data-sprint</code>, CSS path depth, breadcrumb trail</li>
+      <li>Template wrapping: correct <code>&lt;article&gt;</code> with <code>data-*</code> attributes, <code>&lt;nav class="breadcrumb"&gt;</code>, <code>&lt;link&gt;</code> to CSS</li>
+      <li>Vitest suite with representative fixtures for each doc type</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Auto-populating <code>data-files</code> attributes (requires semantic understanding of prose — manual review step in Sprint 1)</li>
+      <li>Converting non-<code>Docs/</code> markdown files (root README, package READMEs — out of scope per epic overview D1)</li>
+      <li>Converting DESIGN.md (manual step in Sprint 1 due to YAML frontmatter extraction)</li>
+      <li>Perfect section mapping for malformed markdown (the converter handles well-structured markdown; edge cases get manual fixes)</li>
+      <li>Any ongoing conversion bridge (per epic overview D2, docs are authored directly in HTML after migration)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Dependencies</h3>
+  <ol>
+    <li data-task-id="0.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.1: Install markdown-it</strong>
+        <data data-files="package.json"></data>
+        <p>Add <code>markdown-it</code> as a root devDependency. This is a zero-dependency markdown parser that produces clean HTML output with plugin support for tables, fenced code blocks, and linkification.</p>
+        <pre><code>pnpm add -D markdown-it @types/markdown-it</code></pre>
+      </div>
+    </li>
+    <li data-task-id="0.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.2: Add residual doc type to schema and template</strong>
+        <data data-files="Docs/css/docs-schema.js Docs/templates/residual.html"></data>
+        <p>Add <code>residual</code> to <code>DOC_TYPES</code>, define its <code>REQUIRED_ATTRS</code> (epic, phase, sprint) and <code>REQUIRED_SECTIONS</code> (objective, categories). Create the <code>Docs/templates/residual.html</code> boilerplate with a structure of categories containing tables with Deferred from, Current state, Blockers, and Tracking columns.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Core Converter</h3>
+  <ol>
+    <li data-task-id="0.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.3: Build core markdown-to-HTML-body converter</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Implement the markdown parsing pipeline:</p>
+        <ul>
+          <li>Initialize <code>markdown-it</code> with <code>html: false</code>, <code>linkify: true</code>, <code>typographer: true</code></li>
+          <li>Enable <code>markdown-it-multimd-table</code> or use core table support for GFM tables</li>
+          <li>Handle <code>- [x]</code> / <code>- [ ]</code> checkboxes → <code>&lt;input type="checkbox" checked&gt;</code></li>
+          <li>Preserve <code>```</code> fenced code blocks in <code>&lt;pre&gt;&lt;code&gt;</code></li>
+          <li>Convert <code># Heading</code> levels to <code>&lt;hN&gt;</code> tags (shifted down by one level since the template supplies <code>&lt;h1&gt;</code>)</li>
+          <li>Extract section headers with numeric prefixes (e.g. "1. Foundation") to derive task ID ranges</li>
+        </ul>
+        <p>Export a <code>convertMdToHtml(inputPath, outputPath)</code> function for programmatic use.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Doc Type Detection</h3>
+  <ol>
+    <li data-task-id="0.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.4: Implement doc type detection from file path</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Map input file paths to <code>data-doc-type</code> values:</p>
+        <table>
+          <thead><tr><th>File Pattern</th><th>Doc Type</th></tr></thead>
+          <tbody>
+            <tr><td><code>*/README.md</code> in a sprint directory</td><td><code>sprint-plan</code></td></tr>
+            <tr><td><code>*/epic-overview.md</code></td><td><code>epic-overview</code></td></tr>
+            <tr><td><code>*/epic-backlog.md</code></td><td><code>epic-backlog</code></td></tr>
+            <tr><td><code>*/risk-registry.md</code></td><td><code>risk-registry</code></td></tr>
+            <tr><td><code>*/RESIDUAL.md</code></td><td><code>residual</code></td></tr>
+            <tr><td><code>audits/*.md</code></td><td><code>audit</code></td></tr>
+            <tr><td><code>references/*.md</code></td><td><code>reference</code></td></tr>
+            <tr><td><code>architecture/*.md</code></td><td><code>reference</code></td></tr>
+            <tr><td>Supplementary sprint doc (non-README in sprint dir)</td><td><code>retrospective</code> or <code>reference</code> based on filename</td></tr>
+          </tbody>
+        </table>
+        <p>Epic/phase/sprint numbers are extracted from the directory path relative to <code>Docs/epics/</code>. For non-epic docs (audits, references, architecture), use the parent directory name as a contextual identifier.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Metadata &amp; Wrapping</h3>
+  <ol>
+    <li data-task-id="0.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.5: Metadata extraction and template wrapping</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs"></data>
+        <p>Given a markdown input path and its detected doc type:</p>
+        <ul>
+          <li>Compute the relative <code>&lt;link href="..."&gt;</code> path to <code>docs-base.css</code> based on depth from <code>Docs/</code></li>
+          <li>Construct the breadcrumb <code>&lt;nav&gt;</code> from directory components</li>
+          <li>Generate the correct <code>&lt;article&gt;</code> tag with all required <code>data-*</code> attributes</li>
+          <li>Auto-derive <code>data-task-id</code> on checkbox items by counting sequential checkboxes under a section header</li>
+          <li>Leave <code>data-files</code> empty on task items (populated manually in Sprint 1)</li>
+          <li>Set <code>data-status="completed"</code> when all checkboxes in the article are checked; <code>"active"</code> otherwise</li>
+          <li>Wrap the converted body content in the appropriate template sections based on doc type</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Tests</h3>
+  <ol>
+    <li data-task-id="0.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.6: Vitest suite</strong>
+        <data data-files="Docs/scripts/convert-md-to-html.test.ts"></data>
+        <p>Create a Vitest test suite covering:</p>
+        <ul>
+          <li><strong>Doc type detection:</strong> README.md in sprint dir → sprint-plan; epic-overview.md → epic-overview; RESIDUAL.md → residual; audits/foo.md → audit</li>
+          <li><strong>Checkbox conversion:</strong> <code>- [x] Task</code> → <code>&lt;input type="checkbox" checked&gt;</code>; <code>- [ ] Task</code> → unchecked</li>
+          <li><strong>Heading shift:</strong> <code>## Objective</code> → <code>&lt;h2&gt;</code> (shifted down one level since template <code>&lt;h1&gt;</code> is the sprint title)</li>
+          <li><strong>Task ID derivation:</strong> Section "3. State Awareness" with 2 checkboxes → <code>data-task-id="3.1"</code>, <code>data-task-id="3.2"</code></li>
+          <li><strong>Breadcrumb construction:</strong> Correct path depth and link chain</li>
+          <li><strong>CSS path depth:</strong> File at depth 6 → <code>../../../../css/docs-base.css</code></li>
+          <li><strong>Template wrapping:</strong> Output passes <code>validateHtmlString()</code> from <code>docs-schema.js</code></li>
+          <li><strong>Fenced code blocks:</strong> <code>```</code> blocks preserved as <code>&lt;pre&gt;&lt;code&gt;</code></li>
+          <li><strong>Tables:</strong> GFM tables → <code>&lt;table&gt;</code> elements</li>
+        </ul>
+        <p>Tests use <code>linkedom</code> to parse output and verify structure. Temporary directories via <code>mkdtemp</code> for file isolation.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Node.js (ESM, <code>.mjs</code> extension)</td></tr>
+      <tr><td>Markdown parsing</td><td><code>markdown-it</code></td></tr>
+      <tr><td>DOM construction</td><td><code>linkedom</code></td></tr>
+      <tr><td>Schema reference</td><td>Imports <code>Docs/css/docs-schema.js</code></td></tr>
+      <tr><td>File I/O</td><td><code>fs/promises</code>, <code>path</code></td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>convert-md-to-html.mjs</code> correctly detects doc type for all 10 types from file path patterns</span>
+      <code>node Docs/scripts/convert-md-to-html.mjs Docs/epics/v1.0-local-canvas/phase-5/sprint-0-distiller-ai/README.md</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Output HTML passes <code>validate-docs.mjs</code> for each representative fixture</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Checkbox items derive correct <code>data-task-id</code> from section header numbering</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Breadcrumb <code>&lt;nav&gt;</code> is correct for every doc type and depth</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CSS <code>&lt;link&gt;</code> path is correct for every output depth (file at depth 5, 6, 7 etc.)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Vitest suite passes: <code>npx vitest run Docs/scripts/convert-md-to-html.test.ts</code></span>
+      <code>npx vitest run Docs/scripts/convert-md-to-html.test.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>residual</code> template passes schema validation</span>
+      <code>node -e "import('./Docs/css/docs-schema.js').then(s =&gt; console.log(s.DOC_TYPES.includes('residual')))"</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1: Bulk Migration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Conversion Script</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const DESIGN_PATH = resolve(import.meta.dirname, '../../DESIGN.md');
+const DESIGN_PATH = resolve(import.meta.dirname, '../../DESIGN.html');
 const BASE_CSS_PATH = resolve(import.meta.dirname, 'docs-base.css');
 const PRINT_CSS_PATH = resolve(import.meta.dirname, 'docs-print.css');
 
@@ -10,68 +10,11 @@ function readText(path: string): string {
   return readFileSync(path, 'utf-8');
 }
 
-// Extract YAML frontmatter from DESIGN.md (text between first two --- lines)
-function extractFrontmatter(content: string): Record<string, string> {
-  const lines = content.split('\n');
-  const yamlLines: string[] = [];
-  let inFrontmatter = false;
-  let delimiterCount = 0;
-
-  for (const line of lines) {
-    if (line.trim() === '---') {
-      delimiterCount++;
-      if (delimiterCount === 1) { inFrontmatter = true; continue; }
-      if (delimiterCount === 2) break;
-    }
-    if (inFrontmatter) yamlLines.push(line);
-  }
-
-  // Parse flat key-value pairs at depth 2 (e.g. "      light: \"#aa3bff\"")
-  const tokens: Record<string, string> = {};
-  const path: string[] = [];
-
-  for (const line of yamlLines) {
-    const indent = line.search(/\S/);
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    // Update path depth based on indentation
-    const depth = indent / 2; // 2-space indent increments
-    path.length = depth;
-
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) continue;
-
-    const key = trimmed.slice(0, colonIdx).trim();
-    const rawValue = trimmed.slice(colonIdx + 1).trim();
-
-    if (rawValue) {
-      // This is a leaf node with a value
-      const fullPath = [...path, key];
-      const tokenPath = fullPath.filter(k => k !== 'tokens');
-      // Filter out description
-      if (tokenPath[tokenPath.length - 1] === 'description') continue;
-
-      // Extract the actual value from quoted or unquoted YAML:
-      //   "#E5E7E9" # comment → #E5E7E9
-      //   "#aa3bff"          → #aa3bff
-      //   8px                 → 8px
-      let cleanValue: string;
-      if (rawValue.startsWith('"') || rawValue.startsWith("'")) {
-        const quote = rawValue[0];
-        const closeIdx = rawValue.indexOf(quote, 1);
-        cleanValue = closeIdx > -1 ? rawValue.slice(1, closeIdx) : rawValue;
-      } else {
-        cleanValue = rawValue.replace(/\s+#.*$/, '').trim();
-      }
-      tokens[tokenPath.join('.')] = cleanValue;
-    } else {
-      // This is a parent node
-      path.push(key);
-    }
-  }
-
-  return tokens;
+// Extract design tokens from DESIGN.html <script type="application/json" id="design-tokens">
+function extractTokens(content: string): Record<string, string> {
+  const match = content.match(/<script type="application\/json" id="design-tokens">\s*([\s\S]*?)\s*<\/script>/);
+  if (!match) throw new Error('design-tokens script block not found in DESIGN.html');
+  return JSON.parse(match[1]);
 }
 
 // List of all CSS custom properties that docs-base.css must define,
@@ -139,19 +82,19 @@ function extractCssVarInBlock(css: string, blockPattern: RegExp, varName: string
   return match ? match[1].trim() : null;
 }
 
-describe('DESIGN.md token coverage', () => {
-  const frontmatter = extractFrontmatter(readText(DESIGN_PATH));
+describe('DESIGN.html token coverage', () => {
+  const tokens = extractTokens(readText(DESIGN_PATH));
   const baseCss = readText(BASE_CSS_PATH);
 
-  it('extracts tokens from DESIGN.md YAML frontmatter', () => {
-    expect(Object.keys(frontmatter).length).toBeGreaterThan(20);
+  it('extracts tokens from DESIGN.html <script> block', () => {
+    expect(Object.keys(tokens).length).toBeGreaterThan(20);
   });
 
   describe('always-available tokens in :root', () => {
     for (const [cssVar, tokenPath] of Object.entries(ALWAYS_TOKENS)) {
-      it(`${cssVar} matches DESIGN.md ${tokenPath}`, () => {
-        const expected = frontmatter[tokenPath];
-        expect(expected, `DESIGN.md token "${tokenPath}" not found in frontmatter`).toBeDefined();
+      it(`${cssVar} matches DESIGN.html ${tokenPath}`, () => {
+        const expected = tokens[tokenPath];
+        expect(expected, `DESIGN.html token "${tokenPath}" not found`).toBeDefined();
 
         // Extract from the first :root block (not inside a media query)
         const rootBlock = baseCss.match(/:root\s*\{([^}]+)\}/s);
@@ -165,9 +108,9 @@ describe('DESIGN.md token coverage', () => {
 
   describe('light-mode tokens in :root (default)', () => {
     for (const [cssVar, tokenPath] of Object.entries(LIGHT_MODE_TOKENS)) {
-      it(`${cssVar} default (light) matches DESIGN.md ${tokenPath}`, () => {
-        const expected = frontmatter[tokenPath];
-        expect(expected, `DESIGN.md token "${tokenPath}" not found`).toBeDefined();
+      it(`${cssVar} default (light) matches DESIGN.html ${tokenPath}`, () => {
+        const expected = tokens[tokenPath];
+        expect(expected, `DESIGN.html token "${tokenPath}" not found`).toBeDefined();
 
         // Find value outside media queries (the second :root block or first occurrence)
         const sections = baseCss.split(/@media/);
@@ -187,9 +130,9 @@ describe('DESIGN.md token coverage', () => {
 
     if (darkBlock) {
       for (const [cssVar, tokenPath] of Object.entries(DARK_MODE_TOKENS)) {
-        it(`${cssVar} dark override matches DESIGN.md ${tokenPath}`, () => {
-          const expected = frontmatter[tokenPath];
-          expect(expected, `DESIGN.md token "${tokenPath}" not found`).toBeDefined();
+        it(`${cssVar} dark override matches DESIGN.html ${tokenPath}`, () => {
+          const expected = tokens[tokenPath];
+          expect(expected, `DESIGN.html token "${tokenPath}" not found`).toBeDefined();
           const value = extractCssVar(darkBlock[0], cssVar);
           expect(value, `${cssVar} dark value not found`).toBe(expected);
         });

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Backlog: v1.1 Cloud Collaboration — v1.1-cloud-collaboration</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-backlog" data-epic="v1.1-cloud-collaboration" data-status="active">
+
+<header>
+  <h1>Epic Backlog: v1.1 Cloud Collaboration</h1>
+  
+</header>
+
+<section id="vision"><h2 id="vision">1. Epic Theme &amp; Vision</h2>
+<p>Migrating Caroline to managed cloud infrastructure and granting external agents write-access with robust conflict resolution.</p>
+</section><section id="deferred-features-feature-candidates"><h2 id="deferred-features-feature-candidates">2. Deferred Features / Feature Candidates</h2>
+<h3 id="synthetic-agent-action-requests">Synthetic Agent Action Requests</h3>
+<ul>
+<li><strong>Description:</strong> Enabling write-access for headless agents.</li>
+<li><strong>Why Deferred:</strong> Requires complex resource governance (BYOK cost management), conflict resolution (last-write-wins with Distiller arbitrating), and granular Trust Tiers. In v1, agents are read-only.</li>
+<li><strong>Dependencies / Blockers:</strong> Conflict arbitration engine, Resource governance model.</li>
+<li><strong>Priority:</strong> High</li>
+</ul>
+<h3 id="the-tldraw-schema-migration-threat">The tldraw Schema Migration Threat</h3>
+<ul>
+<li><strong>Description:</strong> Migration pipeline for updating legacy Automerge document histories to new tldraw schemas.</li>
+<li><strong>Why Deferred:</strong> tldraw periodically ships breaking updates. We need to ensure history coherence without breaking undo stacks or corrupting the graph.</li>
+<li><strong>Dependencies / Blockers:</strong> Long-lived production reliance requirements.</li>
+<li><strong>Priority:</strong> Medium</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v1.1-cloud-collaboration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Backlog: v1.1 Cloud Collaboration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

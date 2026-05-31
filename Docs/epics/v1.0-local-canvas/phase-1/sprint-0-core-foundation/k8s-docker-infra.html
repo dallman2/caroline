@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Item: Infrastructure Setup (K8s & Docker) — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.0-local-canvas" data-phase="1" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Work Item: Infrastructure Setup (K8s & Docker)</h1>
+  
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Establish the local “production-style” execution environment using Docker and Kubernetes to host the Caroline backend services.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li>Base Dockerfiles for all TypeScript services.</li>
+<li>Kubernetes manifests for local deployment (Kind/Minikube/Docker Desktop).</li>
+<li>Integration of the database and cache layers into the cluster.</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<ul>
+<li><input type="checkbox"> <strong>Dockerization:</strong> Create optimized multi-stage <code>Dockerfile</code>s for the Backend and Distiller services.</li>
+<li><input type="checkbox"> <strong>Local K8s Cluster:</strong> Configure a <code>kind-config.yaml</code> or equivalent for local cluster orchestration.</li>
+<li><input type="checkbox"> <strong>Core Manifests:</strong>
+<ul>
+<li><input type="checkbox"> <code>deployment.yaml</code> for the Backend API.</li>
+<li><input type="checkbox"> <code>service.yaml</code> (NodePort/LoadBalancer) for local ingress.</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>Infrastructure Manifests:</strong>
+<ul>
+<li><input type="checkbox"> Helm chart or YAML manifests for PostgreSQL (Persistence enabled).</li>
+<li><input type="checkbox"> Helm chart or YAML manifests for Redis (Streams support).</li>
+</ul>
+</li>
+<li><input type="checkbox"> <strong>Environment Secrets:</strong> Setup <code>Secret</code> and <code>ConfigMap</code> templates for API keys and DB credentials.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification</h2>
+<ul>
+<li><input type="checkbox"> Run <code>kubectl get pods</code> and verify all services are in <code>Running</code> state.</li>
+<li><input type="checkbox"> Verify logs of the Backend service show successful connection to Postgres and Redis.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Work Item: Infrastructure Setup (K8s & Docker)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

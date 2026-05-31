@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Local Development Isolation — Phase 2 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="2" data-sprint="1" data-status="active">
+
+<header>
+  <h1>Sprint 1: Local Development Isolation</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 2 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Establish a clean separation between the host-based development environment (<code>pnpm dev</code>) and the Docker-based deployment/staging environment (<code>docker-compose up</code>). This resolves port conflicts and data contamination issues.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<ul>
+<li>Create a dedicated infrastructure-only Docker Compose file for local development.</li>
+<li>Update environment variables to support isolated database and cache instances.</li>
+<li>Standardize ports for local development (5432, 6379).</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
+<ul>
+<li><input checked type="checkbox"> Create <code>docker-compose.dev.yml</code> with Postgres and Redis.</li>
+<li><input checked type="checkbox"> Update <code>.env</code> with <code>DATABASE_URL</code> and <code>REDIS_URL</code> pointing to local standard ports.</li>
+<li><input checked type="checkbox"> Verify <code>pnpm dev</code> connects to the new isolated infrastructure.</li>
+<li><input checked type="checkbox"> Update <code>GEMINI.md</code> with the new workflow instructions.</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification (Smoke Tests)</h2>
+<ul>
+<li><input checked type="checkbox"> Run <code>docker compose -f docker-compose.dev.yml up -d</code></li>
+<li><input checked type="checkbox"> Run <code>pnpm dev</code></li>
+<li><input checked type="checkbox"> Confirm backend logs show connection to <code>localhost:5432</code> and <code>localhost:6379</code>.</li>
+<li><input checked type="checkbox"> Confirm no port conflicts with existing <code>caroline-app</code> Docker stack.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2.1: Local Development Isolation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

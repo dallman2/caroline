@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Scroll & Narrative Engine — Phase 1 — v1.2-ascent-landing</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="3" data-status="active">
+
+<header>
+  <h1>Sprint 3: Scroll & Narrative Engine</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Phase 1 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Implement the scroll-driven parallax engine (<code>useScrollEngine</code>), <code>IntersectionObserver</code>-based narrative triggers (<code>useDepthObserver</code>), and dynamic palette switching system. Extract the <code>&lt;DepthSection&gt;</code> component from <code>App.tsx</code> into <code>src/components/</code>.</p>
+</section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>Sprints 0–2 established the app scaffold, Docker deployment, and Firebase edge hosting. The landing page currently renders three static depth sections with hardcoded colors. This sprint brings the <a href="../../../../Caroline%20Ascent%20Manifesto.html">Caroline Ascent Manifesto</a> visual narrative to life: as the user scrolls, the scroll position binds to the <code>--scroll-y</code> CSS variable, depth sections trigger palette shifts as they enter the viewport, and the three color palettes transition dynamically.</p>
+<p>The scroll engine uses native <code>requestAnimationFrame</code> (per manifesto: “no heavy, opinionated scroll-jacking libraries”). The narrative triggers use the native <code>IntersectionObserver</code> API. These three features (A1, A2, A3) are implemented together because they are tightly coupled — the active depth determines the palette, and both are driven by scroll position.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><code>src/hooks/useScrollEngine.ts</code> — binds <code>window.scrollY</code> to <code>--scroll-y</code> CSS variable on <code>:root</code> via <code>requestAnimationFrame</code></li>
+<li><code>src/hooks/useDepthObserver.ts</code> — <code>IntersectionObserver</code> on <code>.depth</code> sections, exposes <code>activeDepth</code> state (0–2)</li>
+<li>Dynamic palette switching — <code>activeDepth</code> drives a root CSS class (<code>.depth-active-0</code>, <code>.depth-active-1</code>, <code>.depth-active-2</code>) that swaps <code>--palette-*</code> custom properties</li>
+<li>CSS transitions on palette-dependent properties for smooth color shifts</li>
+<li>Extract <code>&lt;DepthSection&gt;</code> component into <code>src/components/DepthSection.tsx</code></li>
+<li><code>&lt;ScrollIndicator&gt;</code> component — fixed chevron overlay that fades when user scrolls up (beyond the initial bottom-of-page position)</li>
+<li>Vitest smoke tests for scroll binding, observer triggers, palette class toggling, DepthSection, and ScrollIndicator</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>R3F WebGL scenes / particle systems — deferred to future sprint (see <a href="http://epic-backlog.md">epic-backlog.md</a>)</li>
+<li>Canvas-based animation — not in the manifesto spec</li>
+<li>Custom shaders — deferred with R3F</li>
+<li>Parallax transform math beyond <code>calc()</code> in CSS — complex nonlinear transforms deferred</li>
+</ul>
+</section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Runtime</strong>: React 19 hooks (<code>useEffect</code>, <code>useRef</code>, <code>useState</code>)</li>
+<li><strong>Browser APIs</strong>: <code>requestAnimationFrame</code>, <code>IntersectionObserver</code></li>
+<li><strong>Styling</strong>: CSS custom properties, CSS <code>transition</code>, root class toggling</li>
+<li><strong>Routing</strong>: React Router 7 (single <code>/</code> route wrapping <code>AscentView</code>)</li>
+<li><strong>Test</strong>: Vitest + React Testing Library, jsdom (IntersectionObserver mock already in <code>src/test/setup.ts</code>)</li>
+</ul>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+<h3 id="usescrollengine-hook-a1">1. useScrollEngine Hook (A1)</h3>
+<ul>
+<li data-task-id="1.1"><input checked type="checkbox"> Create <code>src/hooks/useScrollEngine.ts</code>
+<ul>
+<li>Set <code>--scroll-y</code> on <code>document.documentElement.style</code> to current <code>window.scrollY</code></li>
+<li>Throttle via <code>requestAnimationFrame</code> — single rAF per frame, read scrollY in the callback</li>
+<li>Return nothing (side-effect-only hook)</li>
+<li>Cleanup: cancel rAF on unmount</li>
+</ul>
+</li>
+<li data-task-id="1.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)</li>
+</ul>
+<h3 id="usedepthobserver-hook-a2">2. useDepthObserver Hook (A2)</h3>
+<ul>
+<li data-task-id="2.1"><input checked type="checkbox"> Create <code>src/hooks/useDepthObserver.ts</code>
+<ul>
+<li>Accept an array of section refs (or query <code>.depth</code> elements)</li>
+<li>Use <code>IntersectionObserver</code> with <code>threshold: 0.5</code> to determine active depth</li>
+<li>Expose <code>activeDepth</code> state: <code>0 | 1 | 2 | null</code></li>
+<li>Return <code>activeDepth</code></li>
+<li>Cleanup: disconnect observer on unmount</li>
+<li><strong>Implementation note</strong>: queries <code>document.querySelectorAll('.depth')</code> directly (no ref array). Maps <code>data-depth</code> values via <code>3 - parseInt(depthAttr)</code> so depth 03 → activeDepth 0, depth 02 → activeDepth 1, depth 01 → activeDepth 2.</li>
+</ul>
+</li>
+<li data-task-id="2.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)</li>
+</ul>
+<h3 id="palette-switching-system-a3">3. Palette Switching System (A3)</h3>
+<ul>
+<li data-task-id="3.1"><input checked type="checkbox"> Add root-level CSS palette variable blocks in <code>src/index.css</code>:
+<ul>
+<li><code>:root.depth-active-0 { --palette-bg: var(--depth-03-bg); --palette-accent: var(--depth-03-amber); --palette-text: var(--depth-03-text); }</code></li>
+<li><code>:root.depth-active-1 { --palette-bg: var(--depth-02-bg); --palette-accent: var(--depth-02-orange); --palette-text: var(--depth-02-text); }</code></li>
+<li><code>:root.depth-active-2 { --palette-bg: var(--depth-01-bg); --palette-accent: var(--depth-01-cyan); --palette-text: var(--depth-01-text); }</code></li>
+</ul>
+</li>
+<li data-task-id="3.2"><input type="checkbox"> Refactor <code>.depth--03</code>, <code>.depth--02</code>, <code>.depth--01</code> to use <code>var(--palette-*)</code> instead of hardcoded colors
+<ul>
+<li><strong>Deferred</strong>: Depth sections currently reference their own depth-specific variables (<code>var(--depth-03-bg)</code> etc.) directly, not <code>var(--palette-bg)</code>. The <code>html</code> element background uses <code>var(--palette-bg)</code> and transitions with active depth. Refactoring depth sections to use palette vars would cause all visible sections to share the same palette color — which may not be the desired visual (each depth level should retain its signature color when scrolled into view). This needs design review.</li>
+</ul>
+</li>
+<li data-task-id="3.3"><input checked type="checkbox"> Add <code>transition: background-color 0.6s ease, color 0.6s ease</code> on depth sections</li>
+<li data-task-id="3.4"><input checked type="checkbox"> Add <code>transition: background-color 0.6s ease</code> on <code>body</code> for smooth body-level palette transitions</li>
+<li data-task-id="3.5"><input checked type="checkbox"> Wire <code>activeDepth</code> from <code>useDepthObserver</code> to toggle root class in <code>AscentView</code></li>
+</ul>
+<h3 id="component-extraction">4. Component Extraction</h3>
+<ul>
+<li data-task-id="4.1"><input checked type="checkbox"> Create <code>src/components/DepthSection.tsx</code>
+<ul>
+<li>Props: <code>depth: '03' | '02' | '01'</code>, <code>label: string</code>, <code>title: string</code>, <code>description: string</code></li>
+<li>Renders a <code>&lt;section&gt;</code> with <code>data-depth</code> attribute, <code>.depth</code> and <code>.depth--${depth}</code> classes</li>
+<li>Renders <code>.depth__content</code> &gt; <code>.depth__label</code> + <code>h2</code> + <code>p</code></li>
+</ul>
+</li>
+<li data-task-id="4.2"><input checked type="checkbox"> Refactor <code>App.tsx</code> to map over <code>DEPTH_DATA</code> array, rendering <code>&lt;DepthSection&gt;</code> components</li>
+<li data-task-id="4.3"><input checked type="checkbox"> Ensure <code>App.tsx</code> stays under 150 lines (currently ~45 lines)</li>
+</ul>
+<h3 id="additional-component-scrollindicator">5. Additional Component — ScrollIndicator</h3>
+<ul>
+<li data-task-id="5.1"><input checked type="checkbox"> Create <code>src/components/ScrollIndicator.tsx</code>
+<ul>
+<li>Fixed-position chevron + “scroll up to ascend” label at top of viewport</li>
+<li>Uses passive scroll listener to detect distance from page bottom</li>
+<li>Hides (opacity: 0) when user scrolls up beyond <code>BOTTOM_THRESHOLD</code> (50px)</li>
+<li>CSS pulse animation on the chevron SVG</li>
+</ul>
+</li>
+<li data-task-id="5.2"><input checked type="checkbox"> Import and render in <code>AscentView</code></li>
+<li data-task-id="5.3"><input checked type="checkbox"> Add smoke test in <code>src/components/ScrollIndicator.test.tsx</code></li>
+</ul>
+<h3 id="app-tsx-navigation-scaffold">6. App.tsx Navigation Scaffold</h3>
+<ul>
+<li data-task-id="6.1"><input checked type="checkbox"> Wrap <code>AscentView</code> in React Router 7 <code>&lt;BrowserRouter&gt;</code> + <code>&lt;Routes&gt;</code> (single <code>/</code> route)</li>
+<li data-task-id="6.2"><input checked type="checkbox"> On mount, scroll to bottom of page (<code>window.scrollTo</code> with <code>behavior: 'instant'</code>) so user starts at Depth 03 and scrolls UP to ascend</li>
+<li data-task-id="6.3"><input checked type="checkbox"> <code>useEffect</code> toggles <code>.depth-active-N</code> classes on <code>document.documentElement</code> when <code>activeDepth</code> changes</li>
+</ul>
+<h3 id="tests">7. Tests</h3>
+<ul>
+<li data-task-id="7.1"><input checked type="checkbox"> Add test for <code>useScrollEngine</code> — verifies <code>--scroll-y</code> is set on document root after render</li>
+<li data-task-id="7.2"><input checked type="checkbox"> Add test for <code>useDepthObserver</code> — verifies correct <code>activeDepth</code> (0, 1, 2, or null) for each depth section intersecting</li>
+<li data-task-id="7.3"><input checked type="checkbox"> Expand <code>App.test.tsx</code> — verify root class toggles based on active depth, palette variables are applied, all 3 depth sections render</li>
+<li data-task-id="7.4"><input checked type="checkbox"> Test <code>&lt;DepthSection&gt;</code> renders correct depth class, <code>data-depth</code> attribute, and content</li>
+<li data-task-id="7.5"><input checked type="checkbox"> Test <code>&lt;ScrollIndicator&gt;</code> renders label text</li>
+</ul>
+<h3 id="verification">8. Verification</h3>
+<ul>
+<li data-task-id="8.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent exec tsc -b</code> — typecheck passes</li>
+<li data-task-id="8.2"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent test --run</code> — all tests pass (14 tests across 5 files)</li>
+<li data-task-id="8.3"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> — Vite build succeeds (verified via Firebase deploy workflow)</li>
+<li data-task-id="8.4"><input checked type="checkbox"> <code>pnpm lint</code> — no errors from ascent files</li>
+<li data-task-id="8.5"><input checked type="checkbox"> Manual: scroll through the landing page — verify <code>--scroll-y</code> updates in DevTools, palette shifts at depth boundaries, transitions are smooth</li>
+</ul>
+</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li><input checked type="checkbox"> <code>--scroll-y</code> CSS variable updates in real-time as user scrolls</li>
+<li><input checked type="checkbox"> <code>activeDepth</code> changes from 0 → 1 → 2 (and back) as sections enter/exit the viewport</li>
+<li><input checked type="checkbox"> Root class (<code>.depth-active-N</code>) toggles in sync with <code>activeDepth</code></li>
+<li><input checked type="checkbox"> Palette colors transition smoothly (no jarring jumps) — <code>html</code> background transitions via <code>var(--palette-bg)</code></li>
+<li><input checked type="checkbox"> <code>&lt;DepthSection&gt;</code> component is extracted and reusable</li>
+<li><input checked type="checkbox"> All Vitest tests pass (14 tests, 5 test files, 0 failures)</li>
+<li><input checked type="checkbox"> <code>pnpm lint</code> passes</li>
+</ul>
+</section><section id="current-file-map"><h2 id="current-file-map">Current File Map</h2>
+<pre><code>apps/ascent/src/
+  main.tsx                     — React 19 entry point
+  App.tsx                      — BrowserRouter + AscentView (DEPTH_DATA mapping)
+  index.css                    — 3 depth palettes, palette switching, scroll indicator styles
+  hooks/
+    useScrollEngine.ts         — rAF loop → --scroll-y CSS var
+    useDepthObserver.ts        — IntersectionObserver → activeDepth (0|1|2|null)
+  components/
+    DepthSection.tsx           — &lt;section&gt; with depth class, data-depth attr, label/title/desc
+    ScrollIndicator.tsx        — Fixed chevron with "scroll up to ascend" label
+  test/
+    setup.ts                   — IntersectionObserver mock, rAF mock, R3F mock, localStorage mock
+src/ tests (co-located):
+  App.test.tsx                 — 5 tests: renders sections, --scroll-y, depth class toggles
+  hooks/useDepthObserver.test.ts   — 4 tests: null/0/1/2 activeDepth
+  hooks/useScrollEngine.test.ts    — 1 test: --scroll-y set
+  components/DepthSection.test.tsx — 3 tests: class, data-attr, content
+  components/ScrollIndicator.test.tsx — 1 test: label renders
+</code></pre>
+</section><section id="risk-notes"><h2 id="risk-notes">Risk Notes</h2>
+<ul>
+<li><strong>Performance</strong>: <code>requestAnimationFrame</code> + CSS variable writes are fast on modern browsers, but test on a throttled CPU profile to confirm no jank. See risk R1 in <a href="../../risk-registry.html">risk-registry.md</a>.</li>
+<li><strong>IntersectionObserver threshold</strong>: Using 0.5 (midpoint) means a section is “active” when 50% visible. This may need tuning for short viewports or tall sections. See open question Q2.</li>
+<li><strong>CSS custom property transitions</strong>: Safari had historical issues with transitions on custom properties. Verify cross-browser. See risk R3.</li>
+<li><strong>Hook testing</strong>: Testing <code>useScrollEngine</code> (a side-effect-only hook) requires jsdom to support <code>document.documentElement.style</code> writes. Our jsdom environment supports this.</li>
+<li><strong>Depth section palette refactoring</strong>: Task 3.2 (refactoring depth sections to use <code>var(--palette-*)</code>) is deferred. This requires design review — making all sections use the same palette variable would cause them to share the active depth’s color, losing each section’s signature palette identity.</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.2-ascent-landing</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1.3: Scroll & Narrative Engine</span>
+</nav>
+
+</article>
+
+</body>
+</html>
