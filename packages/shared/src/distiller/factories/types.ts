@@ -1,4 +1,5 @@
 import type { FocusedGeoShapeType } from '../../tldraw-agent/format/FocusedGeoShapeType';
+import type { ShapeRecord } from '../../schemas/automerge';
 
 export interface FactoryTextInput {
   _type: 'text';
@@ -34,6 +35,7 @@ export interface FactoryGeoInput {
   color?: string;
   fill?: string;
   note?: string;
+  url?: string;
 }
 
 export interface FactoryArrowInput {
@@ -69,5 +71,5 @@ export type FactoryShapeInput =
   | FactoryLineInput;
 
 export interface FactoryOutput {
-  records: Record<string, unknown>;
+  records: Record<string, ShapeRecord>;
 }

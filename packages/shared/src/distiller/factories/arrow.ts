@@ -1,6 +1,7 @@
 import { stringToRichText } from './rich-text';
 import { DEFAULT_COLOR } from './constants';
 import type { FactoryArrowInput, FactoryOutput } from './types';
+import type { ShapeRecord } from '../../schemas/automerge';
 
 export function createArrowShape(input: FactoryArrowInput): FactoryOutput {
   const id = `shape:${input.shapeId}`;
@@ -12,7 +13,7 @@ export function createArrowShape(input: FactoryArrowInput): FactoryOutput {
   const minY = Math.min(y1, y2);
   const text = input.text ?? '';
 
-  const records: Record<string, unknown> = {};
+  const records: Record<string, ShapeRecord> = {};
 
   const arrowRecord = {
     id,

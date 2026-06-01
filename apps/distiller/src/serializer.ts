@@ -1,5 +1,6 @@
 import { WhiteboardDoc } from '@caroline/shared/schemas/automerge';
 import type { TLShape } from 'tldraw';
+import type { ShapeRecord } from '@caroline/shared/schemas/automerge';
 
 /**
  * Serializes the whiteboard state into a compact, agent-friendly Markdown format.
@@ -16,8 +17,8 @@ export function serializeWhiteboard(doc: WhiteboardDoc): string {
   const records = doc.records;
   const entries = Object.entries(records);
   const shapes = entries
-    .filter(([, r]) => (r as Record<string, unknown>).typeName === 'shape')
-    .map(([id, r]) => ({ id, shape: r as TLShape }));
+    .filter(([, r]) => (r as ShapeRecord).typeName === 'shape')
+    .map(([id, r]) => ({ id, shape: r as unknown as TLShape }));
   
   if (shapes.length === 0) {
     lines.push('_The whiteboard is currently empty._');
@@ -41,7 +42,7 @@ export function serializeWhiteboard(doc: WhiteboardDoc): string {
 
   const orphanedItems = items.filter(({ shape }) => {
     if (!shape.parentId || shape.parentId === 'page:page') return true;
-    const parent = records[shape.parentId] as TLShape | undefined;
+    const parent = records[shape.parentId] as unknown as TLShape | undefined;
     return !parent || parent.type !== 'frame';
   });
 

@@ -19,30 +19,35 @@ export function createDistillerRouter(syncService: SyncService) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const { toolCalls } = req.body as { toolCalls: DistillerToolCall[] };
+    interface RawToolCall {
+      name: string;
+      args: Record<string, unknown>;
+    }
+
+    const { toolCalls } = req.body as { toolCalls: RawToolCall[] };
 
     if (!toolCalls || !Array.isArray(toolCalls)) {
       return res.status(400).json({ error: 'Invalid toolCalls' });
     }
 
-    // Sanity Layer: validate and coerce using distiller Zod schemas
     const results = toolCalls.map(call => {
-      const result = validateToolCall(call.name, call.args as Record<string, unknown>);
+      const result = validateToolCall(call.name, call.args);
       return { name: call.name, ...result };
     });
 
-    const validCalls: DistillerToolCall[] = results
-      .filter((r): r is Extract<typeof r, { success: true }> => r.success)
-      .map(result => {
-        if (result.warnings?.length) {
+    const validCalls: DistillerToolCall[] = [];
+    for (const r of results) {
+      if (r.success) {
+        if (r.warnings?.length) {
           logger.warn('Coerced distiller tool call', {
             lobbyId,
-            name: result.name,
-            warnings: result.warnings,
+            name: r.name,
+            warnings: r.warnings,
           });
         }
-        return { name: result.name, args: result.data as Record<string, unknown> };
-      });
+        validCalls.push({ name: r.name, args: r.data });
+      }
+    }
 
     if (validCalls.length === 0) {
       const failures = results.map(r => ({

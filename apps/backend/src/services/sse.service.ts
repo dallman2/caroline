@@ -1,6 +1,11 @@
 import { Response } from 'express';
 import { logger, TranscriptionEvent } from '@caroline/shared';
 
+export type SseEvent =
+  | { event: 'utterance'; data: TranscriptionEvent }
+  | { event: 'history'; data: unknown[] }
+  | { event: 'revoked'; data: string };
+
 export class SseService {
   private clients: Map<string, Set<Response>> = new Map(); // lobbyId -> Set of Responses
 

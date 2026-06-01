@@ -45,7 +45,7 @@ export function createGeoShape(input: FactoryGeoInput): FactoryOutput {
       labelColor: 'black',
       richText: stringToRichText(text),
       fontSizeAdjustment: 0,
-      url: '',
+      url: input.url ?? '',
     },
   };
 

@@ -1,6 +1,7 @@
 import './env';
 import { createLLMClient } from './llm';
 import { WHITEBOARD_TOOLS, applyToolCall as executeToolCall } from '@caroline/shared/node';
+import type { ToolCallArgs } from '@caroline/shared/node';
 import { constructDistillerContext } from './context';
 import { WhiteboardDoc } from '@caroline/shared';
 import { logger } from '@caroline/shared';
@@ -48,7 +49,7 @@ async function main() {
       const args = JSON.parse(fn.arguments as string);
       
       logger.info(`Executing tool: ${name}`, { args });
-      executeToolCall(doc, name, args as Record<string, unknown>);
+      executeToolCall(doc, name, args as unknown as ToolCallArgs);
     }
 
     // 3. Validation

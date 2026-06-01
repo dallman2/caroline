@@ -48,6 +48,7 @@ const DistillerGeoShape = z.object({
   color: DistillerColor,
   fill: DistillerFill,
   note: z.string().default(''),
+  url: z.string().optional(),
 });
 
 const DistillerArrowShape = z.object({

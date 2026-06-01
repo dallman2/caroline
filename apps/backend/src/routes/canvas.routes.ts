@@ -23,6 +23,7 @@ export function createCanvasRoutes(syncService: SyncService): Router {
         {
           name: 'create_shape',
           args: {
+            intent: 'canvas_image_promotion',
             shape: {
               _type: 'image',
               shapeId: `promoted-${Date.now()}`,
@@ -32,6 +33,7 @@ export function createCanvasRoutes(syncService: SyncService): Router {
               h: bounds.h,
               url: imageDataUrl,
               color: 'black',
+              fill: 'none',
               note: '',
             },
           },

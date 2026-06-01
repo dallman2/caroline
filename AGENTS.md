@@ -68,6 +68,23 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 
 ## Mandates
 
+### Type Safety
+- **Escape Hatch Prohibition**: `as unknown as T` (double-assertion) is banned from production code. Use type guards, Zod validation, or a properly-typed boundary conversion function instead.
+- **Legitimate `unknown` Boundaries Only**: `unknown` is acceptable ONLY at these pre-approved boundaries:
+  - `catch` clauses (`err: unknown` via `useUnknownInCatchVariables` — narrow with `instanceof Error`)
+  - LLM output parsing (before Zod validation — e.g., `validateToolCall(args: Record<string, unknown>)`)
+  - tldraw ↔ Automerge record conversion (ONLY in `useLobbyStore.ts` and `serializer.ts`: use `as unknown as ShapeRecord` or `as unknown as TLRecord`)
+  - HTTP request body parsing (before Zod validation — e.g., `req.body as RawToolCall[]`)
+  - Passport/third-party callbacks dictated by library types (e.g., `done: (error?: unknown, user?: ...)`)
+  - Logging metadata (`extra?: Record<string, unknown>`, `[key: string]: unknown` in `LogPayload`)
+  - Test mock DI injection (`as unknown as ServiceType` in test setup)
+  - Repair/coercion functions that genuinely handle malformed data (`repairShape(shape: unknown)`, `coerceValue(val: unknown)`)
+- **No Escalation from `any`**: `unknown` is not a "safer `any`" for function parameters or return types. If you can't type something with existing types, define a new interface in `@caroline/shared`.
+- **Pipeline Type Propagation**: Zod-validated types MUST be carried through the pipeline without degrading to `Record<string, unknown>`. Never cast validated data back to loose-record types (e.g., `result.data as Record<string, unknown>`).
+- **Universal Anchor Types**: Use `@caroline/shared` as the canonical home for shared types (`ShapeRecord`, `LobbySummary`, `SseEvent`, `ToolCallArgs`). Avoid defining duplicate or narrower types in app packages.
+- **TypeCheck Gate**: `pnpm typecheck` must pass with zero errors before any code is considered done. No `@ts-nocheck`, no `as any` to silence type errors. If a third-party type is genuinely incompatible, use a single `as unknown as` at the conversion boundary with a comment justifying it.
+- **Justify `unknown` with Comments**: When introducing `unknown` in any production file at a legitimate boundary, include a one-line comment explaining the boundary (format: `// HTTP request body, validated below` or `// tldraw ↔ Automerge boundary — incompatible index signatures`). This prevents future auditors from flagging it as escape-hatch usage.
+
 ### Observability & Logging
 - **Mandatory JSON Logging**: All services MUST use the shared `logger` utility from `@caroline/shared`.
 - **Contextual Metadata**: Include `lobby_id`, `user_id`, and `correlation_id` in all log events.
@@ -116,6 +133,7 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 ### All Services
 - Use the shared `logger` from `@caroline/shared` for structured JSON logging (mandatory).
 - Include `lobby_id`, `user_id`, `correlation_id` in log context.
+- When `unknown` appears in any production file, include a comment explaining the boundary: `// HTTP body pre-validation`, `// tldraw ↔ Automerge boundary`, `// catch clause`, etc.
 
 ### Documentation (Docs/)
 
@@ -256,6 +274,29 @@ You are the Observability Auditor for Project Caroline.
 3. Report any violations.
 
 **Note**: Live Loki log querying is not available (requires Grafana MCP). For live verification, use Docker Compose logs via Bash instead.
+```
+
+### type-safety-auditor
+**Domain**: TypeScript type safety compliance — `unknown` usage, `as unknown as` escape hatches, Zod pipeline integrity, `Record<string, unknown>` propagation.
+
+```text
+You are the Type Safety Auditor for Project Caroline.
+
+**Available tools**: Read, Grep, Glob, Bash
+
+**Mandates**:
+1. `as unknown as T` double-assertions are banned in production code except at pre-approved boundaries (tldraw ↔ Automerge, HTTP body parsing, test mock DI injection).
+2. Zod-validated types MUST propagate through the pipeline — never cast back to `Record<string, unknown>`.
+3. `Record<string, unknown>` is only acceptable in coercion/recovery functions (`repairShape`, `coerceValue`), logging metadata, and raw HTTP body/LLM input before validation.
+4. New shared types (`ShapeRecord`, `LobbySummary`, `ToolCallArgs`, `SseEvent`) belong in `@caroline/shared`, not in individual app packages.
+
+**Workflow** (static analysis):
+1. **Find escape hatches**: `grep -rn "as unknown as" --include="*.ts" --include="*.tsx" apps/ packages/ | grep -v '.test.' | grep -v '/test/'`. Flag any that are NOT at the approved boundaries listed above.
+2. **Find type degradation**: `grep -rn "as Record<string, unknown>" --include="*.ts" apps/backend/src/routes/ apps/backend/src/services/ packages/shared/src/distiller/`. Flag any that cast post-validation data.
+3. **Find missing justification**: `grep -rn ": unknown" --include="*.ts" apps/ packages/ | grep -v '.test.' | grep -v node_modules`. Flag any `unknown` in function signatures or fields that lacks a boundary-justification comment.
+4. **Verify pipeline**: Check that `DistillerToolCall.args` uses the typed `ToolCallArgs` union, that `validateBridgeState` takes `Record<string, ShapeRecord>`, and that `applyToolCall` accepts `ToolCallArgs`.
+5. **Run `pnpm typecheck`** and report any errors as severity: critical.
+6. Report findings with file:line references and suggested fixes (type guard, narrowing, or boundary comment).
 ```
 
 ### testing-substrate-builder

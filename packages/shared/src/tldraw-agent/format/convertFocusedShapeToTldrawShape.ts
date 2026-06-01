@@ -81,7 +81,8 @@ export function convertFocusedShapeToTldrawShape(
 		case 'fat-arrow-down':
 		case 'check-box':
 		case 'heart':
-		case 'ellipse': {
+		case 'ellipse':
+		case 'image': {
 			return convertGeoShapeToTldrawShape(editor, focusedShape, { defaultShape })
 		}
 		case 'note': {
@@ -138,6 +139,7 @@ export const FOCUSED_TO_GEO_TYPES: Record<FocusedGeoShapeType, TLGeoShapeGeoStyl
 	'fat-arrow-left': 'arrow-left',
 	'fat-arrow-up': 'arrow-up',
 	'fat-arrow-down': 'arrow-down',
+	image: 'rectangle',
 } as const
 
 function convertTextShapeToTldrawShape(

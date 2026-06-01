@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="0" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Unknown Type Elimination</h1>
@@ -74,7 +74,7 @@
   <h3>1. ESLint Rules — Prevention Layer</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Enable type-aware no-unsafe-* ESLint rules</strong>
         <data data-files="eslint.config.js"></data>
@@ -82,7 +82,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Ban as unknown as double assertions via no-restricted-syntax</strong>
         <data data-files="eslint.config.js"></data>
@@ -94,7 +94,7 @@
   <h3>2. Core Type — LobbyDoc.records Tightening</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Define a discriminated union or known shape for LobbyDoc records</strong>
         <data data-files="packages/shared/src/types/lobby-doc.ts packages/shared/src/canvas/validator.ts packages/shared/src/canvas/placement.ts packages/shared/src/distiller/index.ts"></data>
@@ -102,7 +102,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Update validator and placement engine to use typed records</strong>
         <data data-files="packages/shared/src/canvas/validator.ts packages/shared/src/canvas/placement.ts"></data>
@@ -110,7 +110,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Update factory types and outputs</strong>
         <data data-files="packages/shared/src/distiller/factories/types.ts"></data>
@@ -122,7 +122,7 @@
   <h3>3. Distiller Pipeline — Carry Validated Types</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Carry Zod-validated types through the distiller pipeline</strong>
         <data data-files="apps/backend/src/routes/distiller.routes.ts apps/backend/src/services/sync.service.ts packages/shared/src/distiller/index.ts"></data>
@@ -130,7 +130,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Replace as unknown as StreamEntry in distiller loop</strong>
         <data data-files="apps/distiller/src/index.ts"></data>
@@ -142,7 +142,7 @@
   <h3>4. Web Frontend — Typed State</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Replace Record&lt;string, unknown&gt;[] in DashboardView lobby list</strong>
         <data data-files="apps/web/src/views/DashboardView.tsx apps/web/src/hooks/useAmbientIngress.tsx"></data>
@@ -154,7 +154,7 @@
   <h3>5. SSE Service — Discriminated Union</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Replace data: unknown in SSE broadcast with discriminated union</strong>
         <data data-files="apps/backend/src/services/sse.service.ts"></data>
@@ -166,7 +166,7 @@
   <h3>6. Verification &amp; Regression Guard</h3>
   <ol>
     <li data-task-id="6.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 6.1: Full lint + typecheck + test pass</strong>
         <data data-files=""></data>

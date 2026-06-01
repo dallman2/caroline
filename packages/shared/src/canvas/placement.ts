@@ -15,6 +15,8 @@ export interface Size {
   height: number;
 }
 
+import type { ShapeRecord } from '../schemas/automerge';
+
 const DEFAULT_ORIGIN: Point = { x: 200, y: 200 };
 const SPIRAL_STEP = 60;
 const MAX_ITERATIONS = 200;
@@ -83,17 +85,16 @@ export function getCentroid(shapes: ShapeBounds[]): Point {
 }
 
 export function getShapeBoundsFromDoc(
-  records: Record<string, unknown>,
+  records: Record<string, ShapeRecord>,
 ): ShapeBounds[] {
   const bounds: ShapeBounds[] = [];
 
-  for (const record of Object.values(records)) {
-    if (!record || typeof record !== 'object') continue;
+  for (const value of Object.values(records)) {
+    if (!value || typeof value !== 'object') continue;
 
-    const r = record as Record<string, unknown>;
-    const type = r.type as string | undefined;
-    const x = r.x as number | undefined;
-    const y = r.y as number | undefined;
+    const type = typeof value.type === 'string' ? value.type : undefined;
+    const x = typeof value.x === 'number' ? value.x : undefined;
+    const y = typeof value.y === 'number' ? value.y : undefined;
 
     if (typeof x !== 'number' || typeof y !== 'number' || isNaN(x) || isNaN(y)) {
       continue;
@@ -102,10 +103,9 @@ export function getShapeBoundsFromDoc(
     let width = 200;
     let height = 100;
 
-    if (typeof r.props === 'object' && r.props !== null) {
-      const props = r.props as Record<string, unknown>;
-      if (typeof props.w === 'number' && props.w > 0) width = props.w;
-      if (typeof props.h === 'number' && props.h > 0) height = props.h;
+    if (typeof value.props === 'object' && value.props !== null) {
+      if (typeof value.props.w === 'number' && value.props.w > 0) width = value.props.w;
+      if (typeof value.props.h === 'number' && value.props.h > 0) height = value.props.h;
     }
 
     if (type === 'arrow' || type === 'line') {
