@@ -2,6 +2,7 @@ import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
 import { logger } from '@caroline/shared';
 import { applyToolCall } from '@caroline/shared/node';
+import type { ToolCallArgs } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
 import { validateBridgeState } from '@caroline/shared';
@@ -15,7 +16,7 @@ interface SSEClient {
 
 export interface DistillerToolCall {
   name: string;
-  args: Record<string, unknown>;
+  args: ToolCallArgs;
 }
 
 export class SyncService {

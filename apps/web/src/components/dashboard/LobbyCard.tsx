@@ -1,15 +1,10 @@
 import React from 'react';
 import { Button } from '../ui/Button';
+import type { LobbySummary } from '@caroline/shared';
 import styles from './LobbyCard.module.css';
 
-interface Lobby {
-  id: string;
-  name?: string;
-  createdAt: string;
-}
-
 interface LobbyCardProps {
-  lobby: Lobby;
+  lobby: LobbySummary;
   onJoin: (id: string) => void;
   onDeleteRequest: (id: string) => void;
 }

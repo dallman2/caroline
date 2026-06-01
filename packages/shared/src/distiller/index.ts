@@ -31,6 +31,11 @@ export type ValidatedToolCall =
   | { success: true; name: 'delete_shape'; data: DistillerDeleteActionType; warnings?: CoercionWarning[] }
   | { success: false; error?: string };
 
+export type ToolCallArgs =
+  | FactoryCreateActionType
+  | DistillerUpdateActionType
+  | DistillerDeleteActionType;
+
 export const WHITEBOARD_TOOLS = WHITEBOARD_FACTORY_TOOLS as OpenAI.Chat.ChatCompletionTool[];
 
 /**
@@ -76,7 +81,7 @@ export function validateToolCall(name: string, args: Record<string, unknown>): V
 export function applyToolCall(
   doc: WhiteboardDoc,
   name: string,
-  args: Record<string, unknown>
+  args: ToolCallArgs
 ): void {
   if (!doc) return;
   if (!doc.records) {
@@ -85,32 +90,31 @@ export function applyToolCall(
 
   switch (name) {
     case 'create_shape': {
-      const { shape } = args as { shape: Record<string, unknown> };
-      const rawShape = shape as Record<string, unknown>;
+      const { shape } = args as FactoryCreateActionType;
 
       const existingBounds = getShapeBoundsFromDoc(doc.records);
       const center = getCentroid(existingBounds);
 
-      const shapeType = (rawShape._type ?? rawShape.type) as string | undefined;
+      const shapeType = shape._type;
       let preferredW = 200;
       let preferredH = 100;
       if (shapeType === 'note') { preferredW = 200; preferredH = 160; }
-      else if (shapeType === 'geo' || shapeType === 'rectangle' || shapeType === 'ellipse') { preferredW = 200; preferredH = 200; }
+      else if (shapeType === 'rectangle' || shapeType === 'ellipse') { preferredW = 200; preferredH = 200; }
       else if (shapeType === 'arrow' || shapeType === 'line') { preferredW = 100; preferredH = 50; }
 
       const pos = findOpenSpace(existingBounds, center, { width: preferredW, height: preferredH });
 
       if (shapeType === 'arrow' || shapeType === 'line') {
-        rawShape.x1 = pos.x;
-        rawShape.y1 = pos.y;
-        rawShape.x2 = pos.x + preferredW;
-        rawShape.y2 = pos.y;
+        shape.x1 = pos.x;
+        shape.y1 = pos.y;
+        shape.x2 = pos.x + preferredW;
+        shape.y2 = pos.y;
       } else {
-        rawShape.x = pos.x;
-        rawShape.y = pos.y;
+        shape.x = pos.x;
+        shape.y = pos.y;
       }
 
-      const output = createShape(shape as unknown as FactoryShapeInput);
+      const output = createShape(shape as FactoryShapeInput);
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;
       }
@@ -120,19 +124,18 @@ export function applyToolCall(
     case 'update_shape': {
       const { update } = args as DistillerUpdateActionType;
       const id = `shape:${update.shapeId}`;
-      const existing = doc.records[id] as Record<string, unknown> | undefined;
+      const existing = doc.records[id];
       if (existing) {
-        const props = existing.props as Record<string, unknown> | undefined;
-        if (update.text !== undefined && props) {
-          props.richText = stringToRichText(update.text);
+        if (update.text !== undefined && existing.props) {
+          existing.props.richText = stringToRichText(update.text);
           if (existing.type === 'text') {
-            props.text = update.text;
+            existing.props.text = update.text;
           }
         }
         if (update.x !== undefined) existing.x = update.x;
         if (update.y !== undefined) existing.y = update.y;
-        if (update.color !== undefined && props) {
-          props.color = update.color;
+        if (update.color !== undefined && existing.props) {
+          existing.props.color = update.color;
         }
       }
       break;

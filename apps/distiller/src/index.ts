@@ -65,13 +65,13 @@ export async function fetchLobbyBuffer(redis: Redis, lobbyId: string, lastId: st
   
   return results.map(([id, fields]) => {
     const data: Record<string, string> = { id: id! };
-    if (!fields) return data as unknown as StreamEntry;
+    if (!fields) return data as StreamEntry;
     for (let i = 0; i < fields.length; i += 2) {
       const key = fields[i];
       const val = fields[i + 1];
       if (key && val) data[key] = val;
     }
-    return data as unknown as StreamEntry;
+    return data as StreamEntry;
   });
 }
 

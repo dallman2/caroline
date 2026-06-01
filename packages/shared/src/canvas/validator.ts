@@ -1,3 +1,5 @@
+import type { ShapeRecord } from '../schemas/automerge';
+
 export interface ValidationError {
   shapeId: string;
   code: string;
@@ -12,19 +14,17 @@ export interface ValidationResult {
   warnings: ValidationWarning[];
 }
 
-type ShapeRecord = Record<string, unknown>;
-
 const VALID_TYPES = new Set([
   'text', 'note', 'geo', 'arrow', 'line', 'draw', 'image',
   'frame', 'group', 'embed', 'video',
 ]);
 
-function getString(record: ShapeRecord, key: string): string | undefined {
+function getString(record: Record<string, unknown>, key: string): string | undefined {
   const v = record[key];
   return typeof v === 'string' ? v : undefined;
 }
 
-function getNumber(record: ShapeRecord, key: string): number | undefined {
+function getNumber(record: Record<string, unknown>, key: string): number | undefined {
   const v = record[key];
   return typeof v === 'number' ? v : undefined;
 }
@@ -32,19 +32,17 @@ function getNumber(record: ShapeRecord, key: string): number | undefined {
 function hasStringProp(record: ShapeRecord, propKey: string): boolean {
   const props = record.props;
   if (!props || typeof props !== 'object') return false;
-  const p = props as Record<string, unknown>;
-  return typeof p[propKey] === 'string' && (p[propKey] as string).length > 0;
+  return typeof props[propKey] === 'string' && (props[propKey] as string).length > 0;
 }
 
 function hasRichText(record: ShapeRecord): boolean {
   const props = record.props;
   if (!props || typeof props !== 'object') return false;
-  const p = props as Record<string, unknown>;
-  const rt = p.richText;
+  const rt = props.richText;
   return rt !== null && typeof rt === 'object' && (rt as Record<string, unknown>).type === 'doc';
 }
 
-export function validateBridgeState(shapes: Record<string, unknown>): ValidationResult {
+export function validateBridgeState(shapes: Record<string, ShapeRecord>): ValidationResult {
   const errors: ValidationError[] = [];
   const warnings: ValidationWarning[] = [];
   const seenIds = new Set<string>();
@@ -62,7 +60,7 @@ export function validateBridgeState(shapes: Record<string, unknown>): Validation
       continue;
     }
 
-    const shape = value as ShapeRecord;
+    const shape = value;
     const id = getString(shape, 'id') ?? key;
 
     // ID uniqueness
@@ -98,9 +96,9 @@ export function validateBridgeState(shapes: Record<string, unknown>): Validation
 
     // Bounds sanity (skip arrows — they use start/end bindings)
     if (type !== 'arrow' && type !== 'line') {
-      const props = shape.props as Record<string, unknown> | undefined;
-      const w = props ? (getNumber(props, 'w') as number | undefined) : undefined;
-      const h = props ? (getNumber(props, 'h') as number | undefined) : undefined;
+      const props = shape.props;
+      const w = props ? getNumber(props, 'w') : undefined;
+      const h = props ? getNumber(props, 'h') : undefined;
       if (w !== undefined && w <= 0) {
         errors.push({ shapeId: id, code: 'NEGATIVE_WIDTH', message: `Shape ${id} has non-positive width: ${w}` });
       }
@@ -127,7 +125,7 @@ export function validateBridgeState(shapes: Record<string, unknown>): Validation
 
     // Arrow bindings
     if (type === 'arrow') {
-      const props = shape.props as Record<string, unknown> | undefined;
+      const props = shape.props;
       if (props) {
         const startType = getString(props, 'startType');
         const endType = getString(props, 'endType');

@@ -44,6 +44,7 @@ export const FactoryGeoSchema = z.object({
   color: FactoryColor,
   fill: FactoryFill,
   note: z.string().default(''),
+  url: z.string().optional(),
 });
 
 export const FactoryArrowSchema = z.object({
@@ -132,6 +133,7 @@ export const WHITEBOARD_FACTORY_TOOLS = [
                 enum: ['none', 'tint', 'solid', 'background', 'pattern'],
                 description: 'Fill style for geo shapes. Defaults to none.',
               },
+              url: { type: 'string', description: 'URL for image shapes. Optional.' },
               x1: { type: 'number', description: 'Start X for arrows and lines. DO NOT use for text/note/geo shapes.' },
               y1: { type: 'number', description: 'Start Y for arrows and lines. DO NOT use for text/note/geo shapes.' },
               x2: { type: 'number', description: 'End X for arrows and lines. DO NOT use for text/note/geo shapes.' },

@@ -6,11 +6,12 @@ import { Header } from '../components/Header';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { LobbyCard } from '../components/dashboard/LobbyCard';
+import type { LobbySummary } from '@caroline/shared';
 import styles from './DashboardView.module.css';
 
 export const DashboardView: React.FC = () => {
   const { user } = useAuth();
-  const [lobbies, setLobbies] = useState<Record<string, unknown>[]>([]);
+  const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -101,10 +102,10 @@ export const DashboardView: React.FC = () => {
         <div className={styles.grid}>
           {lobbies.map((lobby) => (
             <LobbyCard 
-              key={(lobby.id as string)} 
-              lobby={lobby as { id: string; createdAt: string }} 
+              key={lobby.id} 
+              lobby={lobby} 
               onJoin={(id) => navigate(`/lobby/${id}`)} 
-              onDeleteRequest={() => setDeleteTarget(lobby as { id: string; name?: string })}
+              onDeleteRequest={() => setDeleteTarget({ id: lobby.id, name: lobby.name })}
             />
           ))}
 

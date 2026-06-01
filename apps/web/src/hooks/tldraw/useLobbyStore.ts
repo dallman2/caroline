@@ -6,6 +6,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { AutomergeSyncService } from '../../services/sync.service';
 import { validateBridgeState, repairShape, logger } from '@caroline/shared';
+import type { ShapeRecord } from '@caroline/shared';
 
 /**
  * Hook to manage a tldraw store with Automerge persistence.
@@ -45,7 +46,7 @@ export function useLobbyStore(lobbyId: string) {
       }
 
       // Bulk update tldraw store with records from Automerge
-      const rawRecords = doc.whiteboard.records as Record<string, unknown>;
+      const rawRecords = doc.whiteboard.records;
       const validation = validateBridgeState(rawRecords);
 
       if (validation.errors.length > 0 || validation.warnings.length > 0) {
@@ -59,20 +60,20 @@ export function useLobbyStore(lobbyId: string) {
 
       const recordsToPut: TLRecord[] = [];
       for (const [, record] of Object.entries(rawRecords)) {
-        let processed = record;
+        let processed: ShapeRecord | null = record;
         if (!validation.valid) {
           for (const err of validation.errors) {
             const maybeRepaired = repairShape(processed, err);
             if (maybeRepaired !== null) {
-              processed = maybeRepaired;
-            } else if (err.shapeId === (processed as Record<string, unknown>).id) {
+              processed = maybeRepaired as ShapeRecord;
+            } else if (err.shapeId === processed.id) {
               processed = null;
               break;
             }
           }
         }
         if (processed !== null) {
-          recordsToPut.push(structuredClone(processed) as TLRecord);
+          recordsToPut.push(structuredClone(processed) as unknown as TLRecord);
         }
       }
 
@@ -96,10 +97,10 @@ export function useLobbyStore(lobbyId: string) {
         
         // Handle additions and updates
         Object.values(event.changes.added).forEach((record) => {
-          doc.whiteboard.records[record.id] = structuredClone(record) as TLRecord;
+          doc.whiteboard.records[record.id] = structuredClone(record) as unknown as ShapeRecord;
         });
         Object.values(event.changes.updated).forEach(([, to]) => {
-          doc.whiteboard.records[to.id] = structuredClone(to) as TLRecord;
+          doc.whiteboard.records[to.id] = structuredClone(to) as unknown as ShapeRecord;
         });
         // Handle removals
         Object.values(event.changes.removed).forEach((record) => {

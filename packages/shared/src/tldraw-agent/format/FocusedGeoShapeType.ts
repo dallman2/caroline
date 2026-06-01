@@ -23,6 +23,7 @@ export const FocusedGeoShapeTypeSchema = z.enum([
 	'fat-arrow-left',
 	'fat-arrow-up',
 	'fat-arrow-down',
+	'image',
 ])
 
 export type FocusedGeoShapeType = z.infer<typeof FocusedGeoShapeTypeSchema>

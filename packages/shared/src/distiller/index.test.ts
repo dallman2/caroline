@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateToolCall, applyToolCall } from './index';
+import type { ToolCallArgs } from './index';
 import { WhiteboardDoc } from '../schemas/automerge';
 
 describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
@@ -355,7 +356,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
           _type: 'note', text: 'Note with extra', color: 'green', note: '', shapeId: 'note-extra',
           x1: 100, y1: 200, x2: 300, y2: 400, fromId: 'rect-1', toId: 'rect-2'
         }
-      });
+      } as unknown as ToolCallArgs);
 
       const shape = doc.records['shape:note-extra'] as any;
       expect(shape).toBeDefined();
@@ -400,7 +401,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
           _type: 'rectangle', w: 200, h: 100, color: 'blue', fill: 'none', note: '', shapeId: 'geo-extra',
           x1: 50, y1: 60, x2: 250, y2: 160, fromId: 'a', toId: 'b'
         }
-      });
+      } as unknown as ToolCallArgs);
 
       const shape = doc.records['shape:geo-extra'] as any;
       expect(shape).toBeDefined();
@@ -431,7 +432,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const doc = makeDoc();
       applyToolCall(doc, 'create_shape', {
         intent: 'Connect ideas',
-        shape: { _type: 'arrow', color: 'black', note: '', shapeId: 'arr-1', fromId: null, toId: null }
+        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 100, color: 'black', note: '', shapeId: 'arr-1', fromId: null, toId: null }
       });
 
       const shape = doc.records['shape:arr-1'] as any;
@@ -514,7 +515,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const doc = makeDoc();
       applyToolCall(doc, 'create_shape', {
         intent: 'Draw separator',
-        shape: { _type: 'line', color: 'grey', note: '', shapeId: 'line-1' }
+        shape: { _type: 'line', x1: 0, y1: 0, x2: 100, y2: 0, color: 'grey', note: '', shapeId: 'line-1' }
       });
 
       const shape = doc.records['shape:line-1'] as any;
@@ -582,7 +583,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
     });
 
     it('should handle null doc gracefully', () => {
-      expect(() => applyToolCall(null as any, 'create_shape', {})).not.toThrow();
+      expect(() => applyToolCall(null as any, 'create_shape', {} as unknown as ToolCallArgs)).not.toThrow();
     });
   });
 });
