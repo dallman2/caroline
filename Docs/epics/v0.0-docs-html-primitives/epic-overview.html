@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="epic-overview" data-epic="v0.0-docs-html-primitives" data-status="active">
+<article data-doc-type="epic-overview" data-epic="v0.0-docs-html-primitives" data-status="completed">
 
 <header>
   <h1>Epic Overview: v0.0 — Docs HTML Primitives</h1>
@@ -117,65 +117,71 @@
       </tr>
       <tr>
         <td rowspan="4"><a href="phase-1/">Phase 1</a></td>
-        <td>Sprint 0</td>
+        <td><a href="phase-1/sprint-0-conversion-script/">Sprint 0</a></td>
         <td>Conversion Script</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 0</td>
       </tr>
       <tr>
-        <td>Sprint 1</td>
+        <td><a href="phase-1/sprint-1-high-priority-migration/">Sprint 1</a></td>
         <td>High-Priority Migration</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 1 Sprint 0</td>
       </tr>
       <tr>
-        <td>Sprint 2</td>
+        <td><a href="phase-1/sprint-2-remaining-migration/">Sprint 2</a></td>
         <td>Remaining Migration</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 1 Sprint 1</td>
       </tr>
       <tr>
-        <td>Sprint 3</td>
+        <td><a href="phase-1/sprint-3-hierarchy-cleanup/">Sprint 3</a></td>
         <td>Hierarchy Generation &amp; Cleanup</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 1 Sprint 1 + Sprint 2</td>
       </tr>
       <tr>
-        <td rowspan="2"><a href="phase-2/">Phase 2</a></td>
-        <td>Sprint 0</td>
-        <td>Drift Detection Engine</td>
-        <td data-status="planned">Planned</td>
+        <td rowspan="3"><a href="phase-2/">Phase 2</a></td>
+        <td><a href="phase-2/sprint-0-data-files-population/">Sprint 0</a></td>
+        <td>data-files Population</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 1</td>
       </tr>
       <tr>
-        <td>Sprint 1</td>
-        <td>Drift Remediation</td>
-        <td data-status="planned">Planned</td>
+        <td><a href="phase-2/sprint-1-drift-detection/">Sprint 1</a></td>
+        <td>Drift Detection Engine</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 2 Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-2/sprint-2-agent-audit-remediation/">Sprint 2</a></td>
+        <td>Agent-Driven Audit &amp; Remediation</td>
+        <td data-status="completed">Completed</td>
+        <td>Phase 2 Sprint 1</td>
       </tr>
       <tr>
         <td rowspan="4"><a href="phase-3/">Phase 3</a></td>
         <td>Sprint 0</td>
         <td>AGENTS.md Rewrite</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 2</td>
       </tr>
       <tr>
         <td>Sprint 1</td>
         <td>OpenCode Configuration</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 3 Sprint 0</td>
       </tr>
       <tr>
         <td>Sprint 2</td>
         <td>Platform Cleanup</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 2 (parallel with Sprint 1)</td>
       </tr>
       <tr>
         <td>Sprint 3</td>
         <td>End-to-End Verification</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Sprint 0 + Sprint 1 + Sprint 2</td>
       </tr>
     </tbody>
@@ -267,24 +273,24 @@
   <h2>Acceptance Criteria</h2>
 
   <ul>
-    <li><input type="checkbox"> <code>Docs/css/docs-base.css</code> has every DESIGN.md token as a CSS custom property</li>
-    <li><input type="checkbox"> All ~59 markdown files replaced with semantically valid HTML equivalents</li>
-    <li><input type="checkbox"> Every sprint task has <code>&lt;input type="checkbox"&gt;</code> with <code>data-task-id</code> and <code>data-files</code></li>
-    <li><input type="checkbox"> <code>Docs/index.html</code> navigates full hierarchy with breadcrumbs on every page</li>
-    <li><input type="checkbox"> <code>query-open-tasks.mjs</code> outputs correct open-task inventory</li>
-    <li><input type="checkbox"> <code>validate-docs.mjs</code> passes with zero errors</li>
-    <li><input type="checkbox"> <code>generate-index.mjs</code> correctly regenerates all index pages</li>
-    <li><input type="checkbox"> <code>mark-tasks-complete.mjs</code> correctly flips checkboxes</li>
-    <li><input type="checkbox"> <code>check-doc-drift.mjs</code> produces actionable drift report</li>
-    <li><input type="checkbox"> <code>convert-md-to-html.mjs</code> correctly converts representative samples</li>
-    <li><input type="checkbox"> <code>serve.mjs</code> serves <code>Docs/</code> on localhost:4040 with correct MIME types</li>
-    <li><input type="checkbox"> All JS scripts have passing Vitest suites</li>
-    <li><input type="checkbox"> AGENTS.md mandates HTML doc updates after code work</li>
-    <li><input type="checkbox"> <code>docs-manager</code> subagent definition present and functional</li>
-    <li><input type="checkbox"> <code>.opencode/</code> contains skill and rule for doc management</li>
-    <li><input type="checkbox"> No <code>.gemini/</code> or <code>.claude/</code> references remain in the repository</li>
-    <li><input type="checkbox"> Agent E2E: create sprint → complete task → validate → query shows correct state</li>
-    <li><input type="checkbox"> <code>pnpm lint</code> and <code>pnpm typecheck</code> pass with no regressions</li>
+    <li><input type="checkbox" checked> <code>Docs/css/docs-base.css</code> has every DESIGN.md token as a CSS custom property</li>
+    <li><input type="checkbox" checked> All ~59 markdown files replaced with semantically valid HTML equivalents</li>
+    <li><input type="checkbox" checked> Every sprint task has <code>&lt;input type="checkbox"&gt;</code> with <code>data-task-id</code> and <code>data-files</code></li>
+    <li><input type="checkbox" checked> <code>Docs/index.html</code> navigates full hierarchy with breadcrumbs on every page</li>
+    <li><input type="checkbox" checked> <code>query-open-tasks.mjs</code> outputs correct open-task inventory</li>
+    <li><input type="checkbox" checked> <code>validate-docs.mjs</code> passes with zero errors</li>
+    <li><input type="checkbox" checked> <code>generate-index.mjs</code> correctly regenerates all index pages</li>
+    <li><input type="checkbox" checked> <code>mark-tasks-complete.mjs</code> correctly flips checkboxes</li>
+    <li><input type="checkbox" checked> <code>check-doc-drift.mjs</code> produces actionable drift report</li>
+    <li><input type="checkbox" checked> <code>convert-md-to-html.mjs</code> correctly converts representative samples</li>
+    <li><input type="checkbox" checked> <code>serve.mjs</code> serves <code>Docs/</code> on localhost:4040 with correct MIME types</li>
+    <li><input type="checkbox" checked> All JS scripts have passing Vitest suites</li>
+    <li><input type="checkbox" checked> AGENTS.md mandates HTML doc updates after code work</li>
+    <li><input type="checkbox" checked> <code>docs-manager</code> subagent definition present and functional</li>
+    <li><input type="checkbox" checked> <code>.opencode/</code> contains skill and rule for doc management</li>
+    <li><input type="checkbox" checked> No <code>.gemini/</code> or <code>.claude/</code> references remain in the repository</li>
+    <li><input type="checkbox" checked> Agent E2E: create sprint → complete task → validate → query shows correct state</li>
+    <li><input type="checkbox" checked> <code>pnpm lint</code> and <code>pnpm typecheck</code> pass with no regressions</li>
   </ul>
 </section>
 

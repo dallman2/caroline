@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: End-to-End Verification — Phase 3 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="3" data-sprint="3" data-status="completed">
+
+<header>
+  <h1>Sprint 3: End-to-End Verification</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Phase 3 Sprint 0 + Sprint 1 + Sprint 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Verify the full agent workflow end-to-end: create a sprint plan from template, mark a task complete via the toolchain, validate the doc tree, regenerate indexes, and query open tasks. Run all lint, typecheck, and test suites to confirm zero regressions from the Phase 3 changes. Finally, tick all remaining epic acceptance criteria and mark the epic complete.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 0–2 built and validated the toolchain and doc tree. Phase 3 sprints 0–2 updated agent instructions, platform config, and cleaned up deprecated references. This sprint validates that the entire system works together: an agent can autonomously navigate the doc tree, complete tasks, and maintain documentation integrity.</p>
+  <p>The acceptance criteria for the epic include 18 checkboxes — several are already satisfied by completed work (CSS design system, HTML migration, toolchain scripts, Vitest suites). This sprint ticks the remaining ones and marks the epic as completed.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Agent workflow E2E: create a test sprint → mark a task complete → validate → regenerate index → query</li>
+      <li>Run <code>pnpm lint</code> — confirm zero regressions</li>
+      <li>Run <code>pnpm typecheck</code> — confirm zero regressions</li>
+      <li>Run all <code>Docs/scripts/</code> Vitest suites — confirm all passing</li>
+      <li>Run <code>validate-docs.mjs</code> — confirm 52 violation baseline (no increase)</li>
+      <li>Run <code>check-doc-drift.mjs</code> — confirm no new findings</li>
+      <li>Tick all remaining epic acceptance criteria in <code>epic-overview.html</code></li>
+      <li>Update epic <code>data-status="completed"</code></li>
+      <li>Regenerate all index pages with final statuses</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Fix pre-existing validation violations (52 known issues from non-standard original markdown structure)</li>
+      <li>Resolve remaining 22 forward-looking drift findings (phase-6 unimplemented features)</li>
+      <li>Performance testing or load testing</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Agent Workflow E2E</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Agent workflow E2E test</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/query-open-tasks.mjs Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Walk through the full agent workflow:</p>
+        <ol>
+          <li>Copy <code>Docs/templates/sprint-plan.html</code> into a test location under <code>Docs/epics/v0.0-docs-html-primitives/phase-3/__test__/</code> with proper <code>data-*</code> attributes</li>
+          <li>Use <code>mark-tasks-complete.mjs</code> to mark a task as checked</li>
+          <li>Run <code>validate-docs.mjs</code> — confirm the test doc passes validation</li>
+          <li>Run <code>generate-index.mjs</code> — confirm it picks up the new sprint</li>
+          <li>Run <code>query-open-tasks.mjs</code> — confirm the completed task no longer appears as open</li>
+          <li>Clean up: remove the test artifact</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Codebase Health Checks</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Lint and typecheck</strong>
+        <data data-files="AGENTS.md opencode.json .opencode/skills/docs-manager/SKILL.md"></data>
+        <p>Run the monorepo-wide quality gates:</p>
+        <ul>
+          <li><code>pnpm lint</code> — ESLint across all packages. Phase 3 changes only touch markdown/JSON/config files, not TypeScript, so this should pass cleanly.</li>
+          <li><code>pnpm typecheck</code> — <code>tsc --noEmit</code> across all packages. Same reasoning: no .ts/.tsx files were modified.</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Docs scripts test suite</strong>
+        <data data-files="Docs/scripts/"></data>
+        <ul>
+          <li>Run <code>npx vitest run Docs/scripts/</code> — confirm all 83+ tests pass</li>
+          <li>Run <code>node Docs/scripts/validate-docs.mjs</code> — confirm 95 files checked, 75 valid, 52 violations (baseline — no increase from Phase 2)</li>
+          <li>Run <code>node Docs/scripts/check-doc-drift.mjs</code> — confirm only the 22 forward-looking phase-6 findings remain, no new mechanical issues</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Epic Closeout</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Tick epic acceptance criteria</strong>
+        <data data-files="Docs/epics/v0.0-docs-html-primitives/epic-overview.html"></data>
+        <p>Go through the 18 acceptance criteria checkboxes in <code>epic-overview.html</code>:</p>
+        <ul>
+          <li>Checkboxes already satisfied by Phase 0: CSS design system (1), HTML schema (2), toolchain scripts (3–7), convert script (10), Vitest suites (12)</li>
+          <li>Checkboxes satisfied by Phase 1: markdown migration (2), DESIGN.md migration (5), hierarchy navigation (6)</li>
+          <li>Checkboxes satisfied by Phase 2: drift detection (9), data-files on tasks (3), open-task inventory (5)</li>
+          <li>Checkboxes satisfied by Phase 3: AGENTS.md mandates HTML (13), docs-manager subagent (14), .opencode/ skill (15), no .gemini/.claude/ references (16)</li>
+          <li>Final checkboxes: agent E2E workflow (17), pnpm lint/typecheck (18)</li>
+        </ul>
+        <p>After ticking all, update the <code>&lt;article&gt;</code> element's <code>data-status</code> from <code>"active"</code> to <code>"completed"</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5: Final index regeneration</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code> one final time. The root <code>Docs/index.html</code> should show the v0.0 Docs HTML Primitives epic as completed.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Doc toolchain</td><td><code>Docs/scripts/</code> — validate, generate-index, query, mark-complete, check-drift</td></tr>
+      <tr><td>Test runner</td><td>Vitest (<code>npx vitest run Docs/scripts/</code>)</td></tr>
+      <tr><td>Lint</td><td>ESLint (<code>pnpm lint</code>)</td></tr>
+      <tr><td>Typecheck</td><td>TypeScript (<code>pnpm typecheck</code>)</td></tr>
+      <tr><td>Task completion</td><td><code>mark-tasks-complete.mjs</code> (Phase 0 toolchain)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>Agent E2E workflow succeeds: create test sprint → mark task → validate → regenerate → query → all pass</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero errors</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code> passes across all packages</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All 83+ <code>Docs/scripts/</code> Vitest tests pass</span>
+      <code>npx vitest run Docs/scripts/</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>validate-docs.mjs</code> passes with 52 violations (baseline, no increase)</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>check-doc-drift.mjs</code> shows no new mechanical findings</span>
+      <code>node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>18/18 epic acceptance criteria ticked; epic <code>data-status="completed"</code></span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3: Agent Integration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: End-to-End Verification</span>
+</nav>
+
+</article>
+
+</body>
+</html>

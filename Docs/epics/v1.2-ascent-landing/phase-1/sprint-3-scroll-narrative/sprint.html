@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="3" data-status="active">
 
 <header>
-  <h1>Sprint 3: Scroll & Narrative Engine</h1>
+  <h1>Sprint 3: Scroll &amp; Narrative Engine</h1>
   <div class="meta">
     <span>Phase: 1</span>
     <span>Sprint: 3</span>
@@ -60,8 +60,8 @@
 <li>Return nothing (side-effect-only hook)</li>
 <li>Cleanup: cancel rAF on unmount</li>
 </ul>
-</li>
-<li data-task-id="1.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)</li>
+<data data-files="apps/ascent/src/hooks/useScrollEngine.ts"></data></li>
+<li data-task-id="1.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)<data data-files="apps/ascent/src/App.tsx"></data></li>
 </ul>
 <h3 id="usedepthobserver-hook-a2">2. useDepthObserver Hook (A2)</h3>
 <ul>
@@ -74,8 +74,8 @@
 <li>Cleanup: disconnect observer on unmount</li>
 <li><strong>Implementation note</strong>: queries <code>document.querySelectorAll('.depth')</code> directly (no ref array). Maps <code>data-depth</code> values via <code>3 - parseInt(depthAttr)</code> so depth 03 → activeDepth 0, depth 02 → activeDepth 1, depth 01 → activeDepth 2.</li>
 </ul>
-</li>
-<li data-task-id="2.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)</li>
+<data data-files="apps/ascent/src/hooks/useDepthObserver.ts"></data></li>
+<li data-task-id="2.2"><input checked type="checkbox"> Import and invoke in <code>App.tsx</code> (or <code>AscentView</code>)<data data-files="apps/ascent/src/App.tsx"></data></li>
 </ul>
 <h3 id="palette-switching-system-a3">3. Palette Switching System (A3)</h3>
 <ul>
@@ -85,7 +85,7 @@
 <li><code>:root.depth-active-1 { --palette-bg: var(--depth-02-bg); --palette-accent: var(--depth-02-orange); --palette-text: var(--depth-02-text); }</code></li>
 <li><code>:root.depth-active-2 { --palette-bg: var(--depth-01-bg); --palette-accent: var(--depth-01-cyan); --palette-text: var(--depth-01-text); }</code></li>
 </ul>
-</li>
+<data data-files="apps/web/src/index.css"></data></li>
 <li data-task-id="3.2"><input type="checkbox"> Refactor <code>.depth--03</code>, <code>.depth--02</code>, <code>.depth--01</code> to use <code>var(--palette-*)</code> instead of hardcoded colors
 <ul>
 <li><strong>Deferred</strong>: Depth sections currently reference their own depth-specific variables (<code>var(--depth-03-bg)</code> etc.) directly, not <code>var(--palette-bg)</code>. The <code>html</code> element background uses <code>var(--palette-bg)</code> and transitions with active depth. Refactoring depth sections to use palette vars would cause all visible sections to share the same palette color — which may not be the desired visual (each depth level should retain its signature color when scrolled into view). This needs design review.</li>
@@ -103,9 +103,9 @@
 <li>Renders a <code>&lt;section&gt;</code> with <code>data-depth</code> attribute, <code>.depth</code> and <code>.depth--${depth}</code> classes</li>
 <li>Renders <code>.depth__content</code> &gt; <code>.depth__label</code> + <code>h2</code> + <code>p</code></li>
 </ul>
-</li>
-<li data-task-id="4.2"><input checked type="checkbox"> Refactor <code>App.tsx</code> to map over <code>DEPTH_DATA</code> array, rendering <code>&lt;DepthSection&gt;</code> components</li>
-<li data-task-id="4.3"><input checked type="checkbox"> Ensure <code>App.tsx</code> stays under 150 lines (currently ~45 lines)</li>
+<data data-files="apps/ascent/src/components/DepthSection.tsx"></data></li>
+<li data-task-id="4.2"><input checked type="checkbox"> Refactor <code>App.tsx</code> to map over <code>DEPTH_DATA</code> array, rendering <code>&lt;DepthSection&gt;</code> components<data data-files="apps/ascent/src/App.tsx"></data></li>
+<li data-task-id="4.3"><input checked type="checkbox"> Ensure <code>App.tsx</code> stays under 150 lines (currently ~45 lines)<data data-files="apps/ascent/src/App.tsx"></data></li>
 </ul>
 <h3 id="additional-component-scrollindicator">5. Additional Component — ScrollIndicator</h3>
 <ul>
@@ -116,9 +116,9 @@
 <li>Hides (opacity: 0) when user scrolls up beyond <code>BOTTOM_THRESHOLD</code> (50px)</li>
 <li>CSS pulse animation on the chevron SVG</li>
 </ul>
-</li>
+<data data-files="apps/ascent/src/components/ScrollIndicator.tsx"></data></li>
 <li data-task-id="5.2"><input checked type="checkbox"> Import and render in <code>AscentView</code></li>
-<li data-task-id="5.3"><input checked type="checkbox"> Add smoke test in <code>src/components/ScrollIndicator.test.tsx</code></li>
+<li data-task-id="5.3"><input checked type="checkbox"> Add smoke test in <code>src/components/ScrollIndicator.test.tsx</code><data data-files="apps/ascent/src/components/ScrollIndicator.test.tsx"></data></li>
 </ul>
 <h3 id="app-tsx-navigation-scaffold">6. App.tsx Navigation Scaffold</h3>
 <ul>
@@ -130,7 +130,7 @@
 <ul>
 <li data-task-id="7.1"><input checked type="checkbox"> Add test for <code>useScrollEngine</code> — verifies <code>--scroll-y</code> is set on document root after render</li>
 <li data-task-id="7.2"><input checked type="checkbox"> Add test for <code>useDepthObserver</code> — verifies correct <code>activeDepth</code> (0, 1, 2, or null) for each depth section intersecting</li>
-<li data-task-id="7.3"><input checked type="checkbox"> Expand <code>App.test.tsx</code> — verify root class toggles based on active depth, palette variables are applied, all 3 depth sections render</li>
+<li data-task-id="7.3"><input checked type="checkbox"> Expand <code>App.test.tsx</code> — verify root class toggles based on active depth, palette variables are applied, all 3 depth sections render<data data-files="apps/ascent/src/App.test.tsx"></data></li>
 <li data-task-id="7.4"><input checked type="checkbox"> Test <code>&lt;DepthSection&gt;</code> renders correct depth class, <code>data-depth</code> attribute, and content</li>
 <li data-task-id="7.5"><input checked type="checkbox"> Test <code>&lt;ScrollIndicator&gt;</code> renders label text</li>
 </ul>
@@ -187,7 +187,7 @@ src/ tests (co-located):
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 1</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 1.3: Scroll & Narrative Engine</span>
+  <span aria-current="page">Sprint 1.3: Scroll &amp; Narrative Engine</span>
 </nav>
 
 </article>

@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="5" data-status="active">
 
 <header>
-  <h1>Sprint 5: Augmentation of Robustness of Tests — Distiller Coercion & Retry Coverage</h1>
+  <h1>Sprint 5: Augmentation of Robustness of Tests — Distiller Coercion &amp; Retry Coverage</h1>
   <div class="meta">
     <span>Phase: 5</span>
     <span>Sprint: 5</span>
@@ -860,9 +860,9 @@ pnpm lint
 <p><strong>Expected</strong>: All existing tests continue to pass. New tests add ~50+ test cases across 3 packages.</p>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes new <code>coerce.test.ts</code> + updated <code>index.test.ts</code>)</li>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes new <code>coerce.test.ts</code> + updated <code>index.test.ts</code>)<data data-files="packages/shared/src/distiller/coerce.test.ts packages/shared/src/distiller/index.test.ts"></data></li>
 <li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes extended <code>distiller-pipeline.test.ts</code> with coercion + integration tests)</li>
-<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>retry.test.ts</code> + refactored <code>applyDistillationBatch</code>)</li>
+<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>retry.test.ts</code> + refactored <code>applyDistillationBatch</code>)<data data-files="apps/distiller/src/retry.test.ts"></data></li>
 <li data-task-id="6.4"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
 <li data-task-id="6.5"><input type="checkbox"> <code>pnpm lint</code> passes</li>
 <li data-task-id="6.6"><input type="checkbox"> <code>pnpm test:ci</code> passes (all packages, single run)</li>
@@ -919,7 +919,7 @@ pnpm lint
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 5</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 5.5: Augmentation of Robustness of Tests — Distiller Coercion & Retry Coverage</span>
+  <span aria-current="page">Sprint 5.5: Augmentation of Robustness of Tests — Distiller Coercion &amp; Retry Coverage</span>
 </nav>
 
 </article>

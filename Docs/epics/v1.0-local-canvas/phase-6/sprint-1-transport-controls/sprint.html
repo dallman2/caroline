@@ -8,10 +8,10 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="1" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="1" data-status="completed">
 
 <header>
-  <h1>Sprint 1: Transport Controls & Video</h1>
+  <h1>Sprint 1: Transport Controls &amp; Video</h1>
   <div class="meta">
     <span>Phase: 6</span>
     <span>Sprint: 1</span>
@@ -52,22 +52,22 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
 <h3 id="video-transport">1. Video Transport</h3>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> <p>[ ] <strong>Task 1.1 — Add video capture to MediaService</strong></p>
+<li data-task-id="1.1"><input checked type="checkbox"> <p>[ ] <strong>Task 1.1 — Add video capture to MediaService</strong></p>
 <ul>
 <li>File: <code>apps/web/src/services/transcription/TranscriptionService.ts</code> (rename to <code>MediaService.ts</code>)</li>
 <li>Add <code>getUserMedia</code> with <code>video: { width: 640, height: 480, frameRate: 15 }</code> constraint alongside audio</li>
 <li>Store video track and audio track separately</li>
 <li>Update class name and exports; update all imports across web app</li>
 </ul>
-</li>
-<li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 1.2 — Produce video via mediasoup</strong></p>
+<data data-files="apps/web/src/services/MediaService.ts apps/web/src/services/transcription/TranscriptionService.ts"></data></li>
+<li data-task-id="1.2"><input checked type="checkbox"> <p>[ ] <strong>Task 1.2 — Produce video via mediasoup</strong></p>
 <ul>
 <li>In <code>MediaService</code>: after audio producer is created, create a second producer for the video track via the same send transport</li>
 <li>Call <code>transport.produce({ track: videoTrack, codecOptions: { videoGoogleStartBitrate: 300 } })</code></li>
 <li>Handle video producer lifecycle (pause/resume/close) in sync with audio</li>
 </ul>
 </li>
-<li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 1.3 — Unify VideoPanel into ParticipantsSidebar</strong></p>
+<li data-task-id="1.3"><input checked type="checkbox"> <p>[ ] <strong>Task 1.3 — Unify VideoPanel into ParticipantsSidebar</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/ParticipantsSidebar.tsx</code> + <code>ParticipantsSidebar.module.css</code></li>
 <li>Merge VideoPanel functionality into the existing ParticipantsSidebar (16.25rem width). Delete <code>VideoPanel.tsx</code> and <code>VideoPanel.module.css</code>.</li>
@@ -76,8 +76,8 @@
 <li>LobbyView layout becomes 3-panel: <code>ParticipantsSidebar | CanvasArea | TranscriptSidebar</code>.</li>
 <li><strong>Out-of-scope</strong>: Remote peer video consumption (consuming incoming mediasoup video producers). Peer tiles remain stubs. This is deferred to Sprint 4 (Task 4.12) where real participant presence data is wired in.</li>
 </ul>
-</li>
-<li data-task-id="1.4"><input type="checkbox"> <p>[ ] <strong>Task 1.4 — Video device selection in SettingsDialog</strong></p>
+<data data-files="apps/web/src/components/lobby/ParticipantsSidebar.module.css VideoPanel.module.css VideoPanel.tsx apps/web/src/components/lobby/ParticipantsSidebar.tsx"></data></li>
+<li data-task-id="1.4"><input checked type="checkbox"> <p>[ ] <strong>Task 1.4 — Video device selection in SettingsDialog</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/settings/SettingsDialog.tsx</code></li>
 <li>Add video input device enumeration via <code>navigator.mediaDevices.enumerateDevices()</code> (filter <code>videoinput</code> kind)</li>
@@ -85,11 +85,11 @@
 <li>Persist selected video device ID to localStorage (<code>caroline:selectedVideoDeviceId</code>)</li>
 <li>Apply selected device on next <code>getUserMedia</code> call</li>
 </ul>
-</li>
+<data data-files="apps/web/src/components/settings/SettingsDialog.tsx"></data></li>
 </ul>
 <h3 id="per-user-mute">2. Per-User Mute</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <p>[ ] <strong>Task 1.5 — Refactor start/stop to mute/unmute in useTranscription</strong></p>
+<li data-task-id="2.1"><input checked type="checkbox"> <p>[ ] <strong>Task 1.5 — Refactor start/stop to mute/unmute in useTranscription</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
 <li>Replace <code>startRecording()</code> / <code>stopRecording()</code> with <code>toggleMute()</code> / <code>setMuted(boolean)</code></li>
@@ -97,8 +97,8 @@
 <li>Unmute: set <code>audioTrack.enabled = true</code>, set <code>isRecording = true</code></li>
 <li>Remove transport teardown from old <code>stopRecording</code>; transport lifecycle becomes: create on mount, destroy on unmount only</li>
 </ul>
-</li>
-<li data-task-id="2.2"><input type="checkbox"> <p>[ ] <strong>Task 1.6 — Update TranscriptSidebar mute button</strong></p>
+<data data-files="apps/web/src/hooks/useTranscription.ts"></data></li>
+<li data-task-id="2.2"><input checked type="checkbox"> <p>[ ] <strong>Task 1.6 — Update TranscriptSidebar mute button</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/TranscriptSidebar.tsx</code></li>
 <li>Replace START_TRANSCRIPTION / STOP_TRANSCRIPTION <code>Button</code> with mute/unmute toggle</li>
@@ -106,8 +106,8 @@
 <li>Remove <code>loadingStatus</code> progress indicator (no reconnect delay)</li>
 <li>Volume meter shows zero / flat line when muted</li>
 </ul>
-</li>
-<li data-task-id="2.3"><input type="checkbox"> <p>[ ] <strong>Task 1.7 — Global mute overrides per-user mute</strong></p>
+<data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx"></data></li>
+<li data-task-id="2.3"><input checked type="checkbox"> <p>[ ] <strong>Task 1.7 — Global mute overrides per-user mute</strong></p>
 <ul>
 <li>When global mute is active, all local tracks are force-muted regardless of per-user toggle</li>
 <li>Per-user mute button shows disabled/locked state during global mute</li>
@@ -117,7 +117,7 @@
 </ul>
 <h3 id="global-mute-off-the-record">3. Global Mute (Off-the-Record)</h3>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> <p>[ ] <strong>Task 1.8 — Backend mute state machine</strong></p>
+<li data-task-id="3.1"><input checked type="checkbox"> <p>[ ] <strong>Task 1.8 — Backend mute state machine</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/mute.service.ts</code> (new)</li>
 <li>State machine per lobby: <code>idle</code> | <code>muted</code> | <code>awaiting_consent</code></li>
@@ -127,23 +127,23 @@
 <li>Disconnect handler: when user disconnects, remove from consent tracking; if all remaining users have consented, unmute</li>
 <li>30s expiration: on transition to <code>awaiting_consent</code>, set a timer; if timer fires and not all users have consented, expire stale consent entries for disconnected users, re-evaluate</li>
 </ul>
-</li>
-<li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 1.9 — Backend mute routes</strong></p>
+<data data-files="apps/backend/src/services/mute.service.ts"></data></li>
+<li data-task-id="3.2"><input checked type="checkbox"> <p>[ ] <strong>Task 1.9 — Backend mute routes</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/routes/mute.routes.ts</code> (new)</li>
 <li><code>POST /api/v1/lobby/:id/mute</code> — body: <code>{}</code>, authenticated. Initiates global mute. Returns <code>{ status: 'muted', initiator: userId }</code></li>
 <li><code>POST /api/v1/lobby/:id/unmute</code> — body: <code>{ action: 'request' | 'consent' }</code>. <code>request</code> starts consent flow; <code>consent</code> registers user consent. Returns <code>{ status, consented: [...], remaining: [...] }</code></li>
 <li><code>GET /api/v1/lobby/:id/mute/status</code> — returns current mute state: <code>{ muted, awaitingConsent, initiatorId, consentedUserIds, pendingUserIds }</code></li>
 </ul>
-</li>
-<li data-task-id="3.3"><input type="checkbox"> <p>[ ] <strong>Task 1.10 — SSE broadcast integration</strong></p>
+<data data-files="apps/backend/src/routes/mute.routes.ts"></data></li>
+<li data-task-id="3.3"><input checked type="checkbox"> <p>[ ] <strong>Task 1.10 — SSE broadcast integration</strong></p>
 <ul>
 <li>In <code>MuteService</code>: after each state transition, call <code>SseService.broadcast(lobbyId, event, payload)</code></li>
 <li>Events: <code>lobby:mute-requested { initiatorId }</code>, <code>lobby:unmute-requested { requesterId }</code>, <code>lobby:consent-update { consented, pending }</code>, <code>lobby:unmuted {}</code></li>
 <li><code>SseService</code>: add generic <code>broadcast(type, payload)</code> method if not already present</li>
 </ul>
 </li>
-<li data-task-id="3.4"><input type="checkbox"> <p>[ ] <strong>Task 1.11 — Frontend GlobalMuteBanner component</strong></p>
+<li data-task-id="3.4"><input checked type="checkbox"> <p>[ ] <strong>Task 1.11 — Frontend GlobalMuteBanner component</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/GlobalMuteBanner.tsx</code> + <code>GlobalMuteBanner.module.css</code></li>
 <li>In-chrome banner at top of <code>LobbyView</code> (below Header, spanning full width)</li>
@@ -156,27 +156,27 @@
 </li>
 <li>Listens to SSE events via existing SSE connection (extend <code>useTranscription</code> or create <code>useMute</code> hook)</li>
 </ul>
-</li>
-<li data-task-id="3.5"><input type="checkbox"> <p>[ ] <strong>Task 1.12 — useMute hook</strong></p>
+<data data-files="apps/web/src/components/lobby/GlobalMuteBanner.module.css apps/web/src/components/lobby/GlobalMuteBanner.tsx"></data></li>
+<li data-task-id="3.5"><input checked type="checkbox"> <p>[ ] <strong>Task 1.12 — useMute hook</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useMute.ts</code> (new)</li>
 <li>Connects to SSE mute events, manages <code>muteState</code> (idle, muted, awaitingConsent), consented list, pending list</li>
 <li>Exposes: <code>muteState</code>, <code>initiateMute()</code>, <code>requestUnmute()</code>, <code>consent()</code></li>
 <li>Calls mute endpoints via <code>apiClient</code></li>
 </ul>
-</li>
+<data data-files="apps/web/src/hooks/useMute.ts"></data></li>
 </ul>
 <h3 id="integration">4. Integration</h3>
 <ul>
-<li data-task-id="4.1"><input type="checkbox"> <p>[ ] <strong>Task 1.13 — Wire GlobalMuteBanner + mute state into LobbyView</strong></p>
+<li data-task-id="4.1"><input checked type="checkbox"> <p>[ ] <strong>Task 1.13 — Wire GlobalMuteBanner + mute state into LobbyView</strong></p>
 <ul>
 <li>File: <code>apps/web/src/views/LobbyView.tsx</code></li>
 <li>Render <code>GlobalMuteBanner</code> between Header and the three-panel layout</li>
 <li>Pass mute state down to <code>TranscriptSidebar</code> (to show disabled state on per-user mute button) and <code>ParticipantsSidebar</code> (to show “OFF THE RECORD” overlay on video tiles)</li>
 <li>Handle mute state from <code>useMute</code> hook</li>
 </ul>
-</li>
-<li data-task-id="4.2"><input type="checkbox"> <p>[ ] <strong>Task 1.14 — Wire mute state into MediaService</strong></p>
+<data data-files="apps/web/src/views/LobbyView.tsx"></data></li>
+<li data-task-id="4.2"><input checked type="checkbox"> <p>[ ] <strong>Task 1.14 — Wire mute state into MediaService</strong></p>
 <ul>
 <li><code>MediaService</code> listens to global mute state: when globally muted, force-disable all media tracks</li>
 <li>Restore per-user mute preferences on global unmute</li>
@@ -203,7 +203,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 6</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 6.1: Transport Controls & Video</span>
+  <span aria-current="page">Sprint 6.1: Transport Controls &amp; Video</span>
 </nav>
 
 </article>

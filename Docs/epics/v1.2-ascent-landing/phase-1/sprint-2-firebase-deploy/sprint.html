@@ -59,9 +59,9 @@
 <li><code>ignore: [firebase.json, **/.*, **/node_modules/**]</code></li>
 <li><code>rewrites: [{ source: "**", destination: "/index.html" }]</code></li>
 </ul>
-</li>
-<li data-task-id="1.2"><input checked type="checkbox"> Create <code>apps/ascent/.firebaserc.example</code> with placeholder project ID</li>
-<li data-task-id="1.3"><input checked type="checkbox"> Add <code>.firebaserc</code> to <code>apps/ascent/.gitignore</code></li>
+<data data-files="apps/ascent/firebase.json"></data></li>
+<li data-task-id="1.2"><input checked type="checkbox"> Create <code>apps/ascent/.firebaserc.example</code> with placeholder project ID<data data-files="apps/ascent/.firebaserc.example apps/ascent/.firebaserc.example"></data></li>
+<li data-task-id="1.3"><input checked type="checkbox"> Add <code>.firebaserc</code> to <code>apps/ascent/.gitignore</code><data data-files="apps/ascent/.gitignore apps/ascent/.gitignore"></data></li>
 </ul>
 <h3 id="deploy-script-agentic-skill">2. Deploy Script (Agentic Skill)</h3>
 <ul>
@@ -74,12 +74,12 @@
 <li>Run <code>firebase deploy --only hosting --project &lt;id&gt;</code></li>
 <li>Print live URL (<code>https://&lt;project-id&gt;.web.app</code>)</li>
 </ul>
-</li>
+<data data-files="apps/ascent/scripts/deploy.sh"></data></li>
 <li data-task-id="2.2"><input checked type="checkbox"> Make script executable (<code>chmod +x</code>)</li>
 </ul>
 <h3 id="package-json-script">3. Package.json Script</h3>
 <ul>
-<li data-task-id="3.1"><input checked type="checkbox"> Add <code>"deploy"</code> script to <code>apps/ascent/package.json</code></li>
+<li data-task-id="3.1"><input checked type="checkbox"> Add <code>"deploy"</code> script to <code>apps/ascent/package.json</code><data data-files="apps/ascent/package.json"></data></li>
 </ul>
 <h3 id="one-time-setup-prerequisites">4. One-Time Setup (Prerequisites)</h3>
 <ul>
@@ -90,9 +90,9 @@
 <h3 id="verification">5. Verification</h3>
 <ul>
 <li data-task-id="5.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> succeeds, produces <code>dist/</code></li>
-<li data-task-id="5.2"><input checked type="checkbox"> <code>firebase.json</code> matches the GCP Deployment Protocol blueprint exactly</li>
+<li data-task-id="5.2"><input checked type="checkbox"> <code>firebase.json</code> matches the GCP Deployment Protocol blueprint exactly<data data-files="apps/ascent/firebase.json"></data></li>
 <li data-task-id="5.3"><input checked type="checkbox"> <code>deploy.sh</code> prerequisite checks fire correctly when Firebase CLI is absent / not logged in / <code>.firebaserc</code> missing</li>
-<li data-task-id="5.4"><input checked type="checkbox"> After one-time setup, <code>./scripts/deploy.sh</code> builds and deploys successfully</li>
+<li data-task-id="5.4"><input checked type="checkbox"> After one-time setup, <code>./scripts/deploy.sh</code> builds and deploys successfully<data data-files="apps/ascent/scripts/deploy.sh"></data></li>
 <li data-task-id="5.5"><input checked type="checkbox"> Live URL serves all three depth sections and responds to deep-link navigations (SPA rewrite)</li>
 <li data-task-id="5.6"><input checked type="checkbox"> <code>pnpm lint</code> passes (no new violations)</li>
 </ul>

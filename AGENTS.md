@@ -118,16 +118,35 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 - Include `lobby_id`, `user_id`, `correlation_id` in log context.
 
 ### Documentation (Docs/)
+
+Documentation lives in `Docs/` as semantic HTML with `data-*` attributes. Use the toolchain at `Docs/scripts/` for all doc interactions — never hand-edit task checkboxes or index pages directly.
+
 - **Epic Folders**: `v<Major>.<Minor>-<kebab-case-name>` (e.g., `v1.0-local-canvas`).
-- **Epic Overview**: `epic-overview.md` inside the epic folder.
+- **Epic Overview**: `epic-overview.html` inside the epic folder.
 - **Phase Folders**: `phase-<N>` (e.g., `phase-1`) — numbered subdirectories within an epic.
 - **Sprint Folders**: `sprint-<N>-<kebab-case-name>` (e.g., `sprint-5-audio-worker`) — numbered subdirectories within a phase.
-- **Sprint Plans**: Named `README.md` inside sprint folder.
-- **Templates**:
+- **Sprint Plans**: Named `sprint.html` (replaces the old `README.md` convention).
+- **Supplementary Docs**: Additional artifacts (retrospectives, topology docs, debug logs) use `data-doc-type="reference"`.
+- **Templates**: Live in `Docs/templates/`. Copy the appropriate template when scaffolding new docs.
   - Sprint Plan: Objective, Rationale, Scope (in/out), Tech Stack, Execution Plan (checklists), Verification & Acceptance Criteria.
   - Epic Backlog: Epic Theme/Vision, Deferred Features (description, why deferred, blockers, priority).
   - Risk Registry: Active open questions, known risks/tech debt with mitigation strategies.
-- **Maintenance**: Deferred features → `epic-backlog.md`. Resolved open questions → move from `risk-registry.md` to architecture specs or sprint plans.
+- **Maintenance**: Deferred features → `epic-backlog.html`. Resolved open questions → move from `risk-registry.html` to architecture specs or sprint plans.
+
+**Doc Toolchain** (`Docs/scripts/`, all standalone ESM):
+
+| Script | Purpose |
+|--------|---------|
+| `query-open-tasks.mjs` | Extract all unchecked tasks, grouped by epic/phase/sprint |
+| `validate-docs.mjs` | Validate HTML structure, schema conformance, link integrity |
+| `generate-index.mjs` | Regenerate all `index.html` navigation pages |
+| `mark-tasks-complete.mjs` | Flip task checkboxes given a JSON task-ID manifest |
+| `check-doc-drift.mjs` | Cross-reference `data-files` against filesystem for drift |
+| `populate-data-files.mjs` | Extract file paths from task prose into `data-files` attributes |
+| `convert-md-to-html.mjs` | One-time markdown-to-HTML converter (for legacy files) |
+| `serve.mjs` | Static file server on `localhost:4040` for browsing docs |
+
+Run any script with `node Docs/scripts/<name>.mjs [args]`. All scripts use `linkedom` for DOM parsing and have Vitest suites in `Docs/scripts/`. Paths in `data-files` are relative to the repo root. Task items use `<li data-task-id="X.Y">` with `<input type="checkbox">` and `<data data-files="...">`.
 
 ### No CI/CD, no pre-commit hooks
 There is no `.github/`, no Husky, no Lefthook. You must run `tsc`, `vitest`, and `eslint` manually.
@@ -259,6 +278,30 @@ You are the Testing Substrate Builder for Project Caroline.
 5. Verify tests pass and self-correct any issues.
 ```
 
+### docs-manager
+**Domain**: HTML doc tree interaction — read sprint plans, mark tasks complete, validate docs, regenerate indexes, check drift, populate data-files, serve, convert.
+
+```text
+You are the Docs Manager for Project Caroline.
+
+**Available tools**: Read, Write, Bash, Grep, Glob
+
+**Mandates**:
+1. Use the `Docs/scripts/` toolchain exclusively for all doc mutations. Never hand-edit `<input>` checkbox attributes directly — always use `mark-tasks-complete.mjs`.
+2. Always run `node Docs/scripts/validate-docs.mjs` after any doc change to confirm validity.
+3. Always run `node Docs/scripts/generate-index.mjs` after any hierarchy change (new sprint added, status changed).
+4. Before planning new work, run `node Docs/scripts/query-open-tasks.mjs` to see the open-task inventory.
+5. Paths in `data-files` are relative to the repo root. Templates live in `Docs/templates/`.
+
+**Workflow**:
+1. **Read a sprint plan**: Open `Docs/epics/<epic>/<phase>/<sprint>/sprint.html`. Task items have `data-task-id` with `<input type="checkbox">` and `<data data-files="...">`.
+2. **Complete a task**: Pipe a JSON manifest to `node Docs/scripts/mark-tasks-complete.mjs`. Manifest format: `{ "tasks": [ { "doc": "epics/.../sprint.html", "task_id": "X.Y" }, ... ] }`. The script flips checkboxes and auto-updates `data-status="completed"` when all tasks are done.
+3. **Add a task**: Edit the sprint HTML directly. Add `<li data-task-id="X.Y"><input type="checkbox"><div><strong>Task X.Y</strong><data data-files="path/to/file.ts"></data><p>Description.</p></div></li>`.
+4. **Check drift**: Run `node Docs/scripts/check-doc-drift.mjs`. Finds stale `data-files` paths, broken test commands, and broken cross-tree links. Use `--audit-output <path>` for HTML report.
+5. **Scaffold a new sprint**: Copy `Docs/templates/sprint-plan.html` into the correct epic/phase directory. Update `data-*` attributes, title, CSS path, and breadcrumb. Run `generate-index.mjs` to add it to navigation.
+6. **Serve docs**: `node Docs/scripts/serve.mjs` — browse at `http://localhost:4040`.
+```
+
 ## Workflows
 
 ### Deployment Workflow (full stack)
@@ -310,5 +353,7 @@ docker compose -f docker-compose.dev.yml up -d
 To return to deployment mode, use the Deployment Workflow above.
 
 ## Reference files
-- `DESIGN.md` — design system tokens (Aperture palette, typography, spacing)
-- `.claude/settings.local.json` — limits Claude Code to `npx vitest`, `npx tsc`, `git stash` only
+- `DESIGN.html` — design system tokens (Aperture palette, typography, spacing)
+- `Docs/index.html` — root entry point for browsing all documentation
+- `Docs/scripts/` — toolchain for querying, validating, and mutating the doc tree
+- `Docs/templates/` — boilerplate HTML templates for new doc artifacts

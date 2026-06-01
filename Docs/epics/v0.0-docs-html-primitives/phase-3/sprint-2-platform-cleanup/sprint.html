@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Platform Cleanup — Phase 3 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="3" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Platform Cleanup</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Remove all residual Gemini CLI and Claude Code references from active repository files. This is the final step of P12 in the epic scope — ensuring no references to deprecated platforms remain in config files or active documentation.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The project originally used Gemini CLI and Claude Code before consolidating on OpenCode. Phase 0 and 1 of this epic converted documentation to HTML. Sprint 0 of Phase 3 will remove the <code>.claude/</code> reference from AGENTS.md. This sprint handles the remaining 3 files that still reference Gemini artifacts: <code>.gitignore</code>, <code>.dockerignore</code>, and <code>Caroline Ascent Manifesto.md</code>.</p>
+  <p>The <code>.gitignore</code> and <code>.dockerignore</code> files have <code>.gemini/</code> entries that are no longer needed — the directory was never committed and was removed from the sprint plan data-files in Phase 2. The Ascent Manifesto mentions Gemini CLI as a primary operator and references the <code>.gemini/</code> directory for context loading.</p>
+  <p>Historical narrative references to Gemini in the manifesto (lines 34, 40) are preserved as project history. Only technical configuration references are removed.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Remove <code>.gemini/</code> from <code>.gitignore</code> (line 31)</li>
+      <li>Remove <code>.gemini</code> from <code>.dockerignore</code> (line 4)</li>
+      <li>Update <code>Caroline Ascent Manifesto.md</code>: remove "Gemini CLI" from Primary Operators (line 54)</li>
+      <li>Update <code>Caroline Ascent Manifesto.md</code>: remove <code>.gemini/</code> context reference (line 56)</li>
+      <li>Grep audit: confirm zero <code>.gemini/</code>, <code>.claude/</code>, <code>GEMINI.md</code>, <code>CLAUDE.md</code> in active files</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Updating historical references in <code>Docs/epics/</code> sprint plans (they document what was planned/done — those are historical record)</li>
+      <li>Removing Gemini narrative mentions from Ascent Manifesto lines 34, 40 (preserved as project history)</li>
+      <li>Removing <code>gemini</code> from the <code>populate-data-files.mjs</code> script's keyword exclusion list (that's a code-level implementation detail)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Ignore File Cleanup</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Remove .gemini/ from .gitignore and .dockerignore</strong>
+        <data data-files=".gitignore .dockerignore"></data>
+        <ul>
+          <li><strong>.gitignore</strong> line 31: Remove <code>.gemini/</code></li>
+          <li><strong>.dockerignore</strong> line 4: Remove <code>.gemini</code></li>
+          <li>Verify no trailing blank lines left behind</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Manifesto Update</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Update Caroline Ascent Manifesto.md</strong>
+        <data data-files="Caroline Ascent Manifesto.md"></data>
+        <ul>
+          <li><strong>Line 54</strong>: Remove "Gemini CLI and " → becomes: <code>* **Primary Operator:** OpenCode (DeepSeek V4).</code></li>
+          <li><strong>Line 56</strong>: Change "<code>.gemini/</code> or <code>AGENTS.md</code> rules directories" → "<code>AGENTS.md</code> rules directory"</li>
+          <li><strong>Lines 34, 40</strong>: Preserved as-is (historical narrative)</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Grep audit for residual platform references</strong>
+        <data data-files=".gitignore .dockerignore Caroline Ascent Manifesto.md AGENTS.md"></data>
+        <p>Search the repository (excluding <code>Docs/epics/</code> and <code>Docs/scripts/populate-data-files.mjs</code>) for:</p>
+        <ul>
+          <li><code>.gemini/</code> — should return zero matches in active files</li>
+          <li><code>.claude/</code> — should return zero matches in active files</li>
+          <li><code>GEMINI.md</code>, <code>CLAUDE.md</code> — should return zero matches anywhere</li>
+        </ul>
+        <p>Confirm the 4 affected files (.gitignore, .dockerignore, manifesto, AGENTS.md) are clean.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Files edited</td><td><code>.gitignore</code>, <code>.dockerignore</code>, <code>Caroline Ascent Manifesto.md</code></td></tr>
+      <tr><td>Audit tool</td><td><code>grep</code> (or Grep tool) — search for <code>.gemini/</code>, <code>.claude/</code>, <code>GEMINI.md</code>, <code>CLAUDE.md</code></td></tr>
+      <tr><td>Editor</td><td>Direct text edits (no script needed)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>.gitignore</code> no longer contains <code>.gemini/</code></span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>.dockerignore</code> no longer contains <code>.gemini</code></span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>Caroline Ascent Manifesto.md</code> no longer references Gemini CLI as a primary operator</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>Caroline Ascent Manifesto.md</code> no longer references <code>.gemini/</code> directory</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Grep audit confirms zero <code>.gemini/</code> or <code>.claude/</code> in active files (excluding <code>Docs/epics/</code> historical docs)</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3: Agent Integration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Platform Cleanup</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="5" data-status="completed">
 
 <header>
-  <h1>Sprint 5: Decoupled Audio Worker & Client VAD</h1>
+  <h1>Sprint 5: Decoupled Audio Worker &amp; Client VAD</h1>
   <div class="meta">
     <span>Phase: 3</span>
     <span>Sprint: 5</span>
@@ -33,13 +33,13 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
 <h3 id="client-side-vad-voice-activity-detection">1. Client-Side VAD (Voice Activity Detection)</h3>
 <ul>
-<li data-task-id="1.1"><input checked type="checkbox"> <strong>VAD Implementation:</strong> Integrate a robust VAD mechanism into the frontend <code>useTranscription</code> hook. (Implemented in <code>TranscriptionService.ts</code>).</li>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>VAD Implementation:</strong><data data-files=""></data> Integrate a robust VAD mechanism into the frontend <code>useTranscription</code> hook. (Implemented in <code></code>).</li>
 <li data-task-id="1.2"><input checked type="checkbox"> <strong>Speech Gating:</strong> Modify the local audio pipeline so that the Mediasoup <code>Producer</code> only sends RTP packets when speech is actively detected.</li>
 </ul>
 <h3 id="audio-worker-infrastructure-apps-audio-worker">2. Audio Worker Infrastructure (<code>apps/audio-worker</code>)</h3>
 <ul>
-<li data-task-id="2.1"><input checked type="checkbox"> <strong>Package Setup:</strong> Scaffold a new Node.js application <code>apps/audio-worker</code> utilizing the standard shared configurations.</li>
-<li data-task-id="2.2"><input checked type="checkbox"> <strong>Dockerization:</strong> Create a <code>Dockerfile</code> for the new worker and add it to <code>docker-compose.yml</code> and <code>docker-compose.dev.yml</code> as <code>caroline-audio-worker</code>.</li>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Package Setup:</strong><data data-files="apps/audio-worker"></data> Scaffold a new Node.js application <code>apps/audio-worker</code> utilizing the standard shared configurations.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Dockerization:</strong><data data-files="apps/audio-worker/Dockerfile"></data> Create a <code>Dockerfile</code> for the new worker and add it to <code>docker-compose.yml</code> and <code>docker-compose.dev.yml</code> as <code>caroline-audio-worker</code>.</li>
 </ul>
 <h3 id="pipeline-migration-and-refactor">3. Pipeline Migration &amp; Refactor</h3>
 <ul>
@@ -73,7 +73,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 3</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 3.5: Decoupled Audio Worker & Client VAD</span>
+  <span aria-current="page">Sprint 3.5: Decoupled Audio Worker &amp; Client VAD</span>
 </nav>
 
 </article>

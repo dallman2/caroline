@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: AGENTS.md Rewrite — Phase 3 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="3" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: AGENTS.md Rewrite</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Update <code>AGENTS.md</code> to reflect the HTML doc system: replace markdown-based documentation conventions with their HTML equivalents, add the <code>docs-manager</code> subagent, remove the stale <code>.claude/</code> reference, and update the reference files section.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phases 0–2 built and validated the HTML doc toolchain. The Docs conventions section of <code>AGENTS.md</code> (lines 120–131) still references the old markdown file conventions: <code>epic-overview.md</code>, <code>README.md</code>, <code>epic-backlog.md</code>, <code>risk-registry.md</code>. Agents reading <code>AGENTS.md</code> are told to look for markdown files that no longer exist. This sprint aligns the instructions with reality.</p>
+  <p>Adding the <code>docs-manager</code> subagent (P10 in the epic scope) gives agents a dedicated interaction pattern for the doc toolchain — consistent with the 5 existing subagent definitions (automerge-specialist, docs-researcher, k8s-infra-sync, observability-auditor, testing-substrate-builder).</p>
+  <p>Removing the <code>.claude/</code> reference from the Reference files section is part of the broader platform cleanup (P12). The <code>.claude/settings.local.json</code> file is not present in the repository and Claude Code is no longer used.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Rewrite Documentation conventions section (lines 120–131) — all <code>.md</code> → <code>.html</code></li>
+      <li>Add pointer to <code>Docs/scripts/</code> toolchain in the conventions section</li>
+      <li>Append <code>docs-manager</code> subagent definition after the 5 existing subagents</li>
+      <li>Remove <code>.claude/settings.local.json</code> reference from Reference files (line 314)</li>
+      <li>Update Reference files to list relevant HTML docs and toolchain scripts</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Updating existing subagent prompts (they don't reference markdown conventions directly)</li>
+      <li>Rewriting non-Documentation sections of AGENTS.md (commands, architecture, gotchas, mandates remain unchanged)</li>
+      <li>Creating <code>.opencode/agent/docs-manager.md</code> — subagents stay in AGENTS.md per existing convention</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Documentation Conventions Rewrite</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.1: Rewrite Documentation conventions section</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Replace lines 120–131 (the "Documentation (Docs/)" bullet list) with HTML equivalents:</p>
+        <ul>
+          <li><code>epic-overview.md</code> → <code>epic-overview.html</code></li>
+          <li><code>README.md</code> → <code>sprint.html</code> (with note: "the former <code>README.md</code> naming convention")</li>
+          <li><code>epic-backlog.md</code> → <code>epic-backlog.html</code></li>
+          <li><code>risk-registry.md</code> → <code>risk-registry.html</code></li>
+          <li><code>epic-backlog.md</code> → <code>epic-backlog.html</code> in the Maintenance bullet</li>
+          <li><code>risk-registry.md</code> → <code>risk-registry.html</code> in the Maintenance bullet</li>
+        </ul>
+        <p>Add a closing paragraph: "Docs are machine-queryable via <code>data-*</code> attributes. Use <code>Docs/scripts/</code> tools (list them: query-open-tasks, validate-docs, generate-index, mark-tasks-complete, check-doc-drift) for all doc interactions. Templates live in <code>Docs/templates/</code>."</p>
+        <p>The existing "Epic Folders", "Phase Folders", "Sprint Folders", and "Templates" structure descriptions remain correct — only the file extensions and names change.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. docs-manager Subagent</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.2: Add docs-manager subagent definition</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Append a new subagent section after <code>testing-substrate-builder</code> in the "Agents" portion:</p>
+        <ul>
+          <li><strong>Domain</strong>: HTML doc tree interaction — read sprint plans, mark tasks complete, validate, regenerate indexes, check drift, populate data-files, serve, convert</li>
+          <li><strong>Available tools</strong>: Read, Write, Bash, Grep, Glob</li>
+          <li><strong>Mandates</strong>: Use <code>Docs/scripts/</code> tools exclusively for doc mutations. Never hand-edit <code>&lt;input&gt;</code> checkbox attributes. Always run <code>validate-docs.mjs</code> after any doc change. Always run <code>generate-index.mjs</code> after hierarchy changes.</li>
+          <li><strong>Workflow</strong>: For each operation, list the specific CLI invocation. Include the manifest JSON format for <code>mark-tasks-complete.mjs</code>.</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Cleanup &amp; Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.3: Remove .claude/ reference and update Reference files</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Remove line 314: <code>- .claude/settings.local.json — limits Claude Code to npx vitest, npx tsc, git stash only</code></p>
+        <p>Update the Reference files section:</p>
+        <ul>
+          <li>Replace <code>DESIGN.md</code> with <code>Docs/DESIGN.html</code></li>
+          <li>Add <code>Docs/index.html</code> (root docs entry point)</li>
+          <li>List the toolchain scripts: <code>Docs/scripts/</code></li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.4: Cross-reference verification</strong>
+        <data data-files="AGENTS.md Docs/scripts/validate-docs.mjs"></data>
+        <p>Verify the rewritten AGENTS.md:</p>
+        <ul>
+          <li>All <code>Docs/scripts/*.mjs</code> paths resolve correctly</li>
+          <li>All referenced HTML template paths exist in <code>Docs/templates/</code></li>
+          <li>Subagent ordering is consistent with existing structure</li>
+          <li>No broken formatting or orphaned markdown remains</li>
+        </ul>
+        <p>Run <code>node Docs/scripts/validate-docs.mjs</code> to confirm no regressions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>File being edited</td><td><code>AGENTS.md</code> (markdown)</td></tr>
+      <tr><td>Reference validation</td><td><code>node Docs/scripts/validate-docs.mjs</code></td></tr>
+      <tr><td>Editor</td><td>Direct text edits (no script needed for markdown)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>Documentation conventions section no longer references <code>.md</code> files — all names are <code>.html</code></span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>docs-manager</code> subagent section present and follows the same format as existing 5 subagents</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>No <code>.claude/</code> reference remains in AGENTS.md</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Reference files section updated — lists <code>DESIGN.md</code>, <code>Docs/index.html</code>, <code>Docs/scripts/</code>, <code>Docs/templates/</code></span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>validate-docs.mjs</code> passes with no increase in violations</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3: Agent Integration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: AGENTS.md Rewrite</span>
+</nav>
+
+</article>
+
+</body>
+</html>

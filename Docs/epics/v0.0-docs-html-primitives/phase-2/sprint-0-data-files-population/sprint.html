@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: data-files Population — Phase 2 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="2" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: data-files Population</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Populate <code>data-files</code> attributes across all 36 converted sprint plans so the mechanical drift detection engine has file paths to cross-reference against the codebase. Without this, Categories 1 and 4 of drift detection have nothing to check.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 1 converted the 36 sprint READMEs to HTML using <code>convert-md-to-html.mjs</code>, which correctly derived <code>data-task-id</code> from section headers but could not auto-populate <code>data-files</code>. The original markdown free-form prose mentions file paths inline (e.g., "Set up the <code>openai</code> client using Baseten's base URL and API key" or "Create <code>apps/backend/src/index.ts</code>"), but the converter has no way to distinguish a file path from a code snippet or library name. Manual review was deferred from Phase 1 Sprint 1.2.</p>
+  <p>This sprint fills that gap with a standalone script that uses heuristics to extract likely codebase file paths from task prose, then writes them into the <code>&lt;data data-files="..."&gt;</code> element on each task item.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>New script: <code>Docs/scripts/populate-data-files.mjs</code></li>
+      <li>Path extraction from task prose using <code>&lt;code&gt;</code> blocks and bare path pattern matching</li>
+      <li>Run across all 36 sprint plans in v1.0-local-canvas and v1.2-ascent-landing</li>
+      <li>Spot-check representative sample for false positives</li>
+      <li>Vitest suite with fixtures containing typical task prose patterns</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Manual review of all 36 sprints (spot-check only — the drift engine will surface mismatches)</li>
+      <li>Validating that extracted paths actually exist (that's Category 1 in Sprint 1)</li>
+      <li>Populating <code>data-files</code> on non-sprint-plan docs (epic overviews, backlogs, etc.)</li>
+      <li>Removing stale or incorrect <code>data-files</code> values (remediation is Sprint 2)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Script</h3>
+  <ol>
+    <li data-task-id="0.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.1: Build populate-data-files.mjs</strong>
+        <data data-files="Docs/scripts/populate-data-files.mjs"></data>
+        <p>Standalone Node.js ESM script that operates on sprint.html files:</p>
+        <ul>
+          <li>Walks the <code>Docs/</code> tree for <code>article[data-doc-type="sprint-plan"]</code></li>
+          <li>For each <code>li[data-task-id]</code>, scans the task prose for file path patterns</li>
+          <li>Extracts paths from <code>&lt;code&gt;</code> elements first (highest confidence — these are explicitly tagged code references)</li>
+          <li>Matches bare path patterns from free text as fallback: <code>apps/**/*.ts</code>, <code>packages/**/*.ts</code>, <code>Docs/**/*.html</code>, <code>*.json</code>, <code>*.yaml</code>, <code>*.env</code>, <code>*.mjs</code>, <code>*.js</code>, <code>*.test.ts</code></li>
+          <li>Deduplicates and sorts paths; joins with spaces for the <code>data-files</code> attribute</li>
+          <li>Never overwrites existing <code>data-files</code> values — only populates empty ones</li>
+          <li>Accepts <code>--dry-run</code> flag to preview changes without writing</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Execution</h3>
+  <ol>
+    <li data-task-id="0.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.2: Run across all 36 sprint plans</strong>
+        <data data-files="Docs/epics/v1.0-local-canvas/**/sprint.html Docs/epics/v1.2-ascent-landing/**/sprint.html"></data>
+        <p>Run the script on all sprint plans. Inspect aggregate stats: how many tasks had paths extracted, how many remain empty, distribution across sprints.</p>
+      </div>
+    </li>
+    <li data-task-id="0.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.3: Spot-check sample for false positives</strong>
+        <data data-files="Docs/scripts/populate-data-files.mjs"></data>
+        <p>Review 4-5 sprints across different phases. Check for:</p>
+        <ul>
+          <li>Library names incorrectly matched as file paths (e.g. <code>openai</code> is an SDK, not a file)</li>
+          <li>Code snippets mistaken for paths (e.g. <code>create_node</code> is a function name)</li>
+          <li>Overly aggressive bare-pattern matching picking up prose</li>
+        </ul>
+        <p>Adjust extraction heuristics if false positive rate is high.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Tests</h3>
+  <ol>
+    <li data-task-id="0.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.4: Vitest suite</strong>
+        <data data-files="Docs/scripts/populate-data-files.test.ts"></data>
+        <p>Fixture-based tests:</p>
+        <ul>
+          <li>Task with <code>&lt;code&gt;apps/backend/src/server.ts&lt;/code&gt;</code> in prose → extracts path</li>
+          <li>Task with bare path <code>packages/shared/src/types.ts</code> in prose → extracts path</li>
+          <li>Task with library name <code>openai</code> in <code>&lt;code&gt;</code> → does NOT match (no file extension or path separator)</li>
+          <li>Task with no file references → <code>data-files</code> remains empty</li>
+          <li>Task with existing <code>data-files</code> → not overwritten</li>
+          <li>Multiple paths in one task → all extracted, space-separated</li>
+          <li><code>--dry-run</code> reports changes without writing</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Node.js (ESM, <code>.mjs</code> extension)</td></tr>
+      <tr><td>DOM parsing</td><td><code>linkedom</code></td></tr>
+      <tr><td>File I/O</td><td><code>fs/promises</code>, <code>path</code></td></tr>
+      <tr><td>Path pattern matching</td><td>Regex against prose text content</td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>Script runs without errors on all 36 sprint plans</span>
+      <code>node Docs/scripts/populate-data-files.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Majority of task items have <code>data-files</code> populated where prose contains codebase references</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Existing <code>data-files</code> values are never overwritten</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Spot-checked sprints show low false positive rate (no library names, no code snippets mistaken for paths)</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Vitest suite passes: <code>npx vitest run Docs/scripts/populate-data-files.test.ts</code></span>
+      <code>npx vitest run Docs/scripts/populate-data-files.test.ts</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2: Semantic Grounding</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: data-files Population</span>
+</nav>
+
+</article>
+
+</body>
+</html>

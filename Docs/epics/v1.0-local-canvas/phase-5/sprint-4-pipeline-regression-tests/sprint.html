@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="4" data-status="active">
 
 <header>
-  <h1>Sprint 4: Pipeline Regression Tests — Audio & Distiller Backbone</h1>
+  <h1>Sprint 4: Pipeline Regression Tests — Audio &amp; Distiller Backbone</h1>
   <div class="meta">
     <span>Phase: 5</span>
     <span>Sprint: 4</span>
@@ -686,9 +686,9 @@ pnpm --filter @caroline/distiller test --run
 <p><strong>Expected</strong>: All existing tests continue to pass. The new 4 test files add 15-20 test cases across the two pipelines.</p>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/audio-worker test --run</code> passes (includes new <code>TranscriptionManager.test.ts</code>)</li>
+<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/audio-worker test --run</code> passes (includes new <code>TranscriptionManager.test.ts</code>)<data data-files="apps/audio-worker/src/TranscriptionManager.test.ts"></data></li>
 <li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes new <code>transcription-pipeline.test.ts</code> and <code>distiller-pipeline.test.ts</code>)</li>
-<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>pipeline.test.ts</code>)</li>
+<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>pipeline.test.ts</code>)<data data-files="apps/distiller/src/pipeline.test.ts"></data></li>
 <li data-task-id="6.4"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
 <li data-task-id="6.5"><input type="checkbox"> Test 1b: Verified that synthetic audio → Opus encode → RTP packets → UDP → decode → WAV → <code>transcribeChunk()</code> call succeeds end-to-end within the audio worker</li>
 <li data-task-id="6.6"><input type="checkbox"> Test 1a: Verified that a new audio producer triggers PlainTransport creation, worker notification, and consumer piping in the backend</li>
@@ -743,7 +743,7 @@ pnpm --filter @caroline/distiller test --run
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 5</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 5.4: Pipeline Regression Tests — Audio & Distiller Backbone</span>
+  <span aria-current="page">Sprint 5.4: Pipeline Regression Tests — Audio &amp; Distiller Backbone</span>
 </nav>
 
 </article>
