@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="4" data-status="active">
 
 <header>
-  <h1>Sprint 4: Shell & Navigation Polish</h1>
+  <h1>Sprint 4: Shell &amp; Navigation Polish</h1>
   <div class="meta">
     <span>Phase: 6</span>
     <span>Sprint: 4</span>
@@ -87,14 +87,14 @@
 <li>Smooth dropdown animation (0.15s, per <a href="http://DESIGN.md">DESIGN.md</a> motion tokens)</li>
 <li>Responsive: at narrow widths, collapse nav text to icons only</li>
 </ul>
-</li>
+<data data-files="Header.module.css apps/web/src/components/Header.tsx"></data></li>
 <li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 4.3 — CSS Module migration</strong></p>
 <ul>
 <li>Convert <code>Header.css</code> to <code>Header.module.css</code></li>
 <li>Use CSS variables from <code>DESIGN.md</code> (no hardcoded hex codes)</li>
 <li>Follow existing patterns from other CSS modules (<code>Button.module.css</code>, <code>Dialog.module.css</code>)</li>
 </ul>
-</li>
+<data data-files="DESIGN.md Header.module.css"></data></li>
 <li data-task-id="1.4"><input type="checkbox"> <p>[ ] <strong>Task 4.4 — Global mute trigger placement</strong></p>
 <ul>
 <li>If global mute is implemented in Sprint 1, add trigger to Header (icon button between board ID and user menu)</li>
@@ -113,7 +113,7 @@
 <li>Persist selections to localStorage: <code>caroline:selectedAudioInputId</code>, <code>caroline:selectedAudioOutputId</code>, <code>caroline:selectedVideoInputId</code></li>
 <li>Listen for <code>devicechange</code> event (already handled for audio)</li>
 </ul>
-</li>
+<data data-files="DeviceContext.tsx apps/web/src/contexts/AudioDeviceContext.tsx"></data></li>
 <li data-task-id="2.2"><input type="checkbox"> <p>[ ] <strong>Task 4.6 — Add video input and audio output selectors</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/settings/SettingsDialog.tsx</code></li>
@@ -123,7 +123,7 @@
 <li>Video preview: small preview <code>&lt;video&gt;</code> element showing selected camera feed (optional, nice-to-have)</li>
 <li>Loading states: “Scanning devices…” while enumerating</li>
 </ul>
-</li>
+<data data-files="apps/web/src/components/settings/SettingsDialog.tsx"></data></li>
 <li data-task-id="2.3"><input type="checkbox"> <p>[ ] <strong>Task 4.7 — Settings layout polish</strong></p>
 <ul>
 <li>Group settings into sections: “Audio” (input + output), “Video” (input), “Appearance” (theme toggle moved here from Header? Or kept in Header — decide)</li>
@@ -147,7 +147,7 @@
 <li>Remove hardcoded <code>PARTICIPANT_B</code> mock</li>
 <li>Render participant list with: user name, avatar (initials fallback), status dot, mute indicator</li>
 </ul>
-</li>
+<data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx"></data></li>
 <li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 4.9 — Participant status indicators</strong></p>
 <ul>
 <li>Status dot colors: <code>active</code> (green, WebRTC connected + producing media), <code>idle</code> (yellow, WebRTC connected but no recent activity), <code>offline</code> (gray, disconnected)</li>
@@ -176,21 +176,21 @@
 <li>Client: <code>useLobby</code> hook (or new <code>useParticipants</code> hook) consumes presence events, maintains participant list</li>
 </ul>
 </li>
-<li data-task-id="4.2"><input type="checkbox"> <p>[ ] <strong>Task 4.12 — LobbyView layout with unified ParticipantsSidebar</strong></p>
+<li data-task-id="4.2"><input checked type="checkbox"> <p>[ ] <strong>Task 4.12 — LobbyView layout with unified ParticipantsSidebar</strong></p>
 <ul>
 <li>File: <code>apps/web/src/views/LobbyView.tsx</code></li>
 <li>VideoPanel was merged into ParticipantsSidebar in Sprint 1.1 — they are a single sidebar. This task needs only to wire real participant presence data into the existing unified component.</li>
 <li>Layout is already: <code>[ParticipantsSidebar (16.25rem)] | CanvasArea | TranscriptSidebar</code></li>
 </ul>
-</li>
+<data data-files="apps/web/src/views/LobbyView.tsx"></data></li>
 <li data-task-id="4.3"><input type="checkbox"> <p>[ ] <strong>Task 4.13 — DashboardView header variant</strong></p>
 <ul>
 <li>File: <code>apps/web/src/views/DashboardView.tsx</code></li>
 <li>Header in dashboard: no board ID breadcrumb, no global mute</li>
 <li>Show “Dashboard” as active nav state</li>
 </ul>
-</li>
-<li data-task-id="4.4"><input type="checkbox"> <p>[ ] <strong>Task 4.14 — Theme toggle placement decision</strong></p>
+<data data-files="apps/web/src/views/DashboardView.tsx"></data></li>
+<li data-task-id="4.4"><input checked type="checkbox"> <p>[ ] <strong>Task 4.14 — Theme toggle placement decision</strong></p>
 <ul>
 <li>Current: in Header as standalone select dropdown</li>
 <li>Options: keep in Header, or move to Settings dialog under “Appearance” section</li>
@@ -220,7 +220,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 6</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 6.4: Shell & Navigation Polish</span>
+  <span aria-current="page">Sprint 6.4: Shell &amp; Navigation Polish</span>
 </nav>
 
 </article>

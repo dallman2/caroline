@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Drift Detection Engine — Phase 2 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="2" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Drift Detection Engine</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 2 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build the <code>check-doc-drift.mjs</code> script — the last missing tool in the JS toolchain (P7 in the epic scope). It performs three mechanical, deterministic checks against the codebase: file existence, test command validity, and external link integrity. No LLM — pure static analysis that runs fast and produces reproducible results.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 0 built the toolchain (query, validate, generate-index, mark-complete, serve, convert-md). Phase 1 used it to migrate 59 markdown files to HTML. Now the docs exist but may have drifted from the actual codebase. Sprint-level tasks reference file paths that may have moved, verification commands that may have changed, and cross-document links that may be broken outside the <code>Docs/</code> tree.</p>
+  <p><code>validate-docs.mjs</code> already checks link integrity within <code>Docs/</code>, but doesn't reach into the codebase. <code>check-doc-drift.mjs</code> extends this by resolving paths against the monorepo root and verifying them against the filesystem. The output is a structured JSON report that feeds directly into Sprint 2's remediation and agent-driven audit.</p>
+  <p>The fourth category — semantic completion audit — is intentionally out of scope for this script. That's the agent's job in Sprint 2. This sprint builds the mechanical sanity checker.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>New script: <code>Docs/scripts/check-doc-drift.mjs</code></li>
+      <li>Category 1 — File existence: resolve <code>data-files</code> values against repo root, verify existence</li>
+      <li>Category 2 — Test command validity: parse verification <code>&lt;code&gt;</code> blocks for <code>pnpm</code>/<code>npm</code>/<code>npx</code> commands, verify package + script exist in monorepo <code>package.json</code></li>
+      <li>Category 3 — External link integrity: resolve <code>&lt;a href&gt;</code> pointing outside <code>Docs/</code> into the codebase</li>
+      <li>Structured JSON output grouped by category, doc, and task</li>
+      <li><code>--audit-output &lt;path&gt;</code> flag to write a human-readable HTML audit report</li>
+      <li>Vitest suite with known-drift fixtures</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Category 4 — Semantic completion audit (agent task in Sprint 2)</li>
+      <li>Auto-fixing drift findings (remediation is Sprint 2)</li>
+      <li>Checking inline code snippets for syntax/validity (beyond scope)</li>
+      <li>Validating the correctness of <code>data-files</code> mapping (just checks existence)</li>
+      <li>Checking non-sprint-plan docs (backlogs, risk registries, etc. have minimal <code>data-files</code>)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Category 1 — File Existence</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: File existence checker</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>For every <code>li[data-task-id]</code> in every sprint plan, read <code>data-files</code> and split on whitespace. For each path:</p>
+        <ul>
+          <li>Resolve the path relative to the repository root (paths in docs are relative to the repo root or have <code>Docs/</code> prefix)</li>
+          <li>Check if the file exists on disk via <code>fs.stat</code></li>
+          <li>Flag as <code>missing</code> if the file doesn't exist</li>
+          <li>Flag as <code>moved</code> if a file with the same basename exists in a different directory (optional heuristic)</li>
+        </ul>
+        <p>Output includes the doc path, task ID, the offending <code>data-files</code> value, and the resolution result.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Category 2 — Test Command Validity</h3>
+  <ol>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Test command validator</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>For every sprint plan's verification section, locate <code>&lt;code&gt;</code> elements containing shell commands:</p>
+        <ul>
+          <li>Parse commands matching <code>pnpm --filter @caroline/&lt;package&gt; &lt;script&gt;</code>, <code>npx &lt;tool&gt;</code>, <code>node &lt;script&gt;</code></li>
+          <li>For <code>pnpm --filter</code> commands: verify the package directory exists under <code>apps/</code> or <code>packages/</code></li>
+          <li>For <code>pnpm --filter ... test</code> / <code>build</code> / <code>typecheck</code>: verify the script is defined in that package's <code>package.json</code></li>
+          <li>For <code>node Docs/scripts/&lt;name&gt;.mjs</code>: verify the file exists</li>
+          <li>Flag commands where the package doesn't exist, the script isn't defined, or the target file is missing</li>
+        </ul>
+        <p>This is a shallow syntax check — it doesn't execute commands or verify they succeed.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Category 3 — External Link Integrity</h3>
+  <ol>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: External link checker</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Extends <code>validate-docs.mjs</code>'s link checking beyond the <code>Docs/</code> boundary:</p>
+        <ul>
+          <li>Find all <code>&lt;a href&gt;</code> in HTML docs</li>
+          <li>Filter to links pointing outside <code>Docs/</code> (target starts with <code>../</code> and reaches into <code>apps/</code>, <code>packages/</code>, or project root)</li>
+          <li>Resolve against the doc's location in the tree</li>
+          <li>Check if the target file exists on disk</li>
+          <li>Flag broken cross-tree links with the source doc and expected target</li>
+        </ul>
+        <p>Links within <code>Docs/</code> are already handled by <code>validate-docs.mjs</code> and are not re-checked here.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Output &amp; Integration</h3>
+  <ol>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Structured output and HTML audit artifact</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Output modes:</p>
+        <ul>
+          <li><strong>Default (stdout):</strong> JSON object grouped by category → doc path → task, with violation details. Exit code 0 if zero findings, 1 otherwise.</li>
+          <li><strong><code>--audit-output &lt;path&gt;</code>:</strong> Writes an HTML audit report at the specified path (convention: <code>Docs/audits/doc-drift-&lt;YYYY-MM-DD&gt;.html</code>). The report uses the <code>data-doc-type="audit"</code> schema. Links back to affected documents. Sortable by category and severity.</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Tests</h3>
+  <ol>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Vitest suite</strong>
+        <data data-files="Docs/scripts/check-doc-drift.test.ts"></data>
+        <p>Fixture-based tests with intentionally drifted documents:</p>
+        <ul>
+          <li><strong>Missing file:</strong> sprint plan with <code>data-files="src/deleted-file.ts"</code> → flagged as missing</li>
+          <li><strong>Existing file:</strong> sprint plan with <code>data-files="package.json"</code> → not flagged</li>
+          <li><strong>Stale command:</strong> verification block with <code>pnpm --filter @caroline/missing test</code> → flagged</li>
+          <li><strong>Valid command:</strong> verification block with <code>pnpm --filter @caroline/backend test</code> → not flagged</li>
+          <li><strong>Broken external link:</strong> <code>&lt;a href="../../apps/backend/src/nonexistent.ts"&gt;</code> → flagged</li>
+          <li><strong>Valid external link:</strong> link pointing to an existing codebase file → not flagged</li>
+          <li><strong>Docs-only link:</strong> <code>&lt;a href="epics/v1.0/index.html"&gt;</code> → skipped (not in drift script scope)</li>
+          <li><strong>HTML audit output:</strong> <code>--audit-output</code> produces valid audit doc</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Node.js (ESM, <code>.mjs</code> extension)</td></tr>
+      <tr><td>DOM parsing</td><td><code>linkedom</code></td></tr>
+      <tr><td>Filesystem checks</td><td><code>fs/stat</code>, <code>fs/readFile</code> (for <code>package.json</code> parsing)</td></tr>
+      <tr><td>Repo root discovery</td><td>Walk up from <code>Docs/scripts/</code> looking for <code>pnpm-workspace.yaml</code></td></tr>
+      <tr><td>Command parsing</td><td>Regex against <code>&lt;code&gt;</code> text content</td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>Script discovers repo root from <code>pnpm-workspace.yaml</code> and resolves paths correctly</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Category 1: correctly flags missing files and confirms existing ones</span>
+      <code>node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Category 2: correctly validates package names and script definitions from <code>package.json</code></span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Category 3: correctly resolves cross-tree links and flags broken ones</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>JSON output is well-structured and exit code reflects findings (0 = clean, 1 = drift found)</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>--audit-output</code> produces valid <code>data-doc-type="audit"</code> HTML document that passes <code>validate-docs.mjs</code></span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Vitest suite passes: <code>npx vitest run Docs/scripts/check-doc-drift.test.ts</code></span>
+      <code>npx vitest run Docs/scripts/check-doc-drift.test.ts</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2: Semantic Grounding</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Drift Detection Engine</span>
+</nav>
+
+</article>
+
+</body>
+</html>

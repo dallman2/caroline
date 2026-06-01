@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Agent-Driven Audit & Remediation — Phase 2 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="2" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Agent-Driven Audit &amp; Remediation</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 2 Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix all mechanical drift findings from Sprint 1 (Categories 1-3), then conduct an agent-driven semantic completion audit on the ~8 most recent sprints plus any sprints flagged by the drift engine. Update task statuses, checkboxes, and task descriptions to reflect actual codebase state. Close out Phase 2 with a ground-truth open-task inventory.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Sprint 1's script is a sanity checker — fast, mechanical, deterministic. It finds broken paths and stale commands but doesn't answer the question "was this actually built?" That question requires reading code, understanding intent, and making judgment calls — exactly what an agent is good at.</p>
+  <p>Older sprints (phases 0-4 of v1.0-local-canvas) have accumulated so much drift that re-auditing them provides no meaningful signal. The agent focuses on the ~8 most recent sprints (phases 5-7 of v1.0-local-canvas, phase 1 of v1.2-ascent-landing) where the code is freshest and the doc status most likely to be stale. Additional sprints flagged by the mechanical drift engine (e.g., mismatched file paths) get targeted review even if they're older.</p>
+  <p>After this sprint, <code>query-open-tasks.mjs</code> returns a trustworthy inventory of what remains to be done across the entire codebase.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Fix all Category 1 findings (stale/broken <code>data-files</code> paths)</li>
+      <li>Fix all Category 2 findings (stale verification commands)</li>
+      <li>Fix all Category 3 findings (broken cross-tree links)</li>
+      <li>Category 4 semantic completion audit on ~8 most recent sprints plus drift-flagged sprints</li>
+      <li>Update <code>data-task-id</code> checkboxes where code evidence contradicts current state</li>
+      <li>Update <code>data-status</code> on sprint <code>&lt;article&gt;</code> elements where all tasks are confirmed complete</li>
+      <li>Update task descriptions where they've become misleading</li>
+      <li>Re-run <code>check-doc-drift.mjs</code> — confirm zero Category 1-3 issues</li>
+      <li>Final <code>validate-docs.mjs</code> pass</li>
+      <li>Refresh index pages and produce final open-task inventory</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Auditing sprints older than the most recent ~8 (phases 0-4 of v1.0-local-canvas) — except where flagged by drift engine</li>
+      <li>Rewriting or restructuring old task descriptions beyond status/correction updates</li>
+      <li>Fixing code to match docs (this phase fixes docs to match code, not vice versa)</li>
+      <li>Remaning missing-section validation violations from non-standard original markdown structure (accepted as known gap)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Mechanical Remediation</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Fix Category 1-3 findings</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Run <code>check-doc-drift.mjs</code> on the full tree. For each finding:</p>
+        <ul>
+          <li><strong>Category 1 (missing files):</strong> Remove stale <code>data-files</code> entries where files no longer exist. Update paths where files have moved (same basename, new directory).</li>
+          <li><strong>Category 2 (stale commands):</strong> Update <code>&lt;code&gt;</code> blocks in verification sections to match current <code>package.json</code> scripts. Remove obsolete commands where the package no longer exists.</li>
+          <li><strong>Category 3 (broken external links):</strong> Fix or remove <code>&lt;a href&gt;</code> elements pointing to moved or deleted codebase files.</li>
+        </ul>
+        <p>All fixes are made directly in the HTML files. Sprint plan task items are not changed — only their metadata attributes and verification blocks.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Category 4 — Agent-Driven Semantic Audit</h3>
+  <ol>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Agent semantic completion audit</strong>
+        <data data-files="Docs/epics/v1.0-local-canvas/phase-5/**/sprint.html Docs/epics/v1.0-local-canvas/phase-6/**/sprint.html Docs/epics/v1.0-local-canvas/phase-7/**/sprint.html Docs/epics/v1.2-ascent-landing/phase-1/**/sprint.html"></data>
+        <p>Agent performs a deep audit on the ~8 most recent sprints plus any additional sprints flagged by the mechanical drift engine:</p>
+        <ol>
+          <li><strong>Read the sprint plan:</strong> Understand what each task claims was built</li>
+          <li><strong>Inspect the codebase:</strong> Navigate to files referenced in <code>data-files</code>, read implementation, check for actual evidence of completion</li>
+          <li><strong>Assess task status:</strong> For each task marked <code>checked</code> — is the implementation actually present? For each task marked unchecked — has code been written that fulfills it? For partially-complete tasks — is the checkbox state misleading?</li>
+          <li><strong>Update doc state:</strong> Mark tasks complete where code evidence supports it. Un-check tasks where the implementation was never done. Update task descriptions where the actual implementation diverged significantly.</li>
+          <li><strong>Update sprint status:</strong> If all tasks in a sprint are now confirmed complete, update <code>data-status="completed"</code> on the <code>&lt;article&gt;</code></li>
+        </ol>
+        <p>The agent uses <code>mark-tasks-complete.mjs</code> for checkbox updates where applicable, and edits HTML directly for description changes.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification &amp; Closeout</h3>
+  <ol>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Re-run drift detection — confirm zero Category 1-3 issues</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Run <code>check-doc-drift.mjs</code> again. Exit code must be 0 (no mechanical findings). If findings remain, fix and re-run.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Run validate-docs.mjs</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs"></data>
+        <p>Run <code>validate-docs.mjs</code>. Address any new violations introduced during remediation. Known acceptable violations (~36 missing-section issues from non-standard markdown) are expected.</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: Regenerate index pages</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Run <code>generate-index.mjs</code> to refresh navigation with updated sprint statuses from the agent audit.</p>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: Produce ground-truth open-task inventory</strong>
+        <data data-files="Docs/scripts/query-open-tasks.mjs"></data>
+        <p>Run <code>query-open-tasks.mjs</code> across the full tree. This is the canonical output of Phase 2 — a machine-readable inventory of every open task in the codebase, grouped by epic/phase/sprint, with file references and current status. This inventory is trustworthy because it has been mechanically validated (Categories 1-3) and semantically audited (Category 4).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Mechanical drift detection</td><td><code>node Docs/scripts/check-doc-drift.mjs</code> (built in Sprint 1)</td></tr>
+      <tr><td>Task completion marking</td><td><code>node Docs/scripts/mark-tasks-complete.mjs</code> (Phase 0)</td></tr>
+      <tr><td>Validation</td><td><code>node Docs/scripts/validate-docs.mjs</code> (Phase 0)</td></tr>
+      <tr><td>Index generation</td><td><code>node Docs/scripts/generate-index.mjs</code> (Phase 0)</td></tr>
+      <tr><td>Open-task query</td><td><code>node Docs/scripts/query-open-tasks.mjs</code> (Phase 0)</td></tr>
+      <tr><td>Semantic audit</td><td>Agent (OpenCode) — reads codebase, inspects files, makes judgment calls</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>check-doc-drift.mjs</code> exits with code 0 — zero mechanical findings</span>
+      <code>node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Agent audit completed on ~8 most recent sprints + drift-flagged sprints</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Task checkboxes and sprint statuses reflect actual codebase state post-audit</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>validate-docs.mjs</code> passes with no increase in content violation count</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>generate-index.mjs</code> produces index pages with updated statuses</span>
+      <code>node Docs/scripts/generate-index.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>query-open-tasks.mjs</code> produces a ground-truth inventory — no task is marked open if code evidence shows it was completed, and vice versa</span>
+      <code>node Docs/scripts/query-open-tasks.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2: Semantic Grounding</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Agent-Driven Audit &amp; Remediation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

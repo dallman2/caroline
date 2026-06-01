@@ -197,34 +197,34 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>convert-md-to-html.mjs</code> correctly detects doc type for all 10 types from file path patterns</span>
       <code>node Docs/scripts/convert-md-to-html.mjs Docs/epics/v1.0-local-canvas/phase-5/sprint-0-distiller-ai/README.md</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Output HTML passes <code>validate-docs.mjs</code> for each representative fixture</span>
       <code>node Docs/scripts/validate-docs.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Checkbox items derive correct <code>data-task-id</code> from section header numbering</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Breadcrumb <code>&lt;nav&gt;</code> is correct for every doc type and depth</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>CSS <code>&lt;link&gt;</code> path is correct for every output depth (file at depth 5, 6, 7 etc.)</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Vitest suite passes: <code>npx vitest run Docs/scripts/convert-md-to-html.test.ts</code></span>
       <code>npx vitest run Docs/scripts/convert-md-to-html.test.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>residual</code> template passes schema validation</span>
       <code>node -e "import('./Docs/css/docs-schema.js').then(s =&gt; console.log(s.DOC_TYPES.includes('residual')))"</code>
     </li>

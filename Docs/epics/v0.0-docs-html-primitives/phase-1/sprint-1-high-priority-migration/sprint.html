@@ -103,11 +103,11 @@
       <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Convert epic overviews</strong>
-        <data data-files="Docs/scripts/convert-md-to-html.mjs Docs/epics/v1.0-local-canvas/epic-overview.md Docs/epics/v1.2-ascent-landing/epic-overview.md"></data>
+        <data data-files="Docs/scripts/convert-md-to-html.mjs "></data>
         <p>Convert both epic overview markdown files to HTML:</p>
         <ul>
-          <li><code>Docs/epics/v1.0-local-canvas/epic-overview.md</code> → <code>epic-overview.html</code></li>
-          <li><code>Docs/epics/v1.2-ascent-landing/epic-overview.md</code> → <code>epic-overview.html</code></li>
+          <li><code>Docs/</code> → <code>epic-overview.html</code></li>
+          <li><code>Docs/</code> → <code>epic-overview.html</code></li>
         </ul>
         <p>The converter maps the heading hierarchy to <code>&lt;section&gt;</code> elements with <code>id</code> attributes derived from heading text.</p>
       </div>
@@ -173,38 +173,38 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>All 27 sprint READMEs exist as <code>sprint.html</code> with correct <code>data-doc-type="sprint-plan"</code></span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Every sprint plan passes <code>validate-docs.mjs</code></span>
       <code>node Docs/scripts/validate-docs.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Every task item has a populated <code>data-files</code> attribute where the prose references a file path</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Both epic overviews exist as <code>epic-overview.html</code> with correct structure</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>DESIGN.html</code> exists with <code>&lt;script type="application/json"&gt;</code> token data block</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>docs-base.test.ts</code> parses <code>DESIGN.html</code> and all tests pass</span>
       <code>pnpm --filter @caroline/shared test --run</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>query-open-tasks.mjs</code> correctly reports open tasks from the migrated sprint plans</span>
       <code>node Docs/scripts/query-open-tasks.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>All 30 HTML files are browseable via <code>serve.mjs</code> with correct breadcrumb navigation</span>
       <code>node Docs/scripts/serve.mjs</code>
     </li>

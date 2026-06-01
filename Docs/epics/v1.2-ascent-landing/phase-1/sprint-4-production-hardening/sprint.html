@@ -57,7 +57,7 @@
 <li>Add <code>location /index.html { add_header Cache-Control "no-cache"; }</code> (SPA entry never cached)</li>
 <li>Add security headers: <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code></li>
 </ul>
-</li>
+<data data-files="apps/ascent/nginx.conf"></data></li>
 <li data-task-id="1.2"><input type="checkbox"> Verify: <code>docker compose build ascent &amp;&amp; docker compose up ascent</code> — check headers with <code>curl -I http://localhost:5080</code></li>
 </ul>
 <h3 id="firebase-cache-headers-b2">2. Firebase Cache Headers (B2)</h3>
@@ -72,8 +72,8 @@
 </ul>
 </li>
 </ul>
-</li>
-<li data-task-id="2.2"><input type="checkbox"> Verify: <code>firebase.json</code> is valid JSON, headers block matches nginx intent</li>
+<data data-files="apps/ascent/firebase.json"></data></li>
+<li data-task-id="2.2"><input type="checkbox"> Verify: <code>firebase.json</code> is valid JSON, headers block matches nginx intent<data data-files="apps/ascent/firebase.json"></data></li>
 </ul>
 <h3 id="observability-labels-b4">3. Observability Labels (B4)</h3>
 <ul>
@@ -84,8 +84,8 @@
 </ul>
 <h3 id="scaffolding-cleanup">4. Scaffolding Cleanup ©</h3>
 <ul>
-<li data-task-id="4.1"><input type="checkbox"> Verify <code>@testing-library/user-event</code> is importable in test files (add a comment in <code>src/test/setup.ts</code> noting it’s available for future interactive tests)</li>
-<li data-task-id="4.2"><input type="checkbox"> Add comment in <code>App.tsx</code> or <code>main.tsx</code> noting that <code>@react-three/fiber</code> and <code>three</code> are intentionally installed but deferred to future R3F sprint</li>
+<li data-task-id="4.1"><input type="checkbox"> Verify <code>@testing-library/user-event</code> is importable in test files (add a comment in <code>src/test/setup.ts</code> noting it’s available for future interactive tests)<data data-files="apps/web/src/test/setup.ts"></data></li>
+<li data-task-id="4.2"><input type="checkbox"> Add comment in <code>App.tsx</code> or <code>main.tsx</code> noting that <code>@react-three/fiber</code> and <code>three</code> are intentionally installed but deferred to future R3F sprint<data data-files="apps/ascent/src/App.tsx apps/ascent/src/main.tsx"></data></li>
 <li data-task-id="4.3"><input type="checkbox"> Verify <code>@caroline/shared</code> path alias resolves correctly (import a type in a test to confirm, then remove)</li>
 <li data-task-id="4.4"><input type="checkbox"> Remove any unused imports across source files</li>
 </ul>

@@ -27,11 +27,11 @@
 <p><strong>In-Scope:</strong></p>
 <ul>
 <li>Validation or replacement of <code>@modelcontextprotocol/*</code> NPM packages, as initial tests showed deprecation or errors.</li>
-<li>Implementation of <code>.gemini/agents/observability-auditor.md</code> with <code>mcp-grafana</code> integration.</li>
-<li>Implementation of <code>.gemini/agents/k8s-infra-sync.md</code> (MCP integration pending validation of alternative to <code>@modelcontextprotocol/server-kubernetes</code>).</li>
-<li>Implementation of <code>.gemini/agents/automerge-specialist.md</code> with a prototype local CRDT inspector.</li>
-<li>Implementation of <code>.gemini/agents/testing-substrate-builder.md</code> (MCP integrations pending validation of alternatives to <code>@modelcontextprotocol/server-puppeteer</code> and <code>@modelcontextprotocol/server-postgres</code>).</li>
-<li>Implementation of <code>.gemini/agents/docs-researcher.md</code> with <code>context7</code> MCP integration.</li>
+<li>Implementation of <code></code> with <code>mcp-grafana</code> integration.</li>
+<li>Implementation of <code></code> (MCP integration pending validation of alternative to <code>@modelcontextprotocol/server-kubernetes</code>).</li>
+<li>Implementation of <code></code> with a prototype local CRDT inspector.</li>
+<li>Implementation of <code></code> (MCP integrations pending validation of alternatives to <code>@modelcontextprotocol/server-puppeteer</code> and <code>@modelcontextprotocol/server-postgres</code>).</li>
+<li>Implementation of <code></code> with <code>context7</code> MCP integration.</li>
 <li>Local manual scenario testing of all five agents.</li>
 </ul>
 <p><strong>Out-of-Scope:</strong></p>
@@ -60,7 +60,7 @@
 </ul>
 <h3 id="subagent-1-observability-auditor">Subagent 1: <code>observability-auditor</code></h3>
 <ul>
-<li data-task-id="5.2"><input checked type="checkbox"> Create <code>.gemini/agents/observability-auditor.md</code>.</li>
+<li data-task-id="5.2"><input checked type="checkbox"> Create <code></code>.<data data-files=""></data></li>
 <li data-task-id="5.3"><input checked type="checkbox"> Configure <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
 <li data-task-id="5.4"><input checked type="checkbox"> Integrate existing <code>mcp-grafana</code> via YAML frontmatter <code>mcpServers</code> block.</li>
 <li data-task-id="5.5"><input checked type="checkbox"> Embed logging standards (<code>lobby_id</code>, <code>user_id</code>, <code>correlation_id</code>) into the system prompt.</li>
@@ -68,29 +68,29 @@
 </ul>
 <h3 id="subagent-2-k8s-infra-sync">Subagent 2: <code>k8s-infra-sync</code></h3>
 <ul>
-<li data-task-id="5.7"><input checked type="checkbox"> Create <code>.gemini/agents/k8s-infra-sync.md</code>.</li>
+<li data-task-id="5.7"><input checked type="checkbox"> Create <code></code>.<data data-files=""></data></li>
 <li data-task-id="5.8"><input checked type="checkbox"> Configure <code>glob</code>, <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
 <li data-task-id="5.9"><input checked type="checkbox"> Find and integrate a functional Kubernetes MCP server.</li>
 <li data-task-id="5.10"><input checked type="checkbox"> Detail standard port mappings (e.g., backend=4050) in the prompt.</li>
-<li data-task-id="5.11"><input checked type="checkbox"> Define workflow to compare <code>docker-compose.yml</code> against <code>k8s/</code> manifests and local KinD state.</li>
+<li data-task-id="5.11"><input checked type="checkbox"> Define workflow to compare <code>docker-compose.yml</code> against <code>k8s/</code> manifests and local KinD state.<data data-files="k8s"></data></li>
 </ul>
 <h3 id="subagent-3-automerge-specialist">Subagent 3: <code>automerge-specialist</code></h3>
 <ul>
-<li data-task-id="5.12"><input checked type="checkbox"> Create <code>.gemini/agents/automerge-specialist.md</code>.</li>
+<li data-task-id="5.12"><input checked type="checkbox"> Create <code></code>.<data data-files=""></data></li>
 <li data-task-id="5.13"><input checked type="checkbox"> Configure <code>read_file</code>, <code>grep_search</code>, <code>run_shell_command</code> tools.</li>
 <li data-task-id="5.14"><input checked type="checkbox"> Detail Automerge WASM build pipeline (<code>copy-wasm.js</code>) in the prompt.</li>
 <li data-task-id="5.15"><input checked type="checkbox"> (Stretch) Write a minimal Python/Node script to deserialize <code>.automerge</code> files and configure it as an MCP server.</li>
 </ul>
 <h3 id="subagent-4-testing-substrate-builder">Subagent 4: <code>testing-substrate-builder</code></h3>
 <ul>
-<li data-task-id="5.16"><input checked type="checkbox"> Create <code>.gemini/agents/testing-substrate-builder.md</code>.</li>
+<li data-task-id="5.16"><input checked type="checkbox"> Create <code></code>.<data data-files=""></data></li>
 <li data-task-id="5.17"><input checked type="checkbox"> Configure <code>read_file</code>, <code>write_file</code>, <code>run_shell_command</code> tools.</li>
 <li data-task-id="5.18"><input checked type="checkbox"> Find and integrate functional Puppeteer and Postgres MCP servers.</li>
 <li data-task-id="5.19"><input checked type="checkbox"> Define the mandatory Caroline Vitest/Supertest boilerplate in the prompt.</li>
 </ul>
 <h3 id="subagent-5-docs-researcher">Subagent 5: <code>docs-researcher</code></h3>
 <ul>
-<li data-task-id="5.20"><input checked type="checkbox"> Create <code>.gemini/agents/docs-researcher.md</code>.</li>
+<li data-task-id="5.20"><input checked type="checkbox"> Create <code></code>.<data data-files=""></data></li>
 <li data-task-id="5.21"><input checked type="checkbox"> Configure <code>read_file</code>, <code>write_file</code> tools.</li>
 <li data-task-id="5.22"><input checked type="checkbox"> Integrate <code>context7</code> MCP server via YAML frontmatter <code>mcpServers</code> block.</li>
 <li data-task-id="5.23"><input checked type="checkbox"> Embed prompt to utilize <code>context7</code> for fetching the latest external documentation when other agents encounter deprecated packages or require up-to-date APIs.</li>

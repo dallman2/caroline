@@ -28,6 +28,5 @@ coverage/
 **/test-results/
 
 # Temporary files
-.gemini/
 tmp/
 *.log

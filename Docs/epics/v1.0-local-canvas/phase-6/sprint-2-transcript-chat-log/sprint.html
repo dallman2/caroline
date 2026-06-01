@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="2" data-status="active">
 
 <header>
-  <h1>Sprint 2: Transcript & Chat Log</h1>
+  <h1>Sprint 2: Transcript &amp; Chat Log</h1>
   <div class="meta">
     <span>Phase: 6</span>
     <span>Sprint: 2</span>
@@ -66,7 +66,7 @@
 <li><code>summary</code>: human-readable description of what Caroline did (e.g. “Created note: Action Items”, “Linked Meeting Notes to Q3 Goals”, “Deleted node: Outdated Item”)</li>
 <li><code>shapes</code>: list of shape IDs + types affected, for undo metadata and frontend reference</li>
 </ul>
-</li>
+<data data-files="apps/backend/src/services/sync.service.ts"></data></li>
 <li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 2.2 — Track patchId → shapeIds mapping in Automerge metadata</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/sync.service.ts</code></li>
@@ -74,7 +74,7 @@
 <li>This provides the mapping needed for undo (which shapes to roll back) and survives server restart</li>
 <li>Trim to last 100 patches to bound doc size</li>
 </ul>
-</li>
+<data data-files="apps/backend/src/services/sync.service.ts"></data></li>
 <li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 2.3 — Ingest distiller:action events in frontend</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
@@ -82,11 +82,11 @@
 <li>Convert to <code>TranscriptEntry</code> with new <code>source: 'caroline'</code> type</li>
 <li>Merge into transcript array chronologically (interleaved with speech entries by timestamp)</li>
 </ul>
-</li>
+<data data-files="apps/web/src/hooks/useTranscription.ts"></data></li>
 </ul>
 <h3 id="transcript-entry-schema-update">2. Transcript Entry Schema Update</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <strong>Task 2.4 — Update TranscriptEntry type</strong>
+<li data-task-id="2.1"><input type="checkbox"> <strong>Task 2.4 — Update TranscriptEntry type</strong><data data-files="packages/shared/src/types/transcript.ts"></data>
 <ul>
 <li>File: <code>packages/shared/src/types/transcript.ts</code> (or create if not centralized)</li>
 <li>Current entry shape: <code>{ id, text, speaker, timestamp, isFinal, mode }</code></li>
@@ -122,7 +122,7 @@
 <li>Merge strategy: deduplicate by entry <code>id</code>, sort by <code>timestamp</code></li>
 <li>Cap localStorage at 500 entries per lobby (trim oldest) to bound storage usage</li>
 </ul>
-</li>
+<data data-files="apps/web/src/hooks/useTranscription.ts"></data></li>
 <li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 2.6 — Buffer fetch on join</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
@@ -130,7 +130,7 @@
 <li>Convert buffer entries + any distiller actions from patchHistory to <code>TranscriptEntry</code> array</li>
 <li>Merge with localStorage entries, deduplicate, sort</li>
 </ul>
-</li>
+<data data-files="apps/web/src/hooks/useTranscription.ts"></data></li>
 </ul>
 <h3 id="caroline-action-entry-rendering">4. Caroline Action Entry Rendering</h3>
 <ul>
@@ -149,7 +149,7 @@
 </li>
 <li>Entry height: compact (~2-3 lines default, expands with shape details)</li>
 </ul>
-</li>
+<data data-files="CarolineActionEntry.module.css apps/web/src/components/lobby/CarolineActionEntry.tsx"></data></li>
 <li data-task-id="4.2"><input type="checkbox"> <p>[ ] <strong>Task 2.8 — SystemMessageEntry sub-component</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/SystemMessageEntry.tsx</code> + <code>SystemMessageEntry.module.css</code></li>
@@ -157,7 +157,7 @@
 <li>Centered, muted color (Subterranean Grime at low opacity), smaller font</li>
 <li>Examples: “Undo requested — awaiting human clarification”, “Transcription paused (Off the Record)”, “Alice joined the session”</li>
 </ul>
-</li>
+<data data-files="SystemMessageEntry.module.css apps/web/src/components/lobby/SystemMessageEntry.tsx"></data></li>
 </ul>
 <h3 id="patch-atomic-undo">5. Patch-Atomic Undo</h3>
 <ul>
@@ -177,7 +177,7 @@
 <li>Broadcast <code>distiller:action-undo</code> SSE event so all clients update their transcript log</li>
 <li>Return <code>{ success: true, undoneShapeIds: [...] }</code></li>
 </ul>
-</li>
+<data data-files="apps/backend/src/routes/lobby.routes.ts routes/undo.routes.ts"></data></li>
 <li data-task-id="5.2"><input type="checkbox"> <p>[ ] <strong>Task 2.10 — Automerge rollback implementation detail</strong></p>
 <ul>
 <li>Since Automerge is append-only, “undo” is implemented as a new change that deletes the shapes</li>
@@ -238,7 +238,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 6</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 6.2: Transcript & Chat Log</span>
+  <span aria-current="page">Sprint 6.2: Transcript &amp; Chat Log</span>
 </nav>
 
 </article>

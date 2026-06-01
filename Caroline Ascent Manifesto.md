@@ -51,9 +51,9 @@ The user begins at the bottom of the facility (Load State) and ascends upward as
 
 This repository is managed by an autonomous, multi-agent engineering architecture.
 
-* **Primary Operators:** Gemini CLI and OpenCode (DeepSeek V4).  
+* **Primary Operator:** OpenCode (DeepSeek V4).  
 * **Design Context Ingestion:** Agents are connected to the **Google Stitch MCP Server** via system-level environment variables (STITCH\_API\_KEY). Agents must utilize this MCP to fetch the latest component hierarchies, hex codes, and layout constraints directly from the Stitch canvas. *Do not guess design tokens.*  
-* **Progressive Context:** Do not bloat the prompt window. Rely on Just-In-Time (JIT) context loading via the .gemini/ or AGENTS.md rules directories.  
+* **Progressive Context:** Do not bloat the prompt window. Rely on Just-In-Time (JIT) context loading via the AGENTS.md rules directory.  
 * **Thought Visibility:** The CLI is configured with ui.inlineThinkingMode: "full" and a maximum thinking budget to allow for exhaustive reasoning on complex 3D mathematics and DOM node calculations.
 
 *"We do what we must, because we can."*

@@ -11,7 +11,7 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="3" data-status="active">
 
 <header>
-  <h1>Sprint 3: Canvas Interaction & Validation</h1>
+  <h1>Sprint 3: Canvas Interaction &amp; Validation</h1>
   <div class="meta">
     <span>Phase: 6</span>
     <span>Sprint: 3</span>
@@ -69,7 +69,7 @@
 <li><code>ShapeBounds</code>: <code>{ x, y, width, height }</code> — extracted from tldraw shape page bounds</li>
 <li>Fallback: if no open space found within reasonable search radius, place at viewport center with slight random offset</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/canvas/placement.ts"></data></li>
 <li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 3.2 — Integrate placement into applyToolCall</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code></li>
@@ -78,7 +78,7 @@
 <li>Pass shape bounds from current Automerge doc records</li>
 <li>Handle edge case: empty canvas (first shape) → place at reasonable default (e.g., <code>{ x: 300, y: 200 }</code>)</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/distiller/index.ts"></data></li>
 <li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 3.3 — Expose shape bounds from Automerge doc</strong></p>
 <ul>
 <li>Helper: <code>getShapeBoundsFromDoc(doc)</code> → <code>ShapeBounds[]</code></li>
@@ -95,7 +95,7 @@
 <li>Test: densely packed canvas → still finds position or falls back safely</li>
 <li>Test: shapes at origin only → new shape placed away from origin</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/canvas/placement.test.ts"></data></li>
 </ul>
 <h3 id="roi-promotion-workflow-snipping">2. ROI Promotion Workflow (Snipping)</h3>
 <ul>
@@ -108,7 +108,7 @@
 <li>“Promote” button appears when region is defined; “Cancel” dismisses</li>
 <li>After promote: draws a subtle flash animation on the promoted region</li>
 </ul>
-</li>
+<data data-files="SnippingTool.module.css apps/web/src/components/lobby/SnippingTool.tsx"></data></li>
 <li data-task-id="2.2"><input type="checkbox"> <p>[ ] <strong>Task 3.6 — Implement canvas rasterization</strong></p>
 <ul>
 <li>File: <code>apps/web/src/services/canvas/capture.ts</code> (new)</li>
@@ -119,7 +119,7 @@
 <li>Returns PNG blob via <code>offscreenCanvas.toBlob('image/png')</code></li>
 <li>Handle device pixel ratio: multiply bounds by <code>window.devicePixelRatio</code> for source rect</li>
 </ul>
-</li>
+<data data-files="apps/web/src/services/canvas/capture.ts"></data></li>
 <li data-task-id="2.3"><input type="checkbox"> <p>[ ] <strong>Task 3.7 — Create promoted image node</strong></p>
 <ul>
 <li>File: <code>apps/web/src/services/canvas/promote.ts</code> (new)</li>
@@ -129,7 +129,7 @@
 <li>Add metadata: <code>meta: { promoted: true, promotedAt: timestamp, sourceShapeIds: [...] }</code></li>
 <li>Optionally: delete or fade original freehand shapes in the promoted region? (UX decision — default: leave original shapes, user can delete manually)</li>
 </ul>
-</li>
+<data data-files="apps/web/src/services/canvas/promote.ts"></data></li>
 <li data-task-id="2.4"><input type="checkbox"> <p>[ ] <strong>Task 3.8 — Backend promote endpoint (for persistence)</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/routes/canvas.routes.ts</code> (new)</li>
@@ -138,14 +138,14 @@
 <li>Broadcasts via SSE so other clients render the promoted node</li>
 <li>This ensures promoted nodes are part of the shared state, not just local</li>
 </ul>
-</li>
+<data data-files="apps/backend/src/routes/canvas.routes.ts"></data></li>
 <li data-task-id="2.5"><input type="checkbox"> <p>[ ] <strong>Task 3.9 — Promote UI integration</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/CanvasArea.tsx</code></li>
 <li>Add SnippingTool as overlay child of the tldraw container</li>
 <li>Wire promote action to backend endpoint (if connected) or client-only (if offline/not yet synced)</li>
 </ul>
-</li>
+<data data-files="apps/web/src/components/lobby/CanvasArea.tsx"></data></li>
 </ul>
 <h3 id="bridge-validator">3. Bridge Validator</h3>
 <ul>
@@ -167,7 +167,7 @@
 </li>
 <li>Returns all violations — does NOT stop at first error</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/canvas/validator.ts"></data></li>
 <li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 3.11 — Implement repair heuristics</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/validator.ts</code></li>
@@ -184,7 +184,7 @@
 </li>
 <li>Return repaired shape or <code>null</code> if irreparable (delete it)</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/canvas/validator.ts"></data></li>
 <li data-task-id="3.3"><input type="checkbox"> <p>[ ] <strong>Task 3.12 — Integrate validator into useLobbyStore sync</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/tldraw/useLobbyStore.ts</code></li>
@@ -198,7 +198,7 @@
 </ul>
 </li>
 </ul>
-</li>
+<data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data></li>
 <li data-task-id="3.4"><input type="checkbox"> <p>[ ] <strong>Task 3.13 — Integrate validator into backend sync/distiller</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/sync.service.ts</code></li>
@@ -206,7 +206,7 @@
 <li>Log violations; if severe, broadcast <code>lobby:validation-error</code> SSE event for observability</li>
 <li>This is a safety net — the Sanity Layer (<code>validateToolCall</code>) should prevent most issues upstream</li>
 </ul>
-</li>
+<data data-files="apps/backend/src/services/sync.service.ts"></data></li>
 <li data-task-id="3.5"><input type="checkbox"> <p>[ ] <strong>Task 3.14 — Unit tests for validator</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/validator.test.ts</code> (new)</li>
@@ -218,7 +218,7 @@
 <li>Test: missing required props → error + repair (defaults)</li>
 <li>Test: unknown shape type → error, not repairable (reject)</li>
 </ul>
-</li>
+<data data-files="packages/shared/src/canvas/validator.test.ts"></data></li>
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>
@@ -242,7 +242,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 6</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 6.3: Canvas Interaction & Validation</span>
+  <span aria-current="page">Sprint 6.3: Canvas Interaction &amp; Validation</span>
 </nav>
 
 </article>

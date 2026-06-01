@@ -169,34 +169,34 @@ find Docs -name "*.md" | wc -l        # should print 0</code></pre>
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Root <code>Docs/index.html</code> lists all 4 epics with correct statuses, plus populated architecture/audits/references sections</span>
       <code>node Docs/scripts/serve.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Every epic has an <code>index.html</code> listing its phases</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Every phase has an <code>index.html</code> listing its sprints with dependencies</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Zero <code>.md</code> files remain in <code>Docs/</code></span>
       <code>find Docs -name "*.md" | wc -l</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>validate-docs.mjs</code> passes with zero violations</span>
       <code>node Docs/scripts/validate-docs.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Breadcrumb navigation works at every depth (root → epic → phase → sprint)</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>query-open-tasks.mjs</code> produces correct output from the migrated tree</span>
       <code>node Docs/scripts/query-open-tasks.mjs</code>
     </li>
