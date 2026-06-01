@@ -175,6 +175,20 @@ td { font-size: 16px; }
 [data-status="planned"]    { color: var(--text-body); }
 [data-status="blocked"]    { color: var(--status-danger); }
 
+/* Status counter pills for epic index */
+.counter {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.1em 0.4em;
+  border-radius: 0.6em;
+  font-size: 0.85em;
+  font-weight: 600;
+  text-align: center;
+}
+.counter.planned    { background: var(--border); color: var(--text-body); }
+.counter.active     { background: var(--primary); color: #fff; }
+.counter.completed  { background: var(--status-success); color: #fff; }
+
 /* ── Task Checkboxes ─────────────────────────────────────────────── */
 
 li[data-task-id] {

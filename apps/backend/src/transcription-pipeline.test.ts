@@ -32,11 +32,11 @@ class MockWebRtcService extends EventEmitter {
 }
 
 describe('TranscriptionService - Audio Producer Handling', () => {
-  let mockTransport: any;
-  let mockRouter: any;
-  let mockProducer: any;
+  let mockTransport: Record<string, unknown>;
+  let mockRouter: Record<string, unknown>;
+  let mockProducer: Record<string, unknown>;
   let mockWebRtc: MockWebRtcService;
-  let mockSseService: any;
+  let mockSseService: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     mockTransport = {

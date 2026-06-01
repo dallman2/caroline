@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="2" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="2" data-status="completed">
 
 <header>
   <h1>Sprint 2: TLDraw Agent Starter Kit Integration</h1>
@@ -48,11 +48,11 @@
 </ul>
 </section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
 <ul>
-<li data-task-id="5.1"><input type="checkbox"> <strong>Dependency Integration:</strong> Install the Agent Starter Kit package into <code>@caroline/shared</code> and <code>@caroline/distiller</code>.</li>
-<li data-task-id="5.2"><input type="checkbox"> <strong>Action Refactoring:</strong> Rewrite the tool definitions in <code>@caroline/shared</code> to leverage the kit’s Zod schemas (<code>AgentActionUtil</code>).</li>
-<li data-task-id="5.3"><input type="checkbox"> <strong>Headless Execution Pipeline:</strong> Adapt the kit’s <code>SimpleShape</code> converters to run server-side, transforming LLM outputs into valid <code>TLShape</code> records before patching the Automerge document.</li>
-<li data-task-id="5.4"><input type="checkbox"> <strong>Sanitization:</strong> Wire up <code>sanitizeAction</code> to ensure hallucinated properties are fixed automatically.</li>
-<li data-task-id="5.5"><input type="checkbox"> <strong>Cleanup:</strong> Delete the obsolete, manual shape-building code and update unit tests in <code>@caroline/shared</code>.</li>
+<li data-task-id="5.1"><input checked type="checkbox"> <strong>Dependency Integration:</strong> Install the Agent Starter Kit package into <code>@caroline/shared</code> and <code>@caroline/distiller</code>.</li>
+<li data-task-id="5.2"><input checked type="checkbox"> <strong>Action Refactoring:</strong> Rewrite the tool definitions in <code>@caroline/shared</code> to leverage the kit’s Zod schemas (<code>AgentActionUtil</code>).</li>
+<li data-task-id="5.3"><input checked type="checkbox"> <strong>Headless Execution Pipeline:</strong> Adapt the kit’s <code>SimpleShape</code> converters to run server-side, transforming LLM outputs into valid <code>TLShape</code> records before patching the Automerge document.</li>
+<li data-task-id="5.4"><input checked type="checkbox"> <strong>Sanitization:</strong> Wire up <code>sanitizeAction</code> to ensure hallucinated properties are fixed automatically.</li>
+<li data-task-id="5.5"><input checked type="checkbox"> <strong>Cleanup:</strong> Delete the obsolete, manual shape-building code and update unit tests in <code>@caroline/shared</code>.</li>
 </ul>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>

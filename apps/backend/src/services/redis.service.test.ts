@@ -4,7 +4,7 @@ import Redis from 'ioredis-mock';
 
 describe('RedisService', () => {
   let redisService: RedisService;
-  let mockRedis: any;
+  let mockRedis: InstanceType<typeof Redis>;
 
   const TEST_LOBBY_ID = 'test-lobby';
   const TEST_USER_ID = 'user-123';

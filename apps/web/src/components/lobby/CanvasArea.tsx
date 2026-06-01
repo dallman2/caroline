@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Tldraw, type TLStore, type Editor } from 'tldraw';
 import { useTheme } from '../../hooks/useTheme';
+import { SnippingTool } from './SnippingTool';
 import styles from './CanvasArea.module.css';
 
 interface CanvasAreaProps {
@@ -12,12 +13,21 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
   const { colorMode } = useTheme();
   const isCanvasDark = colorMode.startsWith('dark') || colorMode.endsWith('blackboard');
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [snipMode, setSnipMode] = useState(false);
 
   useEffect(() => {
     if (editor) {
       editor.user.updateUserPreferences({ colorScheme: isCanvasDark ? 'dark' : 'light' });
     }
   }, [editor, isCanvasDark]);
+
+  const handleToggleSnip = useCallback(() => {
+    setSnipMode((prev) => !prev);
+  }, []);
+
+  const handleSnipClose = useCallback(() => {
+    setSnipMode(false);
+  }, []);
 
   return (
     <main className={styles.canvasArea}>
@@ -32,6 +42,18 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
           console.log(`Lobby ${lobbyId} mounted`);
         }}
       />
+      {snipMode && editor && (
+        <SnippingTool editor={editor} onClose={handleSnipClose} />
+      )}
+      {editor && (
+        <button
+          className={styles.snipBtn}
+          onClick={handleToggleSnip}
+          title={snipMode ? 'Cancel snip (Esc)' : 'Snip canvas region (Ctrl+Shift+S)'}
+        >
+          {snipMode ? 'Cancel' : 'Snip'}
+        </button>
+      )}
     </main>
   );
 };

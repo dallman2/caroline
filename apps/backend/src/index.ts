@@ -19,6 +19,7 @@ import { createWebRtcRouter } from './routes/webrtc.routes';
 import { createTranscriptRouter } from './routes/transcript.routes';
 import { createDistillerRouter } from './routes/distiller.routes';
 import { createMuteRouter } from './routes/mute.routes';
+import { createCanvasRoutes } from './routes/canvas.routes';
 
 // Initialize tracing
 initTracer('caroline-backend');
@@ -69,6 +70,7 @@ export function createApp(
   app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService));
   app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
   app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
+  app.use('/api/v1/canvas', createCanvasRoutes(syncService));
   app.use('/', createMuteRouter(muteService, authService));
 
   app.get('/health', (req, res) => {
@@ -80,19 +82,19 @@ export function createApp(
   });
 
   // Global Error Handler
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars
-  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    logger.error('Unhandled application error', { 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const error = err instanceof Error ? err : new Error(String(err));
+    logger.error('Unhandled application error', {
       error: {
-        message: err.message,
-        stack: err.stack,
-        ...err
+        message: error.message,
+        stack: error.stack,
       }
     });
-
-    res.status(err.status || 500).json({
+    const status = err instanceof Error && 'status' in err ? (err as Error & { status: number }).status : 500;
+    res.status(status).json({
       error: 'Internal Server Error',
-      message: process.env['NODE_ENV'] === 'development' ? err.message : 'An unexpected error occurred'
+      message: process.env['NODE_ENV'] === 'development' ? error.message : 'An unexpected error occurred'
     });
   });
 

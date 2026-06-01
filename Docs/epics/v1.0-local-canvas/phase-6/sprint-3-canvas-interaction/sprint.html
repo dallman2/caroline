@@ -53,7 +53,7 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
 <h3 id="shape-placement-algorithm">1. Shape Placement Algorithm</h3>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> <p>[ ] <strong>Task 3.1 — Implement findOpenSpace in shared package</strong></p>
+<li data-task-id="1.1"><input checked type="checkbox"> <p>[ ] <strong>Task 3.1 — Implement findOpenSpace in shared package</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/placement.ts</code> (new)</li>
 <li>Signature: <code>findOpenSpace(shapes: ShapeBounds[], viewportCenter: Point, preferredSize: Size): Point</code></li>
@@ -70,7 +70,7 @@
 <li>Fallback: if no open space found within reasonable search radius, place at viewport center with slight random offset</li>
 </ul>
 <data data-files="packages/shared/src/canvas/placement.ts"></data></li>
-<li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 3.2 — Integrate placement into applyToolCall</strong></p>
+<li data-task-id="1.2"><input checked type="checkbox"> <p>[ ] <strong>Task 3.2 — Integrate placement into applyToolCall</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code></li>
 <li>In <code>applyToolCall()</code> for <code>create_shape</code>: call <code>findOpenSpace</code> with current doc shapes + desired size</li>
@@ -79,7 +79,7 @@
 <li>Handle edge case: empty canvas (first shape) → place at reasonable default (e.g., <code>{ x: 300, y: 200 }</code>)</li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.ts"></data></li>
-<li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 3.3 — Expose shape bounds from Automerge doc</strong></p>
+<li data-task-id="1.3"><input checked type="checkbox"> <p>[ ] <strong>Task 3.3 — Expose shape bounds from Automerge doc</strong></p>
 <ul>
 <li>Helper: <code>getShapeBoundsFromDoc(doc)</code> → <code>ShapeBounds[]</code></li>
 <li>Extract <code>x, y</code> + compute <code>width, height</code> from shape type defaults (note ~200×160, geo ~200×200, text ~300×100, arrow ~200×0)</li>
@@ -87,7 +87,7 @@
 <li>Handle missing/incomplete shape records gracefully (skip, don’t crash)</li>
 </ul>
 </li>
-<li data-task-id="1.4"><input type="checkbox"> <p>[ ] <strong>Task 3.4 — Unit tests for placement</strong></p>
+<li data-task-id="1.4"><input checked type="checkbox"> <p>[ ] <strong>Task 3.4 — Unit tests for placement</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/placement.test.ts</code> (new)</li>
 <li>Test: empty canvas → returns default position</li>
@@ -99,7 +99,7 @@
 </ul>
 <h3 id="roi-promotion-workflow-snipping">2. ROI Promotion Workflow (Snipping)</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <p>[ ] <strong>Task 3.5 — Create SnippingTool overlay component</strong></p>
+<li data-task-id="2.1"><input checked type="checkbox"> <p>[ ] <strong>Task 3.5 — Create SnippingTool overlay component</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/SnippingTool.tsx</code> + <code>SnippingTool.module.css</code></li>
 <li>Triggered by a “Snip” button in the canvas toolbar (or a keyboard shortcut, e.g. <code>Cmd+Shift+S</code>)</li>
@@ -109,7 +109,7 @@
 <li>After promote: draws a subtle flash animation on the promoted region</li>
 </ul>
 <data data-files="SnippingTool.module.css apps/web/src/components/lobby/SnippingTool.tsx"></data></li>
-<li data-task-id="2.2"><input type="checkbox"> <p>[ ] <strong>Task 3.6 — Implement canvas rasterization</strong></p>
+<li data-task-id="2.2"><input checked type="checkbox"> <p>[ ] <strong>Task 3.6 — Implement canvas rasterization</strong></p>
 <ul>
 <li>File: <code>apps/web/src/services/canvas/capture.ts</code> (new)</li>
 <li>Function: <code>captureCanvasRegion(editor: Editor, bounds: Box): Promise&lt;Blob&gt;</code></li>
@@ -120,7 +120,7 @@
 <li>Handle device pixel ratio: multiply bounds by <code>window.devicePixelRatio</code> for source rect</li>
 </ul>
 <data data-files="apps/web/src/services/canvas/capture.ts"></data></li>
-<li data-task-id="2.3"><input type="checkbox"> <p>[ ] <strong>Task 3.7 — Create promoted image node</strong></p>
+<li data-task-id="2.3"><input checked type="checkbox"> <p>[ ] <strong>Task 3.7 — Create promoted image node</strong></p>
 <ul>
 <li>File: <code>apps/web/src/services/canvas/promote.ts</code> (new)</li>
 <li>Function: <code>promoteRegion(editor: Editor, bounds: Box): Promise&lt;void&gt;</code></li>
@@ -130,7 +130,7 @@
 <li>Optionally: delete or fade original freehand shapes in the promoted region? (UX decision — default: leave original shapes, user can delete manually)</li>
 </ul>
 <data data-files="apps/web/src/services/canvas/promote.ts"></data></li>
-<li data-task-id="2.4"><input type="checkbox"> <p>[ ] <strong>Task 3.8 — Backend promote endpoint (for persistence)</strong></p>
+<li data-task-id="2.4"><input checked type="checkbox"> <p>[ ] <strong>Task 3.8 — Backend promote endpoint (for persistence)</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/routes/canvas.routes.ts</code> (new)</li>
 <li><code>POST /api/v1/lobby/:id/promote</code> — body: <code>{ bounds: { x, y, w, h }, imageDataUrl: string }</code></li>
@@ -139,7 +139,7 @@
 <li>This ensures promoted nodes are part of the shared state, not just local</li>
 </ul>
 <data data-files="apps/backend/src/routes/canvas.routes.ts"></data></li>
-<li data-task-id="2.5"><input type="checkbox"> <p>[ ] <strong>Task 3.9 — Promote UI integration</strong></p>
+<li data-task-id="2.5"><input checked type="checkbox"> <p>[ ] <strong>Task 3.9 — Promote UI integration</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/CanvasArea.tsx</code></li>
 <li>Add SnippingTool as overlay child of the tldraw container</li>
@@ -149,7 +149,7 @@
 </ul>
 <h3 id="bridge-validator">3. Bridge Validator</h3>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> <p>[ ] <strong>Task 3.10 — Implement validateBridgeState</strong></p>
+<li data-task-id="3.1"><input checked type="checkbox"> <p>[ ] <strong>Task 3.10 — Implement validateBridgeState</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/validator.ts</code> (new)</li>
 <li>Function: <code>validateBridgeState(shapes: Record&lt;string, unknown&gt;): ValidationResult</code></li>
@@ -168,7 +168,7 @@
 <li>Returns all violations — does NOT stop at first error</li>
 </ul>
 <data data-files="packages/shared/src/canvas/validator.ts"></data></li>
-<li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 3.11 — Implement repair heuristics</strong></p>
+<li data-task-id="3.2"><input checked type="checkbox"> <p>[ ] <strong>Task 3.11 — Implement repair heuristics</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/validator.ts</code></li>
 <li>Function: <code>repairShape(shape: unknown, error: ValidationError): unknown | null</code></li>
@@ -185,7 +185,7 @@
 <li>Return repaired shape or <code>null</code> if irreparable (delete it)</li>
 </ul>
 <data data-files="packages/shared/src/canvas/validator.ts"></data></li>
-<li data-task-id="3.3"><input type="checkbox"> <p>[ ] <strong>Task 3.12 — Integrate validator into useLobbyStore sync</strong></p>
+<li data-task-id="3.3"><input checked type="checkbox"> <p>[ ] <strong>Task 3.12 — Integrate validator into useLobbyStore sync</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/tldraw/useLobbyStore.ts</code></li>
 <li>In the sync callback (where <code>Object.values(doc.whiteboard.records)</code> are fed to <code>store.mergeRemoteChanges</code>):
@@ -199,7 +199,7 @@
 </li>
 </ul>
 <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data></li>
-<li data-task-id="3.4"><input type="checkbox"> <p>[ ] <strong>Task 3.13 — Integrate validator into backend sync/distiller</strong></p>
+<li data-task-id="3.4"><input checked type="checkbox"> <p>[ ] <strong>Task 3.13 — Integrate validator into backend sync/distiller</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/sync.service.ts</code></li>
 <li>After <code>Automerge.change()</code>, run <code>validateBridgeState</code> on resulting records</li>
@@ -207,7 +207,7 @@
 <li>This is a safety net — the Sanity Layer (<code>validateToolCall</code>) should prevent most issues upstream</li>
 </ul>
 <data data-files="apps/backend/src/services/sync.service.ts"></data></li>
-<li data-task-id="3.5"><input type="checkbox"> <p>[ ] <strong>Task 3.14 — Unit tests for validator</strong></p>
+<li data-task-id="3.5"><input checked type="checkbox"> <p>[ ] <strong>Task 3.14 — Unit tests for validator</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/canvas/validator.test.ts</code> (new)</li>
 <li>Test: valid shape set → <code>{ valid: true, errors: [] }</code></li>
@@ -220,20 +220,36 @@
 </ul>
 <data data-files="packages/shared/src/canvas/validator.test.ts"></data></li>
 </ul>
-</section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+</section><section id="webmcp-instrumentation"><h2 id="webmcp-instrumentation">WebMCP Instrumentation</h2>
+  <p>Per Phase 7 Layer 2, the canvas registers imperative WebMCP tools using shared schemas from <code>@caroline/shared</code>. Agents (and the agent-driven E2E test harness) discover and call these tools to query and manipulate canvas state without parsing the DOM.</p>
+  <ul>
+    <li data-task-id="4.1"><input type="checkbox"><div>
+      <strong>Task 3.15 — Register canvas query tools</strong> <em>(deferred to Phase 7)</em>
+      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx packages/shared/src/agent/tools.ts"></data>
+      <p>Register <code>get_canvas_shapes</code> and <code>get_shape_detail</code> using shared JSON Schemas. Will be implemented in Phase 7 Sprint 0 alongside the full WebMCP instrumentation.</p>
+    </div></li>
+    <li data-task-id="4.2"><input type="checkbox"><div>
+      <strong>Task 3.16 — Register canvas action tools</strong> <em>(deferred to Phase 7)</em>
+      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx apps/web/src/services/canvas/promote.ts"></data>
+      <p>Register <code>promote_region</code> and <code>delete_shape</code> as imperative tools. Will be implemented in Phase 7 Sprint 0 alongside the full WebMCP instrumentation.</p>
+    </div></li>
+  </ul>
+  </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li><input type="checkbox"> Distiller-created shapes appear in visible canvas area, not stacked at origin</li>
-<li><input type="checkbox"> Second distiller shape is placed adjacent to first, not overlapping</li>
-<li><input type="checkbox"> Canvas with 20+ shapes still finds placement for new shapes (no failure)</li>
-<li><input type="checkbox"> ROI selection: drag bounding box, region dimensions shown during drag</li>
-<li><input type="checkbox"> ROI promote: captures correct canvas region to PNG, creates image node at region bounds</li>
-<li><input type="checkbox"> Promoted image nodes persist across page refresh (via Automerge)</li>
-<li><input type="checkbox"> Bridge Validator catches: duplicate IDs, NaN coordinates, negative bounds, orphaned arrow bindings</li>
-<li><input type="checkbox"> Repaired shapes are logged with <code>logger.warn</code> and don’t crash <code>mergeRemoteChanges</code></li>
-<li><input type="checkbox"> Known-good shape sets pass validation with zero errors</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (placement + validator tests)</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (promote endpoint)</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/web test --run</code> passes (SnippingTool, promote flow smoke tests)</li>
+<li><input type="checkbox" checked> Distiller-created shapes appear in visible canvas area, not stacked at origin</li>
+<li><input type="checkbox" checked> Second distiller shape is placed adjacent to first, not overlapping</li>
+<li><input type="checkbox" checked> Canvas with 20+ shapes still finds placement for new shapes (no failure)</li>
+<li><input type="checkbox" checked> ROI selection: drag bounding box, region dimensions shown during drag</li>
+<li><input type="checkbox" checked> ROI promote: captures correct canvas region to PNG, creates image node at region bounds</li>
+<li><input type="checkbox" checked> Promoted image nodes persist across page refresh (via Automerge)</li>
+<li><input type="checkbox" checked> Bridge Validator catches: duplicate IDs, NaN coordinates, negative bounds, orphaned arrow bindings</li>
+<li><input type="checkbox" checked> Repaired shapes are logged with <code>logger.warn</code> and don't crash <code>mergeRemoteChanges</code></li>
+<li><input type="checkbox" checked> Known-good shape sets pass validation with zero errors</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/shared test --run</code> passes (placement + validator tests)</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/backend test --run</code> passes (promote endpoint)</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/web test --run</code> passes (SnippingTool, promote flow smoke tests)</li>
+<li><input type="checkbox"> Canvas registers <code>get_canvas_shapes</code> and <code>get_shape_detail</code> WebMCP tools <em>(deferred to Phase 7)</em></li>
+<li><input type="checkbox"> Canvas registers <code>promote_region</code> and <code>delete_shape</code> WebMCP tools <em>(deferred to Phase 7)</em></li>
 </ul>
 </section>
 

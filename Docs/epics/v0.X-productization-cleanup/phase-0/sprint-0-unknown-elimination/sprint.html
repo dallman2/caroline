@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Unknown Type Elimination — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Unknown Type Elimination</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: —</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Inhibit and eliminate gratuitous usage of the TypeScript <code>unknown</code> type across the codebase. <code>unknown</code> is being used as an escape hatch to avoid proper typing — particularly the <code>as unknown as T</code> double-assertion pattern and the pervasive <code>Record&lt;string, unknown&gt;</code> for Automerge document records.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>An audit of the codebase found ~180+ occurrences of <code>unknown</code>. While <code>unknown</code> is legitimate in certain contexts (catch clauses, logging infrastructure, test mock injection, genuinely polymorphic API contracts), approximately 30-40% of occurrences are gratuitous escape hatches that bypass the type system.</p>
+
+  <p><strong>Root cause analysis</strong> from the audit:</p>
+  <ol>
+    <li><strong>Primary:</strong> <code>LobbyDoc.records</code> typed as <code>Record&lt;string, unknown&gt;</code> in <code>@caroline/shared</code> propagates ~80+ <code>unknown</code> usages through the validator, placement engine, factory system, and distiller pipeline.</li>
+    <li><strong>Secondary:</strong> The distiller pipeline loses type information between Zod validation (produces typed <code>ValidatedToolCall</code>) and <code>SyncService.applyDistillation()</code> (takes <code>DistillerToolCall</code> with <code>args: Record&lt;string, unknown&gt;</code>).</li>
+    <li><strong>Tertiary:</strong> <code>no-explicit-any: error</code> in ESLint pushes developers toward <code>unknown</code> as the "safe" alternative, but the <code>as unknown as T</code> pattern is functionally equivalent to <code>as any</code> in risk — just more verbose.</li>
+  </ol>
+
+  <p>This sprint addresses the root causes and establishes lint rules to prevent regressions. Legitimate <code>unknown</code> uses (catch clauses, Passport callbacks, logging, telemetry ingress) are preserved with inline <code>eslint-disable</code> annotations where needed.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Enable <code>no-unsafe-argument</code>, <code>no-unsafe-return</code>, <code>no-unsafe-member-access</code> ESLint rules (type-aware subset of <code>strict-type-checked</code>)</li>
+      <li>Ban <code>as unknown as T</code> double-assertion pattern via <code>no-restricted-syntax</code></li>
+      <li>Tighten <code>LobbyDoc.records</code> from <code>Record&lt;string, unknown&gt;</code> to a discriminated union or known shape interface</li>
+      <li>Carry Zod-validated types through the distiller pipeline (eliminate cast-back to <code>Record&lt;string, unknown&gt;</code>)</li>
+      <li>Replace <code>Record&lt;string, unknown&gt;[]</code> in <code>DashboardView</code> with a typed API response interface</li>
+      <li>Replace <code>data: unknown</code> in SSE broadcast with a discriminated union of known event schemas</li>
+      <li>Fix the 8 production <code>as unknown as</code> double assertions with proper type guards or narrower types</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Test file <code>unknown</code> usage — all 20 test-file <code>as unknown as</code> usages are legitimate DI mock injections</li>
+      <li>Catch clause <code>unknown</code> — forced by <code>useUnknownInCatchVariables</code>, correctly narrowed, no changes needed</li>
+      <li>Logging infrastructure <code>unknown</code> — <code>[key: string]: unknown</code> and <code>extra?: Record&lt;string, unknown&gt;</code> are intentionally dynamic</li>
+      <li>Third-party library type wrappers (Passport, HuggingFace, mediasoup) — dictated by library types</li>
+      <li>Coercion/sanity layer <code>unknown</code> — <code>coerceValue(val: unknown)</code> genuinely must accept anything from LLMs</li>
+      <li>Turning off <code>useUnknownInCatchVariables</code> — correct behavior, kept enabled</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. ESLint Rules — Prevention Layer</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Enable type-aware no-unsafe-* ESLint rules</strong>
+        <data data-files="eslint.config.js"></data>
+        <p>Add <code>@typescript-eslint/no-unsafe-argument</code>, <code>@typescript-eslint/no-unsafe-return</code>, and <code>@typescript-eslint/no-unsafe-member-access</code> rules to the production override in <code>eslint.config.js</code>. These require type-aware linting (<code>parserOptions.project</code> pointing at tsconfig). Apply only to <code>**/*.{ts,tsx}</code> production files (not test files). Add inline <code>eslint-disable</code> annotations for legitimate uses (Passport callback in <code>auth.service.ts</code>, catch clauses, telemetry ingress, coercion layer).</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Ban as unknown as double assertions via no-restricted-syntax</strong>
+        <data data-files="eslint.config.js"></data>
+        <p>Add a <code>no-restricted-syntax</code> rule targeting the <code>TSAsExpression</code> AST node where the expression is itself another <code>TSAsExpression</code> — the <code>foo as unknown as Bar</code> pattern. This is an outright ban: all 8 production sites must be fixed (see Tasks 3.1, 4.1, 5.1).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Core Type — LobbyDoc.records Tightening</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Define a discriminated union or known shape for LobbyDoc records</strong>
+        <data data-files="packages/shared/src/types/lobby-doc.ts packages/shared/src/canvas/validator.ts packages/shared/src/canvas/placement.ts packages/shared/src/distiller/index.ts"></data>
+        <p>Replace <code>Record&lt;string, unknown&gt;</code> for document records with a proper type. The records represent shape objects with known categories (geo, note, text, arrow, line, image, frame). Define a <code>ShapeRecord</code> discriminated union keyed on a <code>type</code> property, or a base <code>ShapeProps</code> interface with known fields. Update the validator to use type guards instead of loose casts. This is the highest-leverage single change — eliminates ~80+ <code>unknown</code> occurrences across the validator, placement engine, factory system, and distiller pipeline.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Update validator and placement engine to use typed records</strong>
+        <data data-files="packages/shared/src/canvas/validator.ts packages/shared/src/canvas/placement.ts"></data>
+        <p>Replace all <code>Record&lt;string, unknown&gt;</code> parameters and casts in the validator (<code>repairShape</code>, <code>validateShape</code>, shape iteration) and placement engine (<code>computePlacement</code> bounds extraction) with the new typed record interfaces. Remove <code>as Record&lt;string, unknown&gt;</code> casts — use proper type narrowing instead.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Update factory types and outputs</strong>
+        <data data-files="packages/shared/src/distiller/factories/types.ts"></data>
+        <p>Update <code>FactoryOutput</code> interface — the <code>records: Record&lt;string, unknown&gt;</code> field should use the new typed record type. This propagates type safety into all factory implementations (geo, note, text, arrow, line).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Distiller Pipeline — Carry Validated Types</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Carry Zod-validated types through the distiller pipeline</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts apps/backend/src/services/sync.service.ts packages/shared/src/distiller/index.ts"></data>
+        <p>In <code>distiller.routes.ts</code>, <code>call.args as Record&lt;string, unknown&gt;</code> (line 30) and <code>result.data as Record&lt;string, unknown&gt;</code> (line 44) lose type information. After Zod validation via <code>validateToolCall()</code>, the result carries a typed <code>ValidatedToolCall</code>. Propagate this union through <code>SyncService.applyDistillation()</code> instead of accepting <code>DistillerToolCall</code> with <code>args: Record&lt;string, unknown&gt;</code>. Remove the <code>shape as unknown as FactoryShapeInput</code> double assertion in <code>packages/shared/src/distiller/index.ts:88</code> — the coercion layer should produce a validated <code>FactoryShapeInput</code> via the factory types.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Replace as unknown as StreamEntry in distiller loop</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>The double assertions <code>data as unknown as StreamEntry</code> on lines 68 and 74 bypass the type system to coerce Redis stream raw field arrays into an interface. Replace with a proper type guard or mapping function that extracts fields explicitly and validates them before constructing the <code>StreamEntry</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Web Frontend — Typed State</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Replace Record&lt;string, unknown&gt;[] in DashboardView lobby list</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx apps/web/src/hooks/useAmbientIngress.tsx"></data>
+        <p>The <code>useState&lt;Record&lt;string, unknown&gt;[]&gt;([])</code> for lobby list state in <code>DashboardView</code> (line 13) should use a proper typed interface matching the API response shape. Define a <code>LobbySummary</code> type in <code>@caroline/shared</code> or the web package.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. SSE Service — Discriminated Union</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Replace data: unknown in SSE broadcast with discriminated union</strong>
+        <data data-files="apps/backend/src/services/sse.service.ts"></data>
+        <p>The <code>broadcast()</code> method takes <code>data: unknown</code> for all event types. Known SSE events (utterance, sync, history) should use a discriminated union type with a <code>type</code> discriminator, enabling type-safe event construction and handler dispatch.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Verification &amp; Regression Guard</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 6.1: Full lint + typecheck + test pass</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test</code>. All must pass with zero violations and zero regressions. The new ESLint rules must not introduce violations in test files (which are excluded from the rules per the existing eslint config pattern).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Linting</td><td>ESLint 9 + @typescript-eslint (type-aware rules)</td></tr>
+      <tr><td>Type checking</td><td>TypeScript 5.x, strict mode</td></tr>
+      <tr><td>Testing</td><td>Vitest, Supertest (backend), React Testing Library (web)</td></tr>
+      <tr><td>Types shared</td><td>@caroline/shared (monorepo package)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>ESLint passes with zero violations (new no-unsafe-* and no-restricted-syntax rules enforced)</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript compiles with no errors, no new <code>any</code> or gratuitous <code>unknown</code></span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All tests pass with no regressions</span>
+      <code>pnpm test</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero <code>as unknown as</code> double assertions remain in production code (grep confirms)</span>
+      <code>rg "as unknown as" --include='*.ts' --include='*.tsx' -l | rg -v '\.test\.' | rg -v '/test/'</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Build passes (lint + typecheck + build as deploy safety gate)</span>
+      <code>pnpm build</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Unknown Type Elimination</span>
+</nav>
+
+</article>
+
+</body>
+</html>

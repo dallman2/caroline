@@ -4,9 +4,9 @@ import { vi } from 'vitest';
 // Mock EventSource for SSE testing
 class MockEventSource {
   static instances: MockEventSource[] = [];
-  listeners: Record<string, (ev: any) => void> = {};
+  listeners: Record<string, (ev: Event) => void> = {};
   onopen: (() => void) | null = null;
-  onerror: ((ev: any) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
   close = vi.fn();
   url: string;
 
@@ -15,7 +15,7 @@ class MockEventSource {
     MockEventSource.instances.push(this);
   }
 
-  addEventListener(type: string, listener: (ev: any) => void) {
+  addEventListener(type: string, listener: (ev: Event) => void) {
     this.listeners[type] = listener;
   }
 
@@ -74,7 +74,7 @@ vi.mock('tldraw', () => ({
     put: vi.fn(),
   }),
   defaultShapeUtils: [],
-  throttle: (fn: any) => fn,
+  throttle: <T extends (...args: unknown[]) => unknown>(fn: T) => fn,
 }));
 
 // Mock Automerge

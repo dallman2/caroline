@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Automerge from '@automerge/automerge';
 import { AutomergeService } from './automerge.service';
+import type { LobbyRepository } from '../db/lobby.repository';
+import type { LobbyDoc } from '@caroline/shared';
 
 describe('AutomergeService', () => {
   let automergeService: AutomergeService;
-  let mockLobbyRepo: any;
+  let mockLobbyRepo = {} as Record<'countByCreator' | 'findById' | 'findAll' | 'update', ReturnType<typeof vi.fn>>;
 
   const LOBBY_ID = 'lobby-123';
   const doc = Automerge.init<{ text: string }>();
@@ -21,7 +23,7 @@ describe('AutomergeService', () => {
       countByCreator: vi.fn(),
       update: vi.fn()
     };
-    automergeService = new AutomergeService(mockLobbyRepo as any);
+    automergeService = new AutomergeService(mockLobbyRepo as unknown as LobbyRepository);
   });
 
   describe('Lobby Creation Limits', () => {
@@ -47,11 +49,11 @@ describe('AutomergeService', () => {
 
       const loadedDoc = await automergeService.loadSnapshot(LOBBY_ID);
       expect(loadedDoc).toBeDefined();
-      expect((loadedDoc as any).text).toBe('hello');
+      expect((loadedDoc as { text?: string }).text).toBe('hello');
     });
 
     it('should save a snapshot correctly', async () => {
-      await automergeService.saveSnapshot(LOBBY_ID, updatedDoc as any);
+      await automergeService.saveSnapshot(LOBBY_ID, updatedDoc as unknown as Automerge.Doc<LobbyDoc>);
 
       expect(mockLobbyRepo.update).toHaveBeenCalledWith(LOBBY_ID, {
         automergeSnapshot: base64
@@ -77,7 +79,7 @@ describe('AutomergeService', () => {
         ])
       });
       
-      const updateCall = mockLobbyRepo.update.mock.calls[0][1];
+      const updateCall = mockLobbyRepo.update.mock.calls[0]![1];
       expect(updateCall.snapshotHistory).toHaveLength(2);
     });
 

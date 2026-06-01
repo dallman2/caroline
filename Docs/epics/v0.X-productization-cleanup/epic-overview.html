@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v0.X — Productization & Cleanup</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v0.X-productization-cleanup" data-status="active">
+
+<header>
+  <h1>Epic Overview: v0.X — Productization &amp; Cleanup</h1>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+
+  <p>An open-ended, at-will epic for ongoing code quality, type safety, and productization tasks that don't fit into feature-oriented epics. This is a permanent home for hygiene work — tightening types, eliminating escape hatches, removing dead code, improving observability coverage, and any other cleanup that accumulates during feature development.</p>
+
+  <p>Sprints are added on demand when a cleanup initiative is identified (e.g. an audit reveals a pattern worth fixing). There is no target end state — this epic exists as long as the codebase exists.</p>
+
+  <p>Each sprint is self-contained: a single cleanup theme with a defined scope, its own execution plan, and its own verification criteria. Sprints have no interdependencies and can be executed in any order.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Cleanup Category</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>TypeScript strictness — eliminating <code>unknown</code> escape hatches, <code>as unknown as</code> double assertions, and loose <code>Record&lt;string, unknown&gt;</code> patterns</td></tr>
+        <tr><td>P1</td><td>Test hygiene — replacing <code>any</code> with proper mocked types, <code>vi.stubGlobal</code> instead of window casts</td></tr>
+        <tr><td>P2</td><td>Dead code removal — unused exports, deprecated routes, stale utility functions</td></tr>
+        <tr><td>P3</td><td>Observability coverage — ensuring all services emit structured logs with required metadata fields</td></tr>
+        <tr><td>P4</td><td>Dependency hygiene — removing unused packages, auditing transitive dependencies</td></tr>
+        <tr><td>P5</td><td>Convention drift — aligning new code with AGENTS.md conventions, fixing stale patterns</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Never In)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Category</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>D1</td>
+          <td>Feature work or behavioral changes</td>
+          <td>This is strictly a cleanup epic. Feature changes belong in their own versioned epics.</td>
+        </tr>
+        <tr>
+          <td>D2</td>
+          <td>Architecture rewrites or substantial refactors</td>
+          <td>Cleanup means tightening what exists, not redesigning it. Structural refactors get their own epic.</td>
+        </tr>
+        <tr>
+          <td>D3</td>
+          <td>CI/CD, pre-commit hooks, or automated enforcement</td>
+          <td>Out of scope per AGENTS.md: no CI/CD, no pre-commit hooks. Enforcement is manual.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="1"><a href="phase-0/">Phase 0</a></td>
+        <td><a href="phase-0/sprint-0-unknown-elimination/">Sprint 0</a></td>
+        <td>Unknown Type Elimination</td>
+        <td data-status="planned">Planned</td>
+        <td>—</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li>Sprints are added on demand when a cleanup theme is identified. No fixed schedule, no roadmap.</li>
+    <li>Each sprint must be self-contained — no cross-sprint dependencies.</li>
+    <li>Verification for every sprint includes <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test</code> with zero regressions.</li>
+    <li>No phase subdivisions — sprints live directly in <code>phase-0/</code>. This is a flat, at-will container.</li>
+    <li>Sprint IDs use a global counter (0, 1, 2, ...) since there is only one phase.</li>
+  </ol>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria (Per-Sprint)</h2>
+  <ul>
+    <li><input type="checkbox"> Relevant ESLint rules pass with zero violations</li>
+    <li><input type="checkbox"> <code>pnpm typecheck</code> passes with no regressions</li>
+    <li><input type="checkbox"> <code>pnpm test</code> passes</li>
+    <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">v0.X Productization &amp; Cleanup</span>
+</nav>
+
+</article>
+
+</body>
+</html>

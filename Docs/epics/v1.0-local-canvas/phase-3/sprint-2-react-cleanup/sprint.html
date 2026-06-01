@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="2" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="3" data-sprint="2" data-status="completed">
 
 <header>
   <h1>Sprint 2: React Frontend Refactoring</h1>
@@ -25,22 +25,22 @@
 <h3 id="component-decomposition">1. Component Decomposition</h3>
 <p>Break down the primary views into focused, single-responsibility components.</p>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> <strong>LobbyView Refactor:</strong> Extract <code>Sidebar</code>, <code>TranscriptView</code>, <code>CanvasControls</code>, and <code>StatusBar</code>.</li>
-<li data-task-id="1.2"><input type="checkbox"> <strong>DashboardView Refactor:</strong> Extract <code>LobbyCard</code>, <code>CreateLobbyModal</code>, and <code>UserMenu</code>.</li>
-<li data-task-id="1.3"><input type="checkbox"> <strong>Shared Primitives:</strong> Create a library of shared UI components (e.g., <code>Button</code>, <code>Input</code>, <code>Card</code>, <code>Tooltip</code>).</li>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>LobbyView Refactor:</strong> Extract <code>Sidebar</code>, <code>TranscriptView</code>, <code>CanvasControls</code>, and <code>StatusBar</code>.</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>DashboardView Refactor:</strong> Extract <code>LobbyCard</code>, <code>CreateLobbyModal</code>, and <code>UserMenu</code>.</li>
+<li data-task-id="1.3"><input checked type="checkbox"> <strong>Shared Primitives:</strong> Create a library of shared UI components (e.g., <code>Button</code>, <code>Input</code>, <code>Card</code>, <code>Tooltip</code>).</li>
 </ul>
 <h3 id="styling-system-migration">2. Styling System Migration</h3>
 <p>Move away from global CSS files with hardcoded values.</p>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <strong>CSS Modules:</strong> Adopt <code>.module.css</code> for all components to ensure local scoping and prevent regressions.</li>
-<li data-task-id="2.2"><input type="checkbox"> <strong>Design Tokens:</strong> Extract common values (colors, spacing, typography) into a central <code>theme.css</code> or CSS variables file.</li>
-<li data-task-id="2.3"><input type="checkbox"> <strong>Composition:</strong> Implement a layout-first styling approach using Flexbox/Grid primitives instead of repeating layout logic in every component CSS file.</li>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>CSS Modules:</strong> Adopt <code>.module.css</code> for all components to ensure local scoping and prevent regressions.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Design Tokens:</strong> Extract common values (colors, spacing, typography) into a central <code>theme.css</code> or CSS variables file.</li>
+<li data-task-id="2.3"><input checked type="checkbox"> <strong>Composition:</strong> Implement a layout-first styling approach using Flexbox/Grid primitives instead of repeating layout logic in every component CSS file.</li>
 </ul>
 <h3 id="separation-of-concerns">3. Separation of Concerns</h3>
 <p>Isolate UI logic from business logic.</p>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> <strong>Custom Hooks:</strong> Move state management and API orchestration into hooks (e.g., <code>useLobby</code>, <code>useSync</code>, <code>useAuth</code>).</li>
-<li data-task-id="3.2"><input type="checkbox"> <strong>Service Layer:</strong> Refine the <code>services/</code> directory to handle all data fetching and side effects, keeping components strictly for rendering.</li>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>Custom Hooks:</strong> Move state management and API orchestration into hooks (e.g., <code>useLobby</code>, <code>useSync</code>, <code>useAuth</code>).</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>Service Layer:</strong> Refine the <code>services/</code> directory to handle all data fetching and side effects, keeping components strictly for rendering.</li>
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Definition of Done</h2>
 <ul>

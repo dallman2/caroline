@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="5" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="5" data-status="completed">
 
 <header>
   <h1>Sprint 5: Augmentation of Robustness of Tests — Distiller Coercion &amp; Retry Coverage</h1>
@@ -860,22 +860,22 @@ pnpm lint
 <p><strong>Expected</strong>: All existing tests continue to pass. New tests add ~50+ test cases across 3 packages.</p>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes new <code>coerce.test.ts</code> + updated <code>index.test.ts</code>)<data data-files="packages/shared/src/distiller/coerce.test.ts packages/shared/src/distiller/index.test.ts"></data></li>
-<li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes extended <code>distiller-pipeline.test.ts</code> with coercion + integration tests)</li>
-<li data-task-id="6.3"><input type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>retry.test.ts</code> + refactored <code>applyDistillationBatch</code>)<data data-files="apps/distiller/src/retry.test.ts"></data></li>
-<li data-task-id="6.4"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
-<li data-task-id="6.5"><input type="checkbox"> <code>pnpm lint</code> passes</li>
-<li data-task-id="6.6"><input type="checkbox"> <code>pnpm test:ci</code> passes (all packages, single run)</li>
-<li data-task-id="6.7"><input type="checkbox"> Backend 400 response now includes <code>failures</code> array with per-call details</li>
-<li data-task-id="6.8"><input type="checkbox"> Distiller logs response body on failed POST to <code>/distill</code></li>
-<li data-task-id="6.9"><input type="checkbox"> Coercion warnings are logged by the backend route handler</li>
-<li data-task-id="6.10"><input type="checkbox"> LLM-emitted tool calls with case mismatches (e.g., <code>"Text"</code>, <code>"CreateShape"</code>) now succeed</li>
-<li data-task-id="6.11"><input type="checkbox"> LLM-emitted tool calls with numbers-as-strings (e.g., <code>x: "100"</code>) now succeed</li>
-<li data-task-id="6.12"><input type="checkbox"> Structurally broken tool calls (missing required fields) still return 400</li>
-<li data-task-id="6.13"><input type="checkbox"> Completely wrong tool names (e.g., <code>"draw_shape"</code>) still return 400</li>
-<li data-task-id="6.14"><input type="checkbox"> Retry counter correctly tracks attempts and dead-letters after <code>MAX_RETRIES</code></li>
-<li data-task-id="6.15"><input type="checkbox"> Cursor in Redis advances on success and on dead-letter, but NOT on retry</li>
-<li data-task-id="6.16"><input type="checkbox"> No production code behavior changed beyond coercion + improved logging</li>
+<li data-task-id="6.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes new <code>coerce.test.ts</code> + updated <code>index.test.ts</code>)<data data-files="packages/shared/src/distiller/coerce.test.ts packages/shared/src/distiller/index.test.ts"></data></li>
+<li data-task-id="6.2"><input checked type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (includes extended <code>distiller-pipeline.test.ts</code> with coercion + integration tests)</li>
+<li data-task-id="6.3"><input checked type="checkbox"> <code>pnpm --filter @caroline/distiller test --run</code> passes (includes new <code>retry.test.ts</code> + refactored <code>applyDistillationBatch</code>)<data data-files="apps/distiller/src/retry.test.ts"></data></li>
+<li data-task-id="6.4"><input checked type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
+<li data-task-id="6.5"><input checked type="checkbox"> <code>pnpm lint</code> passes</li>
+<li data-task-id="6.6"><input checked type="checkbox"> <code>pnpm test:ci</code> passes (all packages, single run)</li>
+<li data-task-id="6.7"><input checked type="checkbox"> Backend 400 response now includes <code>failures</code> array with per-call details</li>
+<li data-task-id="6.8"><input checked type="checkbox"> Distiller logs response body on failed POST to <code>/distill</code></li>
+<li data-task-id="6.9"><input checked type="checkbox"> Coercion warnings are logged by the backend route handler</li>
+<li data-task-id="6.10"><input checked type="checkbox"> LLM-emitted tool calls with case mismatches (e.g., <code>"Text"</code>, <code>"CreateShape"</code>) now succeed</li>
+<li data-task-id="6.11"><input checked type="checkbox"> LLM-emitted tool calls with numbers-as-strings (e.g., <code>x: "100"</code>) now succeed</li>
+<li data-task-id="6.12"><input checked type="checkbox"> Structurally broken tool calls (missing required fields) still return 400</li>
+<li data-task-id="6.13"><input checked type="checkbox"> Completely wrong tool names (e.g., <code>"draw_shape"</code>) still return 400</li>
+<li data-task-id="6.14"><input checked type="checkbox"> Retry counter correctly tracks attempts and dead-letters after <code>MAX_RETRIES</code></li>
+<li data-task-id="6.15"><input checked type="checkbox"> Cursor in Redis advances on success and on dead-letter, but NOT on retry</li>
+<li data-task-id="6.16"><input checked type="checkbox"> No production code behavior changed beyond coercion + improved logging</li>
 </ul>
 </section><section id="risk-mitigation"><h2 id="risk-mitigation">7. Risk Mitigation</h2>
 <table>
