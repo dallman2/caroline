@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 0: Synthetic Watchers (MCP Integration) — Phase 7 — v1.0-local-canvas</title>
+<title>Sprint 0: WebMCP Instrumentation — Phase 7 — v1.0-local-canvas</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
@@ -11,23 +11,228 @@
 <article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="7" data-sprint="0" data-status="active">
 
 <header>
-  <h1>Sprint 0: Synthetic Watchers (MCP Integration)</h1>
+  <h1>Sprint 0: WebMCP Instrumentation</h1>
   <div class="meta">
     <span>Phase: 7</span>
     <span>Sprint: 0</span>
-    <span>Depends on: Phase 7 Sprint 0</span>
+    <span>Depends on: Phase 3, Phase 6</span>
   </div>
 </header>
 
-<section id="objective"><h2 id="objective">Objective</h2>
-<p>Enable external agents to observe the whiteboard state using the Model Context Protocol (MCP).</p>
-</section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
-<ul>
-<li><input type="checkbox"> <strong>MCP SSE Gateway:</strong> Implement the SSE connection and JWT validation endpoints for headless agents.</li>
-<li><input type="checkbox"> <strong>State Projection Layer:</strong> Build the “flattening” logic that projects complex Automerge state into simple JSON for agents.</li>
-<li><input type="checkbox"> <strong>Agentic API Handshake:</strong> Implement the identity/intent declaration and capability enforcement (read-only in v1).</li>
-<li><input type="checkbox"> <strong>Revocation UI:</strong> Add the “Kill Switch” for humans to kick active agents from the lobby.</li>
-</ul>
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Instrument Caroline with <strong>WebMCP</strong> — Chrome's upcoming browser-native agent interaction standard — such that external AI agents and our own E2E test harness both control the application through the same tool surface. The production bundle includes a <strong>WebMCP polyfill</strong> so agents can interact before the native API ships.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>WebMCP is a W3C draft behind <code>chrome://flags/#enable-webmcp-testing</code> (Chrome 146+). Once it lands in stable Chrome, it will be the standard way agents interact with web pages — no separate protocol, no backend bridge. The page itself declares what it can do.</p>
+
+  <p>We instrument the entire application with both WebMCP APIs:</p>
+  <ul>
+    <li><strong>Declarative API</strong> — <code>toolname</code> and <code>tooldescription</code> attributes on HTML <code>&lt;form&gt;</code> elements. Login, lobby creation, and settings become auto-discovered tools with automatic JSON Schema generation from form fields. Agent-invoked submissions fire <code>SubmitEvent.agentInvoked</code>.</li>
+    <li><strong>Imperative API</strong> — <code>document.modelContext.registerTool({ name, description, inputSchema, execute })</code>. Dynamic state surfaces (mute, canvas, transcript, debug) register arbitrary functions as callable tools with explicit JSON Schemas.</li>
+  </ul>
+
+  <p>This single instrumented surface serves two consumers:</p>
+  <ol>
+    <li><strong>External agents</strong> (OpenCode, etc.) — discover and call tools through the browser. They interact with the live page the same way a human would, but with structured tool contracts instead of brittle DOM selectors.</li>
+    <li><strong>Agent-driven E2E tests</strong> — our test harness feeds natural-language playbooks ("create a lobby, mute, verify the banner appears") to an agent that uses the same WebMCP tools. Tests become declarative objectives, not imperative code.</li>
+  </ol>
+
+  <p>Because WebMCP is not in production Chrome yet, we include <code>@mcp-b/webmcp-polyfill</code> so the tool surface works in all browsers. The polyfill is structured as a lazy import — zero cost when native WebMCP is available, lightweight shim when it's not.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Polyfill integration — <code>@mcp-b/webmcp-polyfill</code> with native detection and lazy loading</li>
+      <li>Declarative WebMCP annotations on login, lobby creation, and settings forms</li>
+      <li>Imperative WebMCP tools for mute, canvas queries/actions, transcript, and debug state</li>
+      <li>Shared JSON Schema tool definitions in <code>@caroline/shared</code></li>
+      <li>Agent-driven E2E test harness: playbook runner + 3 smoke playbooks</li>
+      <li>A subset of imperative tools marked as "external" (the surface exposed to production agents)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Standalone MCP server (the app IS the server — agents connect through the browser)</li>
+      <li>Automerge state projection layer (agents call tools, not read CRDT directly)</li>
+      <li>JWT-based agent authentication (agents use the same OAuth flow; login form is a declarative WebMCP tool)</li>
+      <li>Agent write-access (v1 agents are read-only observers per epic spec — tool schemas reflect this)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Native API</td><td><code>document.modelContext</code> (Chrome 146+, flag-gated)</td></tr>
+      <tr><td>Polyfill</td><td><code>@mcp-b/webmcp-polyfill</code> — lazy-loaded when native unavailable</td></tr>
+      <tr><td>Declarative annotations</td><td>HTML <code>toolname</code>, <code>tooldescription</code>, <code>toolparamdescription</code>, <code>toolautosubmit</code></td></tr>
+      <tr><td>Imperative registration</td><td><code>document.modelContext.registerTool()</code> with JSON Schema + execute</td></tr>
+      <tr><td>Shared schemas</td><td><code>@caroline/shared/src/agent/tools.ts</code></td></tr>
+      <tr><td>E2E runner</td><td>Vitest + WebMCP tool inspector extension</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Foundation — Polyfill &amp; Shared Schemas</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.1: Integrate polyfill with native detection</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts packages/shared/package.json"></data>
+        <p>Create <code>apps/web/src/lib/webmcp.ts</code>: checks for <code>document.modelContext</code>. If present, exports it directly (zero overhead). If absent, dynamically imports <code>@mcp-b/webmcp-polyfill</code> and shims the API. All tool registration goes through this module — no other code touches <code>document.modelContext</code> directly.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.2: Define shared tool schemas</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Define JSON Schema + TypeScript types for every tool in <code>@caroline/shared</code>. Each tool: <code>name</code>, <code>description</code>, <code>inputSchema</code>, <code>outputSchema</code>, <code>external</code> (boolean — exposed to external agents or internal-only). Initial tool set: <code>get_lobby_state</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>toggle_mute</code>, <code>global_mute</code>, <code>get_canvas_shapes</code>, <code>get_shape_detail</code>, <code>promote_region</code>, <code>get_transcript</code>, <code>get_debug_state</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Declarative WebMCP — Form Annotations</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.3: Annotate login form</strong>
+        <data data-files="apps/web/src/views/LoginView.tsx"></data>
+        <p>Add <code>toolname="authenticate"</code> and <code>tooldescription</code> to the OAuth login button. <code>toolautosubmit</code> triggers navigation. <code>toolname="authenticate"</code> marked <code>external: true</code> — agents use this to start a session.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.4: Annotate lobby creation form</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>Add <code>toolname="create_lobby"</code> with <code>toolparamdescription</code> on lobby name field. Agent can create lobbies via structured form input. Marked <code>external: true</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.5: Annotate settings form</strong>
+        <data data-files="apps/web/src/components/settings/SettingsDialog.tsx"></data>
+        <p>Add tool annotations to device selector forms. Agent can reconfigure audio/video inputs declaratively. Marked <code>external: true</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Imperative WebMCP — Control Surface Tools</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.6: Register lobby control tools</strong>
+        <data data-files="apps/web/src/hooks/useMute.ts apps/web/src/components/lobby/GlobalMuteBanner.tsx"></data>
+        <p>Register <code>toggle_mute</code>, <code>global_mute</code>, <code>consent_mute</code> as imperative tools. Each receives input from the shared schema, calls the existing mute hook/service, returns the new state. Marked <code>external: true</code>. <code>:tool-form-active</code> CSS highlights the affected control.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.7: Register canvas tools</strong>
+        <data data-files="apps/web/src/components/lobby/CanvasArea.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Register <code>get_canvas_shapes</code> and <code>get_shape_detail</code> (read-only, <code>external: true</code>) so agents can query canvas state. Register <code>promote_region</code> and <code>delete_shape</code> (write, <code>external: true</code>). All tools execute through the same Automerge mutation path the human UI uses. Agent shape edits are indistinguishable from user edits.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.8: Register transcript tools</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Register <code>get_transcript</code> and <code>get_caroline_actions</code> (<code>external: true</code>). Agents read the same transcript the human sees, with timestamps and distiller action log.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.9: Register debug inspection tools</strong>
+        <data data-files="apps/web/src/components/agent/AgentDebugPanel.tsx"></data>
+        <p>Register <code>get_automerge_state</code>, <code>get_distiller_queue</code>, <code>get_lobby_metrics</code> (<code>external: false</code> — internal/dev only). Only registered when <code>/?debug=1</code>. Also renders an AgentDebugPanel component with human-readable state dump.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Agent-Driven E2E Test Harness</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.10: Agent playbook runner</strong>
+        <data data-files="apps/web/agent-tests/runner.ts apps/web/agent-tests/playbooks/"></data>
+        <p>Build a Vitest-based harness that: launches Chrome with the WebMCP flag, navigates to the app, discovers tools via <code>document.modelContext.getTools()</code>, feeds natural-language playbook objectives to an agent (LLM), validates the agent's tool calls produce expected state changes. Tests are YAML playbooks, not imperative code.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.11: Smoke test playbooks</strong>
+        <data data-files="apps/web/agent-tests/playbooks/smoke-mute.yml apps/web/agent-tests/playbooks/smoke-lobby.yml apps/web/agent-tests/playbooks/smoke-canvas.yml"></data>
+        <p>Write 3 agent playbooks: (1) "Create a lobby and verify the canvas renders" — agent uses <code>create_lobby</code> then checks the canvas mount. (2) "Mute yourself and verify the mute indicator appears in the participant sidebar" — agent uses <code>toggle_mute</code> then reads sidebar state. (3) "Wait for a distiller action and verify a shape appears on canvas" — agent calls <code>get_canvas_shapes</code> and validates a new shape exists.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Polyfill loads when native <code>document.modelContext</code> is absent; native API used directly when present (zero overhead)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Login, lobby creation, and settings forms have declarative WebMCP annotations (<code>toolname</code>, <code>tooldescription</code>)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All imperative tools register when the app mounts and appear in the tool inspector extension</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Debug tools only register when <code>/?debug=1</code> is present</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Tools marked <code>external: false</code> do not register without the debug flag</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Shared tool schemas in <code>@caroline/shared</code> are the single source of truth for all tool definitions</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 3 agent smoke test playbooks pass when executed against a running instance</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Application functions identically without the WebMCP flag or polyfill (graceful degradation)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Bundle size impact of polyfill is measured and documented (target: &lt;10KB gzipped, lazy-loaded)</span>
+    </li>
+  </ul>
 </section>
 
 <nav class="breadcrumb" aria-label="Breadcrumb">
@@ -35,7 +240,7 @@
   <span aria-hidden="true"> / </span>
   <a href="../index.html">Phase 7</a>
   <span aria-hidden="true"> / </span>
-  <span aria-current="page">Sprint 6: Synthetic Watchers (MCP Integration)</span>
+  <span aria-current="page">Sprint 0: WebMCP Instrumentation</span>
 </nav>
 
 </article>

@@ -12,6 +12,7 @@ import { createShape, FactoryCreateActionSchema, WHITEBOARD_FACTORY_TOOLS } from
 import type { FactoryCreateActionType } from './factories';
 import type { FactoryShapeInput } from './factories/types';
 import { stringToRichText } from './factories/rich-text';
+import { findOpenSpace, getCentroid, getShapeBoundsFromDoc } from '../canvas/placement';
 
 export { FactoryCreateActionSchema as DistillerCreateAction };
 export type { FactoryCreateActionType as DistillerCreateActionType };
@@ -85,6 +86,30 @@ export function applyToolCall(
   switch (name) {
     case 'create_shape': {
       const { shape } = args as { shape: Record<string, unknown> };
+      const rawShape = shape as Record<string, unknown>;
+
+      const existingBounds = getShapeBoundsFromDoc(doc.records);
+      const center = getCentroid(existingBounds);
+
+      const shapeType = (rawShape._type ?? rawShape.type) as string | undefined;
+      let preferredW = 200;
+      let preferredH = 100;
+      if (shapeType === 'note') { preferredW = 200; preferredH = 160; }
+      else if (shapeType === 'geo' || shapeType === 'rectangle' || shapeType === 'ellipse') { preferredW = 200; preferredH = 200; }
+      else if (shapeType === 'arrow' || shapeType === 'line') { preferredW = 100; preferredH = 50; }
+
+      const pos = findOpenSpace(existingBounds, center, { width: preferredW, height: preferredH });
+
+      if (shapeType === 'arrow' || shapeType === 'line') {
+        rawShape.x1 = pos.x;
+        rawShape.y1 = pos.y;
+        rawShape.x2 = pos.x + preferredW;
+        rawShape.y2 = pos.y;
+      } else {
+        rawShape.x = pos.x;
+        rawShape.y = pos.y;
+      }
+
       const output = createShape(shape as unknown as FactoryShapeInput);
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;

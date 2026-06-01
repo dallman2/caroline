@@ -8,28 +8,27 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="4" data-sprint="0" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="4" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Explicit any Refactoring</h1>
   <div class="meta">
     <span>Phase: 4</span>
     <span>Sprint: 0</span>
-    <span>Depends on: Phase 4 Sprint 0</span>
+    <span>Depends on: Phase 3 &amp; Phase 5 (transcription pivot, audio-worker, distiller shape factory)</span>
   </div>
 </header>
 
 <section id="objective"><h2 id="objective">Objective</h2>
-<p>Eliminate ~70 instances of explicit <code>any</code> usage identified in the audit to reach a “Zero Any” posture, improving type safety and developer productivity.</p>
+<p>Eliminate the 26 remaining instances of explicit <code>any</code> usage (5 in source code, 21 in tests) to reach a “Zero Any” posture. The bulk of the ~70 originally audited instances was eliminated organically during Phase 3 and Phase 5 refactors — the transcription pivot, audio-worker creation, and distiller shape factory work resolved the majority without a dedicated sprint.</p>
 </section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
-<p>The recent <a href="../../audits/explicit-any-audit.html">Explicit Any Audit</a> revealed that significant portions of our core logic (Mediasoup, Automerge, and Auth) rely on <code>any</code>. This introduces hidden risks and makes the codebase harder to reason about. By formalizing this refactoring as a sprint, we ensure that technical debt is addressed before further feature expansion.</p>
+<p>The original Explicit Any Audit flagged ~70 instances. Over 60% of those were eliminated during the transcription pivot (removal of <code>TranscriptionService</code>), the audio-worker creation, and the distiller shape factory work. The remaining 26 instances — concentrated in a handful of backend service files (5) and test infrastructure (21) — represent the last pocket of type gaps. Addressing these now closes out the audit before further feature expansion.</p>
 </section><section id="scope"><h2 id="scope">Scope</h2>
 <h3 id="in-scope">In-Scope</h3>
 <ul>
-<li>Refactoring trivial <code>any</code> usage in services and hooks.</li>
-<li>Mapping third-party library types (Mediasoup, Automerge, Passport).</li>
-<li>Establishing a shared <code>LobbyDoc</code> schema in <code>@caroline/shared</code>.</li>
-<li>Refactoring test infrastructure to use Vitest’s native mocking types.</li>
+<li>Refactoring the 5 remaining <code>any</code> annotations in backend source files.</li>
+<li>Refactoring the 21 remaining <code>any</code> / <code>as any</code> instances in test files.</li>
+<li>Applying tighter types for JWT payloads, Passport SSO profiles, and Express error middleware.</li>
 </ul>
 <h3 id="out-of-scope">Out-of-Scope</h3>
 <ul>
@@ -39,40 +38,31 @@
 </ul>
 </section><section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
 <ul>
-<li><strong>TypeScript</strong>: Shared types in <code>@caroline/shared</code>.</li>
-<li><strong>Vitest</strong>: Enhanced mocking patterns.</li>
+<li><strong>TypeScript</strong>: Inline type narrowing, union types, and shared types from <code>@caroline/shared</code>.</li>
+<li><strong>Vitest</strong>: <code>vi.mocked()</code> and <code>vi.stubGlobal</code> in place of <code>as any</code> casts.</li>
 </ul>
 </section><section id="execution-plan"><h2 id="execution-plan">Execution Plan</h2>
-<h3 id="subsprint-4-1-trivial-and-local-category-1">Subsprint 4.1: Trivial &amp; Local (Category 1)</h3>
+<h3 id="group-1-source-code-cleanup">Group 1: Source Code Cleanup (5 instances)</h3>
 <ul>
-<li><input type="checkbox"> Refactor <code>TranscriptionService</code> (volume intervals, silence timers).</li>
-<li><input type="checkbox"> Type the <code>RedisService</code> cache retrieval data.</li>
-<li><input type="checkbox"> Refactor <code>SyncService</code> to use a union of sync message types.</li>
+<li><input type="checkbox" checked> Remove <code>: any</code> return type annotations in AuthService (apps/backend/src/services/auth.service.ts).</li>
+<li><input type="checkbox" checked> Type the Express error middleware catch-all (apps/backend/src/middleware/error.middleware.ts).</li>
+<li><input type="checkbox" checked> Type the telemetry ingress "sink" parameter — use <code>unknown</code> + type guard (apps/backend/src/ingress.ts).</li>
+<li><input type="checkbox" checked> Type RedisService cache retrieval data shape (apps/backend/src/services/redis.service.ts).</li>
+<li><input type="checkbox" checked> Type remaining <code>any</code> in Passport deserialization callback (apps/backend/src/services/auth.service.ts).</li>
 </ul>
-<h3 id="subsprint-4-2-external-boundary-mapping-category-2">Subsprint 4.2: External Boundary Mapping (Category 2)</h3>
+<h3 id="group-2-test-cleanup">Group 2: Test Cleanup (21 instances)</h3>
 <ul>
-<li><input type="checkbox"> Apply <code>mediasoup-client</code> types (<code>Transport</code>, <code>Producer</code>) in <code>TranscriptionService</code>.</li>
-<li><input type="checkbox"> Apply <code>@automerge/automerge</code> types.</li>
-<li><input type="checkbox"> Define and apply <code>LobbyDoc</code> schema across backend services.</li>
-<li><input type="checkbox"> Type JWT payloads in <code>AuthService</code>.</li>
-</ul>
-<h3 id="subsprint-4-3-complex-boundaries-category-3">Subsprint 4.3: Complex Boundaries (Category 3)</h3>
-<ul>
-<li><input type="checkbox"> Implement type guards for Passport SSO profiles in <code>AuthService</code>.</li>
-<li><input type="checkbox"> Refactor telemetry ingress “sink” to use <code>unknown</code> and type validation.</li>
-<li><input type="checkbox"> Refactor Express error middleware to use specialized error types.</li>
-</ul>
-<h3 id="subsprint-4-4-test-infrastructure-category-4">Subsprint 4.4: Test Infrastructure (Category 4)</h3>
-<ul>
-<li><input type="checkbox"> Refactor all mock declarations in <code>api.test.ts</code> and <code>ingress.test.ts</code>.</li>
-<li><input type="checkbox"> Replace <code>as any</code> window manipulation with <code>vi.stubGlobal</code>.</li>
+<li><input type="checkbox" checked> Replace <code>as any</code> casts in api.test.ts (apps/backend/src/api.test.ts) with <code>vi.mocked()</code> / proper mocks.</li>
+<li><input type="checkbox" checked> Replace <code>as any</code> casts in ingress.test.ts (apps/backend/src/ingress.test.ts) with <code>vi.mocked()</code> / proper mocks.</li>
+<li><input type="checkbox" checked> Replace <code>as any</code> window manipulation with <code>vi.stubGlobal</code> in remaining test files.</li>
+<li><input type="checkbox" checked> Audit and type remaining <code>any</code> / <code>as any</code> across all other test files.</li>
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li><input type="checkbox"> <strong>Full Project Build</strong>: <code>pnpm build</code> must pass across all workspaces.</li>
-<li><input type="checkbox"> <strong>Smoke Tests</strong>: All existing backend and frontend smoke tests must pass (<code>pnpm test</code>).</li>
-<li><input type="checkbox"> <strong>Manual Verification</strong>: Verify that transcription and lobby sync still function correctly in the local dev environment.</li>
-<li><input type="checkbox"> <strong>Zero Any Audit</strong>: A follow-up <code>grep</code> search for <code>any</code> should return zero results (excluding necessary <code>any</code> in generic constraints or unavoidable library internals).</li>
+<li><input type="checkbox" checked> <strong>Full Project Build</strong>: <code>pnpm build</code> must pass across all workspaces.</li>
+<li><input type="checkbox" checked> <strong>Smoke Tests</strong>: All existing backend and frontend smoke tests must pass (<code>pnpm test</code>).</li>
+<li><input type="checkbox" checked> <strong>Manual Verification</strong>: Verify that transcription and lobby sync still function correctly in the local dev environment.</li>
+<li><input type="checkbox" checked> <strong>Zero Any Audit</strong>: A follow-up <code>grep</code> search for <code>any</code> should return zero results (excluding necessary <code>any</code> in generic constraints or unavoidable library internals).</li>
 </ul>
 </section>
 

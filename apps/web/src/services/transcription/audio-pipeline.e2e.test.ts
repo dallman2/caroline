@@ -21,7 +21,7 @@ vi.mock('mediasoup-client', () => {
         load: vi.fn().mockResolvedValue(undefined),
         createSendTransport: vi.fn().mockReturnValue({
           id: 'test-transport-id',
-          on: (event: string, cb: any) => {
+          on: (event: string, cb: (...args: unknown[]) => void) => {
             if (event === 'connect') cb({ dtlsParameters: {} }, () => {}, () => {});
             if (event === 'produce') cb({ kind: 'audio', rtpParameters: mockProducer.rtpParameters, appData: {} }, () => {}, () => {});
           },
@@ -93,7 +93,7 @@ describe('Audio Pipeline E2E (Simulated)', () => {
   it('should process audio data and simulate the flow to transcription', async () => {
     const service = new MediaService(LOBBY_ID);
     
-    let transcriptionReceived: any = null;
+    let transcriptionReceived: { text: string } | null = null;
     service.onTranscript((ev) => {
       transcriptionReceived = ev;
     });
@@ -120,7 +120,7 @@ describe('Audio Pipeline E2E (Simulated)', () => {
     }
 
     expect(transcriptionReceived).not.toBeNull();
-    expect(transcriptionReceived.text).toBe('Hello, test, test extraction, hello.');
+    expect(transcriptionReceived!.text).toBe('Hello, test, test extraction, hello.');
     
     service.stop();
   });

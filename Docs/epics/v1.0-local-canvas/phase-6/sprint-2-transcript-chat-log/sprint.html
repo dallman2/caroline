@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="2" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="2" data-status="completed">
 
 <header>
   <h1>Sprint 2: Transcript &amp; Chat Log</h1>
@@ -57,7 +57,7 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
 <h3 id="caroline-action-sse-events">1. Caroline Action SSE Events</h3>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> <p>[ ] <strong>Task 2.1 — Add distiller:action SSE event to backend</strong></p>
+<li data-task-id="1.1"><input checked type="checkbox"> <p>[ ] <strong>Task 2.1 — Add distiller:action SSE event to backend</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/sync.service.ts</code>, in <code>applyDistillation()</code> method</li>
 <li>After successful <code>Automerge.change()</code>, emit SSE event via <code>SseService.broadcast(lobbyId, 'distiller:action', payload)</code></li>
@@ -67,7 +67,7 @@
 <li><code>shapes</code>: list of shape IDs + types affected, for undo metadata and frontend reference</li>
 </ul>
 <data data-files="apps/backend/src/services/sync.service.ts"></data></li>
-<li data-task-id="1.2"><input type="checkbox"> <p>[ ] <strong>Task 2.2 — Track patchId → shapeIds mapping in Automerge metadata</strong></p>
+<li data-task-id="1.2"><input checked type="checkbox"> <p>[ ] <strong>Task 2.2 — Track patchId → shapeIds mapping in Automerge metadata</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/services/sync.service.ts</code></li>
 <li>In the Automerge doc, maintain a <code>patchHistory</code> array in <code>doc.meta</code>: <code>[{ patchId, timestamp, summary, shapeIds: string[] }]</code></li>
@@ -75,7 +75,7 @@
 <li>Trim to last 100 patches to bound doc size</li>
 </ul>
 <data data-files="apps/backend/src/services/sync.service.ts"></data></li>
-<li data-task-id="1.3"><input type="checkbox"> <p>[ ] <strong>Task 2.3 — Ingest distiller:action events in frontend</strong></p>
+<li data-task-id="1.3"><input checked type="checkbox"> <p>[ ] <strong>Task 2.3 — Ingest distiller:action events in frontend</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
 <li>Extend SSE event listener to handle <code>distiller:action</code> events</li>
@@ -86,7 +86,7 @@
 </ul>
 <h3 id="transcript-entry-schema-update">2. Transcript Entry Schema Update</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <strong>Task 2.4 — Update TranscriptEntry type</strong><data data-files="packages/shared/src/types/transcript.ts"></data>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>Task 2.4 — Update TranscriptEntry type</strong><data data-files="packages/shared/src/types/transcript.ts"></data>
 <ul>
 <li>File: <code>packages/shared/src/types/transcript.ts</code> (or create if not centralized)</li>
 <li>Current entry shape: <code>{ id, text, speaker, timestamp, isFinal, mode }</code></li>
@@ -114,7 +114,7 @@
 </ul>
 <h3 id="transcript-persistence">3. Transcript Persistence</h3>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> <p>[ ] <strong>Task 2.5 — localStorage persistence</strong></p>
+<li data-task-id="3.1"><input checked type="checkbox"> <p>[ ] <strong>Task 2.5 — localStorage persistence</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
 <li>On each new transcript entry, serialize full transcript array to localStorage key: <code>caroline_transcript_&lt;lobbyId&gt;</code></li>
@@ -123,7 +123,7 @@
 <li>Cap localStorage at 500 entries per lobby (trim oldest) to bound storage usage</li>
 </ul>
 <data data-files="apps/web/src/hooks/useTranscription.ts"></data></li>
-<li data-task-id="3.2"><input type="checkbox"> <p>[ ] <strong>Task 2.6 — Buffer fetch on join</strong></p>
+<li data-task-id="3.2"><input checked type="checkbox"> <p>[ ] <strong>Task 2.6 — Buffer fetch on join</strong></p>
 <ul>
 <li>File: <code>apps/web/src/hooks/useTranscription.ts</code></li>
 <li>On mount, after localStorage restore, fetch <code>GET /api/v1/lobby/:id/buffer?type=transcript&amp;windowMs=3600000</code> (last hour)</li>
@@ -134,7 +134,7 @@
 </ul>
 <h3 id="caroline-action-entry-rendering">4. Caroline Action Entry Rendering</h3>
 <ul>
-<li data-task-id="4.1"><input type="checkbox"> <p>[ ] <strong>Task 2.7 — CarolineActionEntry sub-component</strong></p>
+<li data-task-id="4.1"><input checked type="checkbox"> <p>[ ] <strong>Task 2.7 — CarolineActionEntry sub-component</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/CarolineActionEntry.tsx</code> + <code>CarolineActionEntry.module.css</code></li>
 <li>Renders a transcript entry with <code>source: 'caroline'</code></li>
@@ -150,7 +150,7 @@
 <li>Entry height: compact (~2-3 lines default, expands with shape details)</li>
 </ul>
 <data data-files="CarolineActionEntry.module.css apps/web/src/components/lobby/CarolineActionEntry.tsx"></data></li>
-<li data-task-id="4.2"><input type="checkbox"> <p>[ ] <strong>Task 2.8 — SystemMessageEntry sub-component</strong></p>
+<li data-task-id="4.2"><input checked type="checkbox"> <p>[ ] <strong>Task 2.8 — SystemMessageEntry sub-component</strong></p>
 <ul>
 <li>File: <code>apps/web/src/components/lobby/SystemMessageEntry.tsx</code> + <code>SystemMessageEntry.module.css</code></li>
 <li>Renders entries with <code>source: 'system'</code></li>
@@ -161,7 +161,7 @@
 </ul>
 <h3 id="patch-atomic-undo">5. Patch-Atomic Undo</h3>
 <ul>
-<li data-task-id="5.1"><input type="checkbox"> <p>[ ] <strong>Task 2.9 — Backend undo endpoint</strong></p>
+<li data-task-id="5.1"><input checked type="checkbox"> <p>[ ] <strong>Task 2.9 — Backend undo endpoint</strong></p>
 <ul>
 <li>File: <code>apps/backend/src/routes/lobby.routes.ts</code> (or new <code>routes/undo.routes.ts</code>)</li>
 <li><code>POST /api/v1/lobby/:id/undo/:patchId</code> — authenticated</li>
@@ -178,7 +178,7 @@
 <li>Return <code>{ success: true, undoneShapeIds: [...] }</code></li>
 </ul>
 <data data-files="apps/backend/src/routes/lobby.routes.ts routes/undo.routes.ts"></data></li>
-<li data-task-id="5.2"><input type="checkbox"> <p>[ ] <strong>Task 2.10 — Automerge rollback implementation detail</strong></p>
+<li data-task-id="5.2"><input checked type="checkbox"> <p>[ ] <strong>Task 2.10 — Automerge rollback implementation detail</strong></p>
 <ul>
 <li>Since Automerge is append-only, “undo” is implemented as a new change that deletes the shapes</li>
 <li>The shapes are removed from <code>doc.whiteboard.records</code> (set to <code>undefined</code> or deleted)</li>
@@ -186,7 +186,7 @@
 <li>System message is appended to the transcript buffer in Redis</li>
 </ul>
 </li>
-<li data-task-id="5.3"><input type="checkbox"> <p>[ ] <strong>Task 2.11 — Frontend undo button wiring</strong></p>
+<li data-task-id="5.3"><input checked type="checkbox"> <p>[ ] <strong>Task 2.11 — Frontend undo button wiring</strong></p>
 <ul>
 <li>In <code>CarolineActionEntry</code>: Undo button calls <code>POST /api/v1/lobby/:id/undo/:patchId</code></li>
 <li>Optimistic UI: immediately mark entry as “Undoing…” with spinner</li>
@@ -195,7 +195,7 @@
 <li>Prevent double-click (disable button during request)</li>
 </ul>
 </li>
-<li data-task-id="5.4"><input type="checkbox"> <p>[ ] <strong>Task 2.12 — Handle undo SSE event in frontend</strong></p>
+<li data-task-id="5.4"><input checked type="checkbox"> <p>[ ] <strong>Task 2.12 — Handle undo SSE event in frontend</strong></p>
 <ul>
 <li>In <code>useTranscription</code> SSE listener: on <code>distiller:action-undo { patchId }</code> event, find matching Caroline entry in transcript array, replace with system message entry</li>
 <li>This ensures all connected clients see the same transcript state</li>
@@ -204,14 +204,14 @@
 </ul>
 <h3 id="integration-and-polish">6. Integration &amp; Polish</h3>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <p>[ ] <strong>Task 2.13 — TranscriptSidebar scroll behavior</strong></p>
+<li data-task-id="6.1"><input checked type="checkbox"> <p>[ ] <strong>Task 2.13 — TranscriptSidebar scroll behavior</strong></p>
 <ul>
 <li>Auto-scroll to bottom on new entry (current behavior preserved)</li>
 <li>When user has manually scrolled up (reading history), don’t auto-scroll (stick to reading position)</li>
 <li>“Jump to latest” button appears when scrolled up and new entries arrive</li>
 </ul>
 </li>
-<li data-task-id="6.2"><input type="checkbox"> <p>[ ] <strong>Task 2.14 — Empty states</strong></p>
+<li data-task-id="6.2"><input checked type="checkbox"> <p>[ ] <strong>Task 2.14 — Empty states</strong></p>
 <ul>
 <li>Lobby with no history: “No transcript yet — start speaking or draw on the canvas”</li>
 <li>Lobby with history but no Caroline actions: speech entries show normally, no Caroline entries</li>
@@ -220,16 +220,16 @@
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li><input type="checkbox"> Caroline action entries appear in transcript sidebar interleaved chronologically with speech entries</li>
-<li><input type="checkbox"> Caroline entries are visually distinct (color, CAROLINE tag, action summary)</li>
-<li><input type="checkbox"> Transcript survives page refresh (localStorage persistence, entries restored on mount)</li>
-<li><input type="checkbox"> Clicking Undo on a Caroline entry removes the relevant shapes from canvas and adds a “Caroline action undone” system message to the transcript</li>
-<li><input type="checkbox"> Undo only affects shapes created by that specific patch (not user-drawn shapes)</li>
-<li><input type="checkbox"> Multiple connected clients see the same transcript log (SSE broadcast of actions and undos)</li>
-<li><input type="checkbox"> Transcript sidebar shows system messages for mute/unmute, user join/leave</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (undo endpoint, distiller:action SSE events)</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/web test --run</code> passes (CarolineActionEntry, SystemMessageEntry smoke tests, localStorage persistence)</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (TranscriptEntry type validation)</li>
+<li><input type="checkbox" checked> Caroline action entries appear in transcript sidebar interleaved chronologically with speech entries</li>
+<li><input type="checkbox" checked> Caroline entries are visually distinct (color, CAROLINE tag, action summary)</li>
+<li><input type="checkbox" checked> Transcript survives page refresh (localStorage persistence, entries restored on mount)</li>
+<li><input type="checkbox" checked> Clicking Undo on a Caroline entry removes the relevant shapes from canvas and adds a "Caroline action undone" system message to the transcript</li>
+<li><input type="checkbox" checked> Undo only affects shapes created by that specific patch (not user-drawn shapes)</li>
+<li><input type="checkbox" checked> Multiple connected clients see the same transcript log (SSE broadcast of actions and undos)</li>
+<li><input type="checkbox" checked> Transcript sidebar shows system messages for mute/unmute, user join/leave</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/backend test --run</code> passes (undo endpoint, distiller:action SSE events)</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/web test --run</code> passes (CarolineActionEntry, SystemMessageEntry smoke tests, localStorage persistence)</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/shared test --run</code> passes (TranscriptEntry type validation)</li>
 </ul>
 </section>
 

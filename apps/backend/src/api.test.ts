@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from './index';
+import type { AuthService } from './services/auth.service';
+import type { RedisService } from './services/redis.service';
+import type { AutomergeService } from './services/automerge.service';
+import type { SyncService } from './services/sync.service';
 
 describe('API Smoke Tests', () => {
-  let app: any;
-  let mockAuthService: any;
-  let mockRedisService: any;
-  let mockAutomergeService: any;
-  let mockSyncService: any;
+  let app: ReturnType<typeof createApp>;
+  let mockAuthService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockRedisService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockAutomergeService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockSyncService: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     mockAuthService = {
@@ -28,10 +32,10 @@ describe('API Smoke Tests', () => {
     };
 
     app = createApp(
-      mockAuthService,
-      mockRedisService,
-      mockAutomergeService,
-      mockSyncService
+      mockAuthService as unknown as AuthService,
+      mockRedisService as unknown as RedisService,
+      mockAutomergeService as unknown as AutomergeService,
+      mockSyncService as unknown as SyncService
     );
   });
 
@@ -42,8 +46,6 @@ describe('API Smoke Tests', () => {
   });
 
   it('protected routes should return 401 without token', async () => {
-    // Note: The middleware needs to be actually using the mockAuthService.
-    // In our current implementation, createAuthMiddleware uses the authService passed to it.
     const res = await request(app).get('/api/v1/lobby/test-lobby/buffer');
     expect(res.status).toBe(401);
   });
@@ -57,3 +59,4 @@ describe('API Smoke Tests', () => {
     expect(mockAuthService.verifyToken).toHaveBeenCalledWith('valid-token');
   });
 });
+

@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from './index';
+import type { AuthService } from './services/auth.service';
+import type { RedisService } from './services/redis.service';
+import type { AutomergeService } from './services/automerge.service';
+import type { SyncService } from './services/sync.service';
 
 describe('Ingress Smoke Tests', () => {
-  let app: any;
-  let mockAuthService: any;
-  let mockRedisService: any;
-  let mockAutomergeService: any;
-  let mockSyncService: any;
+  let app: ReturnType<typeof createApp>;
+  let mockAuthService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockRedisService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockAutomergeService: Record<string, ReturnType<typeof vi.fn>>;
+  let mockSyncService: Record<string, ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     mockAuthService = {
@@ -27,10 +31,10 @@ describe('Ingress Smoke Tests', () => {
     };
 
     app = createApp(
-      mockAuthService,
-      mockRedisService,
-      mockAutomergeService,
-      mockSyncService
+      mockAuthService as unknown as AuthService,
+      mockRedisService as unknown as RedisService,
+      mockAutomergeService as unknown as AutomergeService,
+      mockSyncService as unknown as SyncService
     );
   });
 

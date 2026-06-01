@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="6" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="6" data-status="completed">
 
 <header>
   <h1>Sprint 6: Shape Factory — Deterministic tldraw Shape Construction</h1>
@@ -109,7 +109,7 @@
 </ul>
 <p><strong>Verification</strong>: <code>tsc --noEmit</code> passes for <code>@caroline/shared</code>.</p>
 <ul>
-<li data-task-id="5.1"><input type="checkbox"> Task 5.6.1</li>
+<li data-task-id="5.1"><input checked type="checkbox"> Task 5.6.1</li>
 </ul>
 <h3 id="task-5-6-2-build-factory-zod-schemas-llm-tool-definitions">Task 5.6.2 — Build factory Zod schemas + LLM tool definitions</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/schemas.ts</code></p>
@@ -128,7 +128,7 @@
 </ul>
 <p><strong>Verification</strong>: TypeScript compilation passes. Schema shape matches current <code>DistillerCreateAction</code> structure.</p>
 <ul>
-<li data-task-id="5.2"><input type="checkbox"> Task 5.6.2</li>
+<li data-task-id="5.2"><input checked type="checkbox"> Task 5.6.2</li>
 </ul>
 <h3 id="task-5-6-3-create-text-shape-factory">Task 5.6.3 — Create text shape factory</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/text.ts</code></p>
@@ -224,7 +224,7 @@
 <p>Anchor-based positioning: if anchor is <code>'top-center'</code>, offset x by <code>-bounds.w/2</code>. If <code>'center'</code>, offset both x and y. For the initial factory (no editor to measure bounds), use a simple table of offsets based on common text width estimates or skip positioning adjustment (tldraw’s <code>autoSize</code> will handle it). <strong>Decision</strong>: skip anchor positioning in v1 — set x/y directly from input. Anchor only affects <code>textAlign</code>. Anchor adjustments can be added later.</p>
 <p><strong>Verification</strong>: Unit test in <code>factories/text.test.ts</code>.</p>
 <ul>
-<li data-task-id="5.3"><input type="checkbox"> Task 5.6.3</li>
+<li data-task-id="5.3"><input checked type="checkbox"> Task 5.6.3</li>
 </ul>
 <h3 id="task-5-6-4-create-note-shape-factory">Task 5.6.4 — Create note shape factory</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/note.ts</code></p>
@@ -292,7 +292,7 @@
 <p>This is the shape type that currently triggers <code>ValidationError: At shape(type = note).props.labelColor</code> — the factory guarantees all props by construction.</p>
 <p><strong>Verification</strong>: Unit test in <code>factories/note.test.ts</code>.</p>
 <ul>
-<li data-task-id="5.4"><input type="checkbox"> Task 5.6.4</li>
+<li data-task-id="5.4"><input checked type="checkbox"> Task 5.6.4</li>
 </ul>
 <h3 id="task-5-6-5-create-geo-shape-factory">Task 5.6.5 — Create geo shape factory</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/geo.ts</code></p>
@@ -379,7 +379,7 @@
 </table>
 <p><strong>Verification</strong>: Unit test in <code>factories/geo.test.ts</code>. Test each of the 19 geo sub-types.</p>
 <ul>
-<li data-task-id="5.5"><input type="checkbox"> Task 5.6.5</li>
+<li data-task-id="5.5"><input checked type="checkbox"> Task 5.6.5</li>
 </ul>
 <h3 id="task-5-6-6-create-arrow-shape-factory">Task 5.6.6 — Create arrow shape factory</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/arrow.ts</code></p>
@@ -484,7 +484,7 @@
 </code></pre>
 <p><strong>Verification</strong>: Unit test in <code>factories/arrow.test.ts</code>. Test with and without bindings.</p>
 <ul>
-<li data-task-id="5.6"><input type="checkbox"> Task 5.6.6</li>
+<li data-task-id="5.6"><input checked type="checkbox"> Task 5.6.6</li>
 </ul>
 <h3 id="task-5-6-7-create-line-shape-factory">Task 5.6.7 — Create line shape factory</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/line.ts</code></p>
@@ -536,7 +536,7 @@
 </table>
 <p><strong>Verification</strong>: Unit test in <code>factories/line.test.ts</code>.</p>
 <ul>
-<li data-task-id="5.7"><input type="checkbox"> Task 5.6.7</li>
+<li data-task-id="5.7"><input checked type="checkbox"> Task 5.6.7</li>
 </ul>
 <h3 id="task-5-6-8-create-top-level-factory-dispatcher">Task 5.6.8 — Create top-level factory dispatcher</h3>
 <p><strong>New file</strong>: <code>packages/shared/src/distiller/factories/index.ts</code></p>
@@ -553,7 +553,7 @@
 </ul>
 <p><strong>Verification</strong>: <code>tsc --noEmit</code> passes.</p>
 <ul>
-<li data-task-id="5.8"><input type="checkbox"> Task 5.6.8</li>
+<li data-task-id="5.8"><input checked type="checkbox"> Task 5.6.8</li>
 </ul>
 <h3 id="task-5-6-9-refactor-applytoolcall-to-use-factories">Task 5.6.9 — Refactor <code>applyToolCall()</code> to use factories</h3>
 <p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
@@ -576,7 +576,7 @@
 <p><strong>d. Keep everything else unchanged</strong>: <code>update_shape</code> case, <code>delete_shape</code> case, <code>GEO_SHAPE_TYPES</code> set, <code>validateToolCall</code> function.</p>
 <p><strong>Verification</strong>: All existing <code>index.test.ts</code> tests pass with the refactored <code>applyToolCall()</code>.</p>
 <ul>
-<li data-task-id="5.9"><input type="checkbox"> Task 5.6.9</li>
+<li data-task-id="5.9"><input checked type="checkbox"> Task 5.6.9</li>
 </ul>
 <h3 id="task-5-6-10-update-distillershapeschema-and-whiteboard-tools-exports">Task 5.6.10 — Update <code>DistillerShapeSchema</code> and <code>WHITEBOARD_TOOLS</code> exports</h3>
 <p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
@@ -588,7 +588,7 @@
 </ul>
 <p><strong>Verification</strong>: <code>WHITEBOARD_TOOLS</code> object shape matches what the LLM expects. No regression in tool call parsing.</p>
 <ul>
-<li data-task-id="5.10"><input type="checkbox"> Task 5.6.10</li>
+<li data-task-id="5.10"><input checked type="checkbox"> Task 5.6.10</li>
 </ul>
 <h3 id="task-5-6-11-update-validatetoolcall-to-use-factory-schemas">Task 5.6.11 — Update <code>validateToolCall()</code> to use factory schemas</h3>
 <p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.ts</code></p>
@@ -599,7 +599,7 @@
 </ul>
 <p><strong>Verification</strong>: Existing <code>validateToolCall</code> coercion tests pass.</p>
 <ul>
-<li data-task-id="5.11"><input type="checkbox"> Task 5.6.11</li>
+<li data-task-id="5.11"><input checked type="checkbox"> Task 5.6.11</li>
 </ul>
 <h3 id="task-5-6-12-update-existing-index-test-ts-tests">Task 5.6.12 — Update existing <code>index.test.ts</code> tests</h3>
 <p><strong>Edit file</strong>: <code>packages/shared/src/distiller/index.test.ts</code></p>
@@ -626,7 +626,7 @@
 </ol>
 <p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes.</p>
 <ul>
-<li data-task-id="5.12"><input type="checkbox"> Task 5.6.12</li>
+<li data-task-id="5.12"><input checked type="checkbox"> Task 5.6.12</li>
 </ul>
 <h3 id="task-5-6-13-add-factory-unit-tests">Task 5.6.13 — Add factory unit tests</h3>
 <p><strong>New files</strong>: <code>packages/shared/src/distiller/factories/text.test.ts</code>, <code>note.test.ts</code>, <code>geo.test.ts</code>, <code>arrow.test.ts</code>, <code>line.test.ts</code></p>
@@ -669,7 +669,7 @@
 </table>
 <p><strong>Verification</strong>: <code>pnpm --filter @caroline/shared test --run</code> passes with 25+ new test cases.</p>
 <ul>
-<li data-task-id="5.13"><input type="checkbox"> Task 5.6.13</li>
+<li data-task-id="5.13"><input checked type="checkbox"> Task 5.6.13</li>
 </ul>
 <h3 id="verification">Task 5.6.14 — Final verification</h3>
 <p>Run all checks:</p>
@@ -680,23 +680,23 @@ pnpm lint
 </code></pre>
 <p><strong>Expected</strong>: All existing tests pass. Factory tests add ~25 test cases. Backend distiller pipeline tests may need minor updates if they assert on specific shape internals — fix as needed.</p>
 <ul>
-<li data-task-id="5.14"><input type="checkbox"> Task 5.6.14</li>
+<li data-task-id="5.14"><input checked type="checkbox"> Task 5.6.14</li>
 </ul>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes 6 new factory test files + updated <code>index.test.ts</code>)<data data-files="packages/shared/src/distiller/index.test.ts"></data></li>
-<li data-task-id="6.2"><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (distiller pipeline tests unaffected or minimally updated)</li>
-<li data-task-id="6.3"><input type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
-<li data-task-id="6.4"><input type="checkbox"> <code>pnpm lint</code> passes</li>
-<li data-task-id="6.5"><input type="checkbox"> <code>applyToolCall()</code> is free of manual <code>if (shape._type === '...')</code> shape construction — all creation goes through <code>createShape()</code></li>
-<li data-task-id="6.6"><input type="checkbox"> Every factory-produced shape has <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> (and <code>url</code> where applicable) set to non-undefined values</li>
-<li data-task-id="6.7"><input type="checkbox"> Arrow shapes with <code>fromId</code>/<code>toId</code> produce binding records in <code>doc.records</code> alongside the arrow shape</li>
-<li data-task-id="6.8"><input type="checkbox"> Arrow shapes with <code>null</code> fromId/toId produce no binding records</li>
-<li data-task-id="6.9"><input type="checkbox"> Binding records have correct structure: <code>type: 'arrow'</code>, <code>typeName: 'binding'</code>, valid <code>fromId</code>/<code>toId</code>, <code>normalizedAnchor</code>, <code>terminal</code></li>
-<li data-task-id="6.10"><input type="checkbox"> LLM tool definitions (<code>WHITEBOARD_FACTORY_TOOLS</code>) match the factory input types — every field the LLM can emit is validated by the factory schema</li>
-<li data-task-id="6.11"><input type="checkbox"> The coercion layer (<code>coerceDistillerArgs</code>) still wraps factory validation and normalizes LLM quirks before schema parsing</li>
-<li data-task-id="6.12"><input type="checkbox"> No production behavior change beyond shape completeness and binding creation</li>
-<li data-task-id="6.13"><input type="checkbox"> Sprint 5.2 and Sprint 5.3 concerns are resolved by this sprint (missing props + validation errors)</li>
+<li data-task-id="6.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes (includes 6 new factory test files + updated <code>index.test.ts</code>)<data data-files="packages/shared/src/distiller/index.test.ts"></data></li>
+<li data-task-id="6.2"><input checked type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (distiller pipeline tests unaffected or minimally updated)</li>
+<li data-task-id="6.3"><input checked type="checkbox"> <code>pnpm typecheck</code> passes for all packages</li>
+<li data-task-id="6.4"><input checked type="checkbox"> <code>pnpm lint</code> passes</li>
+<li data-task-id="6.5"><input checked type="checkbox"> <code>applyToolCall()</code> is free of manual <code>if (shape._type === '...')</code> shape construction — all creation goes through <code>createShape()</code></li>
+<li data-task-id="6.6"><input checked type="checkbox"> Every factory-produced shape has <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> (and <code>url</code> where applicable) set to non-undefined values</li>
+<li data-task-id="6.7"><input checked type="checkbox"> Arrow shapes with <code>fromId</code>/<code>toId</code> produce binding records in <code>doc.records</code> alongside the arrow shape</li>
+<li data-task-id="6.8"><input checked type="checkbox"> Arrow shapes with <code>null</code> fromId/toId produce no binding records</li>
+<li data-task-id="6.9"><input checked type="checkbox"> Binding records have correct structure: <code>type: 'arrow'</code>, <code>typeName: 'binding'</code>, valid <code>fromId</code>/<code>toId</code>, <code>normalizedAnchor</code>, <code>terminal</code></li>
+<li data-task-id="6.10"><input checked type="checkbox"> LLM tool definitions (<code>WHITEBOARD_FACTORY_TOOLS</code>) match the factory input types — every field the LLM can emit is validated by the factory schema</li>
+<li data-task-id="6.11"><input checked type="checkbox"> The coercion layer (<code>coerceDistillerArgs</code>) still wraps factory validation and normalizes LLM quirks before schema parsing</li>
+<li data-task-id="6.12"><input checked type="checkbox"> No production behavior change beyond shape completeness and binding creation</li>
+<li data-task-id="6.13"><input checked type="checkbox"> Sprint 5.2 and Sprint 5.3 concerns are resolved by this sprint (missing props + validation errors)</li>
 </ul>
 </section><section id="risk-mitigation"><h2 id="risk-mitigation">7. Risk Mitigation</h2>
 <table>

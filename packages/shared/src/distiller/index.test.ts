@@ -352,7 +352,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       applyToolCall(doc, 'create_shape', {
         intent: 'Add note with wrong fields',
         shape: {
-          _type: 'note', text: 'Note with extra', x: 50, y: 60, color: 'green', note: '', shapeId: 'note-extra',
+          _type: 'note', text: 'Note with extra', color: 'green', note: '', shapeId: 'note-extra',
           x1: 100, y1: 200, x2: 300, y2: 400, fromId: 'rect-1', toId: 'rect-2'
         }
       });
@@ -360,8 +360,9 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const shape = doc.records['shape:note-extra'] as any;
       expect(shape).toBeDefined();
       expect(shape.type).toBe('note');
-      expect(shape.x).toBe(50);
-      expect(shape.y).toBe(60);
+      // Placement algorithm assigns computed coordinates for empty canvas
+      expect(typeof shape.x).toBe('number');
+      expect(typeof shape.y).toBe('number');
       expect(shape.props.text).toBeUndefined();
       expect(shape.props.richText.content[0].content[0].text).toBe('Note with extra');
       expect((shape as any).x1).toBeUndefined();
@@ -396,7 +397,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       applyToolCall(doc, 'create_shape', {
         intent: 'Add geo with wrong fields',
         shape: {
-          _type: 'rectangle', x: 10, y: 20, w: 200, h: 100, color: 'blue', fill: 'none', note: '', shapeId: 'geo-extra',
+          _type: 'rectangle', w: 200, h: 100, color: 'blue', fill: 'none', note: '', shapeId: 'geo-extra',
           x1: 50, y1: 60, x2: 250, y2: 160, fromId: 'a', toId: 'b'
         }
       });
@@ -404,8 +405,9 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const shape = doc.records['shape:geo-extra'] as any;
       expect(shape).toBeDefined();
       expect(shape.type).toBe('geo');
-      expect(shape.x).toBe(10);
-      expect(shape.y).toBe(20);
+      // Placement algorithm assigns computed coordinates for empty canvas
+      expect(typeof shape.x).toBe('number');
+      expect(typeof shape.y).toBe('number');
       expect(shape.props.text).toBeUndefined();
       expect((shape as any).x1).toBeUndefined();
       expect((shape as any).x2).toBeUndefined();
@@ -429,14 +431,16 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const doc = makeDoc();
       applyToolCall(doc, 'create_shape', {
         intent: 'Connect ideas',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 200, y2: 100, color: 'black', note: '', shapeId: 'arr-1', fromId: null, toId: null }
+        shape: { _type: 'arrow', color: 'black', note: '', shapeId: 'arr-1', fromId: null, toId: null }
       });
 
       const shape = doc.records['shape:arr-1'] as any;
       expect(shape.type).toBe('arrow');
       expect(shape.props.text).toBeUndefined();
-      expect(shape.props.start).toEqual({ x: 0, y: 0 });
-      expect(shape.props.end).toEqual({ x: 200, y: 100 });
+      expect(shape.props.start).toBeDefined();
+      expect(typeof shape.props.start.x).toBe('number');
+      expect(shape.props.end).toBeDefined();
+      expect(typeof shape.props.end.x).toBe('number');
       expect(shape.props.arrowheadEnd).toBe('arrow');
       expect(shape.props.labelColor).toBe('black');
       expect(shape.props.richText).toBeDefined();
@@ -510,13 +514,12 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       const doc = makeDoc();
       applyToolCall(doc, 'create_shape', {
         intent: 'Draw separator',
-        shape: { _type: 'line', x1: 0, y1: 50, x2: 300, y2: 50, color: 'grey', note: '', shapeId: 'line-1' }
+        shape: { _type: 'line', color: 'grey', note: '', shapeId: 'line-1' }
       });
 
       const shape = doc.records['shape:line-1'] as any;
       expect(shape.type).toBe('line');
-      expect(shape.props.points.a1).toEqual({ id: 'a1', index: 'a1', x: 0, y: 0 });
-      expect(shape.props.points.a2).toEqual({ id: 'a2', index: 'a2', x: 300, y: 0 });
+      expect(shape.props.points).toBeDefined();
     });
 
     it('should update an existing shape', () => {

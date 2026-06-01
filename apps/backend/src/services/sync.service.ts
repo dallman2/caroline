@@ -4,6 +4,7 @@ import { logger } from '@caroline/shared';
 import { applyToolCall } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
+import { validateBridgeState } from '@caroline/shared';
 
 interface SSEClient {
   res: Response;
@@ -174,6 +175,23 @@ export class SyncService {
 
     this.activeDocs.set(lobbyId, newDoc);
     this.dirtyDocs.add(lobbyId);
+
+    const records = newDoc.whiteboard?.records ?? {};
+    const validation = validateBridgeState(records);
+    if (!validation.valid) {
+      logger.warn('Bridge validation failed after distillation', {
+        lobbyId,
+        errorCount: validation.errors.length,
+        warningCount: validation.warnings.length,
+        errors: validation.errors.map((e) => ({ shapeId: e.shapeId, code: e.code })),
+      });
+    } else if (validation.warnings.length > 0) {
+      logger.warn('Bridge validation warnings after distillation', {
+        lobbyId,
+        warningCount: validation.warnings.length,
+        warnings: validation.warnings.map((w) => ({ shapeId: w.shapeId, code: w.code })),
+      });
+    }
 
     logger.info('Applied distillation updates', { lobbyId, callCount: toolCalls.length });
 

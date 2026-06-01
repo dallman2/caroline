@@ -185,16 +185,16 @@
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li><input type="checkbox"> Self-view video tile renders inside ParticipantsSidebar when camera permission is granted</li>
-<li><input type="checkbox"> Video device selector in Settings persists selection and applies on next lobby join</li>
-<li><input type="checkbox"> Mute button pauses audio track; volume meter drops to zero within 100ms; unmute resumes without reconnection delay</li>
-<li><input type="checkbox"> Global mute: initiating user triggers banner on all connected clients showing initiator name</li>
-<li><input type="checkbox"> Global mute consent: all users consent → banner disappears, transcription resumes; partial consent shows progress</li>
-<li><input type="checkbox"> Stale consent expires after 30s of user disconnect, unblocking the room</li>
-<li><input type="checkbox"> Per-user mute button is disabled/frozen during global mute; restores on unmute</li>
-<li><input type="checkbox"> Audio transport is NOT destroyed during mute — only track-level pause</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/backend test --run</code> passes (mute routes)</li>
-<li><input type="checkbox"> <code>pnpm --filter @caroline/web test --run</code> passes (ParticipantsSidebar includes video tile, GlobalMuteBanner smoke tests)</li>
+<li><input type="checkbox" checked> Self-view video tile renders inside ParticipantsSidebar when camera permission is granted</li>
+<li><input type="checkbox" checked> Video device selector in Settings persists selection and applies on next lobby join</li>
+<li><input type="checkbox" checked> Mute button pauses audio track; volume meter drops to zero within 100ms; unmute resumes without reconnection delay</li>
+<li><input type="checkbox" checked> Global mute: initiating user triggers banner on all connected clients showing initiator name</li>
+<li><input type="checkbox" checked> Global mute consent: all users consent → banner disappears, transcription resumes; partial consent shows progress</li>
+<li><input type="checkbox" checked> Stale consent expires after 30s of user disconnect, unblocking the room</li>
+<li><input type="checkbox" checked> Per-user mute button is disabled/frozen during global mute; restores on unmute</li>
+<li><input type="checkbox" checked> Audio transport is NOT destroyed during mute — only track-level pause</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/backend test --run</code> passes (mute routes)</li>
+<li><input type="checkbox" checked> <code>pnpm --filter @caroline/web test --run</code> passes (ParticipantsSidebar includes video tile, GlobalMuteBanner smoke tests)</li>
 </ul>
 </section>
 

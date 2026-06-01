@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="0" data-sprint="0" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="0" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Repository Setup &amp; Foundation</h1>
@@ -30,8 +30,8 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Tasks</h2>
 <h3 id="workspace-initialization">1. Workspace Initialization</h3>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> <strong>PNPM Workspace:</strong><data data-files="pnpm-workspace.yaml"></data> Run <code>pnpm init</code> and create <code>pnpm-workspace.yaml</code>.</li>
-<li data-task-id="1.2"><input type="checkbox"> <strong>Base Folder Structure:</strong><data data-files="apps/backend apps/distiller apps/web packages/shared"></data>
+<li data-task-id="1.1"><input checked type="checkbox"> <strong>PNPM Workspace:</strong><data data-files="pnpm-workspace.yaml"></data> Run <code>pnpm init</code> and create <code>pnpm-workspace.yaml</code>.</li>
+<li data-task-id="1.2"><input checked type="checkbox"> <strong>Base Folder Structure:</strong><data data-files="apps/backend apps/distiller apps/web packages/shared"></data>
 <ul>
 <li><code>apps/backend</code>: Node.js Express/Fastify API.</li>
 <li><code>apps/distiller</code>: Background LLM worker.</li>
@@ -42,20 +42,20 @@
 </ul>
 <h3 id="tooling-and-dx">2. Tooling &amp; DX</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> <strong>TypeScript Config:</strong><data data-files="tsconfig.json"></data> Setup base <code>tsconfig.json</code> with strict mode enabled and path aliases.</li>
-<li data-task-id="2.2"><input type="checkbox"> <strong>Environment Management:</strong><data data-files=".env.example"></data> Create <code>.env.example</code> templates for all apps.</li>
+<li data-task-id="2.1"><input checked type="checkbox"> <strong>TypeScript Config:</strong><data data-files="tsconfig.json"></data> Setup base <code>tsconfig.json</code> with strict mode enabled and path aliases.</li>
+<li data-task-id="2.2"><input checked type="checkbox"> <strong>Environment Management:</strong><data data-files=".env.example"></data> Create <code>.env.example</code> templates for all apps.</li>
 </ul>
 <h3 id="core-patterns-and-conventions">3. Core Patterns &amp; Conventions</h3>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> <strong>Service Pattern:</strong> Establish a standard for “Services” (logic) vs “Controllers/Routes” (transport) in the backend.</li>
-<li data-task-id="3.2"><input type="checkbox"> <strong>Error Handling:</strong> Define a global error handling strategy and custom <code>AppError</code> class.</li>
-<li data-task-id="3.3"><input type="checkbox"> <strong>Logging:</strong> Setup a structured logger (e.g., Pino or Winston) with consistent metadata (e.g., <code>lobby_id</code>).</li>
-<li data-task-id="3.4"><input type="checkbox"> <strong><a href="http://GEMINI.md">GEMINI.md</a> Update:</strong> Document these patterns and conventions for future agentic collaboration.</li>
+<li data-task-id="3.1"><input checked type="checkbox"> <strong>Service Pattern:</strong> Establish a standard for “Services” (logic) vs “Controllers/Routes” (transport) in the backend.</li>
+<li data-task-id="3.2"><input checked type="checkbox"> <strong>Error Handling:</strong> Define a global error handling strategy and custom <code>AppError</code> class.</li>
+<li data-task-id="3.3"><input checked type="checkbox"> <strong>Logging:</strong> Setup a structured logger (e.g., Pino or Winston) with consistent metadata (e.g., <code>lobby_id</code>).</li>
+<li data-task-id="3.4"><input checked type="checkbox"> <strong><a href="http://GEMINI.md">GEMINI.md</a> Update:</strong> Document these patterns and conventions for future agentic collaboration.</li>
 </ul>
 </section><section id="verification"><h2 id="verification">Verification</h2>
 <ul>
-<li><input type="checkbox"> Run <code>pnpm install</code> and verify the lockfile is generated correctly.</li>
-<li><input type="checkbox"> Verify the folder structure is correctly established.</li>
+    <li><input type="checkbox" checked> Run <code>pnpm install</code> and verify the lockfile is generated correctly.</li>
+    <li><input type="checkbox" checked> Verify the folder structure is correctly established.</li>
 </ul>
 </section>
 

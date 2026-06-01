@@ -24,9 +24,36 @@ async function sprintInfo(sprintDir) {
     const article = document.querySelector('article');
     if (!article) return null;
     const h1 = document.querySelector('h1');
+
+    // Collect all real checkboxes — exclude those inside <code> or <pre>
+    // (which are inline code examples, not actual task items).
+    const allCheckboxes = [...document.querySelectorAll('input[type="checkbox"]')].filter(cb => {
+      let el = cb.parentElement;
+      while (el) {
+        if (el.tagName === 'CODE' || el.tagName === 'PRE') return false;
+        el = el.parentElement;
+      }
+      return true;
+    });
+
+    const checkedCount = allCheckboxes.filter(cb => cb.hasAttribute('checked')).length;
+    const totalCount = allCheckboxes.length;
+
+    // Compute status from checkbox state when checkboxes exist.
+    let realStatus = article.getAttribute('data-status') || 'unknown';
+    if (totalCount > 0) {
+      if (checkedCount === totalCount) {
+        realStatus = 'completed';
+      } else if (checkedCount > 0) {
+        realStatus = 'active';
+      } else {
+        realStatus = 'planned';
+      }
+    }
+
     return {
       name: h1 ? h1.textContent.trim() : basename(sprintDir),
-      status: article.getAttribute('data-status') || 'unknown',
+      status: realStatus,
       sprint: article.getAttribute('data-sprint'),
       phase: article.getAttribute('data-phase'),
     };
@@ -134,7 +161,7 @@ function buildRootIndex(tree) {
 <link rel="stylesheet" href="css/docs-base.css">
 </head>
 <body>
-<article data-doc-type="root-index">
+<article data-doc-type="root-index" data-status="${tree.epics.some(e => e.phases.some(p => p.sprints.some(s => s.status === 'active'))) ? 'active' : tree.epics.every(e => e.phases.every(p => p.sprints.every(s => s.status === 'completed'))) ? 'completed' : 'planned'}">
 <header><h1>Caroline Documentation</h1></header>
 
 <section>
@@ -167,16 +194,31 @@ function buildRootIndex(tree) {
 </html>\n`;
 }
 
+function statusCounter(sprints) {
+  const p = sprints.filter(s => s.status === 'planned').length;
+  const a = sprints.filter(s => s.status === 'active').length;
+  const c = sprints.filter(s => s.status === 'completed').length;
+  return `<span class="counter planned">${p}</span>/<span class="counter active">${a}</span>/<span class="counter completed">${c}</span>`;
+}
+
 function buildEpicIndex(epic) {
   const phasesHtml = epic.phases.map(p => {
     const statuses = p.sprints.map(s => s.status);
-    const status = statuses.includes('active') ? 'active' : statuses.every(s => s === 'completed') ? 'completed' : 'planned';
+    const status = statuses.includes('active') ? 'active' : statuses.every(s => s === 'completed') ? 'completed' : statuses.some(s => s === 'completed') ? 'active' : 'planned';
     return `<tr>
         <td><a href="${p.folder}/index.html">Phase ${p.num}</a></td>
         <td>${p.sprints.length} sprints</td>
+        <td>${statusCounter(p.sprints)}</td>
         <td data-status="${status}">${status.charAt(0).toUpperCase() + status.slice(1)}</td>
       </tr>`;
   }).join('\n');
+
+  // Compute epic status from phase statuses (derived from sprint statuses)
+  const allPhaseStatuses = epic.phases.map(p => {
+    const ss = p.sprints.map(s => s.status);
+    return ss.includes('active') ? 'active' : ss.every(s => s === 'completed') ? 'completed' : ss.some(s => s === 'completed') ? 'active' : 'planned';
+  });
+  const epicStatus = allPhaseStatuses.includes('active') ? 'active' : allPhaseStatuses.every(s => s === 'completed') ? 'completed' : 'planned';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -187,13 +229,13 @@ function buildEpicIndex(epic) {
 <link rel="stylesheet" href="${cssPath(2)}">
 </head>
 <body>
-<article data-doc-type="epic-index" data-epic="${epic.name}">
+<article data-doc-type="epic-index" data-epic="${epic.name}" data-status="${epicStatus}">
 <header><h1>${epic.name}</h1></header>
 
 <section>
   <h2>Phases</h2>
   <table>
-    <thead><tr><th>Phase</th><th>Sprints</th><th>Status</th></tr></thead>
+    <thead><tr><th>Phase</th><th>Sprints</th><th>P / A / C</th><th>Status</th></tr></thead>
     <tbody>${phasesHtml}</tbody>
   </table>
 </section>
@@ -215,6 +257,17 @@ function buildPhaseIndex(epic, phase) {
         <td data-status="${s.status}">${s.status.charAt(0).toUpperCase() + s.status.slice(1)}</td>
       </tr>`).join('\n');
 
+  // Compute phase status from sprint statuses
+  const statuses = phase.sprints.map(s => s.status);
+  const completedCount = statuses.filter(s => s === 'completed').length;
+  const activeCount = statuses.filter(s => s === 'active').length;
+  const total = statuses.length;
+  // All done → completed. Any active → active. Mix of completed+planned → active. All planned → planned.
+  const phaseStatus = completedCount === total ? 'completed'
+    : activeCount > 0 ? 'active'
+    : completedCount > 0 ? 'active'
+    : 'planned';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -224,7 +277,7 @@ function buildPhaseIndex(epic, phase) {
 <link rel="stylesheet" href="${cssPath(3)}">
 </head>
 <body>
-<article data-doc-type="phase-index" data-epic="${epic.name}" data-phase="${phase.num}" data-status="active">
+<article data-doc-type="phase-index" data-epic="${epic.name}" data-phase="${phase.num}" data-status="${phaseStatus}">
 <header><h1>Phase ${phase.num}</h1></header>
 
 <section id="sprints">

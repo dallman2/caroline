@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="3" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="5" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: TLDraw Shape Validation — Missing Props Fix</h1>
@@ -77,7 +77,7 @@
 </ul>
 </section><section id="execution-plan"><h2 id="execution-plan">5. Execution Plan (Tasks)</h2>
 <ul>
-<li data-task-id="5.1"><input type="checkbox"> <p>[ ] <strong>Task 5.3.1 — Add <code>stringToRichText</code> helper</strong></p>
+<li data-task-id="5.1"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.1 — Add <code>stringToRichText</code> helper</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code></li>
 <li>Add at top of file (after imports):<pre><code class="language-typescript">function stringToRichText(text: string) {
@@ -101,7 +101,7 @@
 <li>This converts a plain string to tldraw’s <code>TLRichText</code> ProseMirror structure. No import from <code>tldraw</code> required — it’s just a plain JSON object.</li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.ts"></data></li>
-<li data-task-id="5.2"><input type="checkbox"> <p>[ ] <strong>Task 5.3.2 — Fix note shape props</strong></p>
+<li data-task-id="5.2"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.2 — Fix note shape props</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 205-215</li>
 <li>Add after <code>verticalAlign: 'middle'</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
@@ -112,7 +112,7 @@ url: '',
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.ts"></data></li>
-<li data-task-id="5.3"><input type="checkbox"> <p>[ ] <strong>Task 5.3.3 — Fix arrow shape props</strong></p>
+<li data-task-id="5.3"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.3 — Fix arrow shape props</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 236-249</li>
 <li>Add after <code>text: shape.text || ''</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
@@ -122,7 +122,7 @@ fontSizeAdjustment: 0,
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.ts"></data></li>
-<li data-task-id="5.4"><input type="checkbox"> <p>[ ] <strong>Task 5.3.4 — Fix geo shape props</strong></p>
+<li data-task-id="5.4"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.4 — Fix geo shape props</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.ts</code>, lines 298-312</li>
 <li>Add after <code>growY: 0</code> (before closing braces):<pre><code class="language-typescript">labelColor: 'black',
@@ -133,7 +133,7 @@ url: '',
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.ts"></data></li>
-<li data-task-id="5.5"><input type="checkbox"> <p>[ ] <strong>Task 5.3.5 — Update note shape test</strong></p>
+<li data-task-id="5.5"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.5 — Update note shape test</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 172-184</li>
 <li>Add assertions after line 183 (<code>expect(shape.props.align).toBe('middle')</code>):<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
@@ -146,7 +146,7 @@ expect(shape.props.url).toBe('');
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.test.ts"></data></li>
-<li data-task-id="5.6"><input type="checkbox"> <p>[ ] <strong>Task 5.3.6 — Update arrow shape test</strong></p>
+<li data-task-id="5.6"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.6 — Update arrow shape test</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 214-226</li>
 <li>Add assertions after line 225 (<code>expect(shape.props.arrowheadEnd).toBe('arrow')</code>):<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
@@ -156,7 +156,7 @@ expect(shape.props.fontSizeAdjustment).toBe(0);
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.test.ts"></data></li>
-<li data-task-id="5.7"><input type="checkbox"> <p>[ ] <strong>Task 5.3.7 — Update geo shape test</strong></p>
+<li data-task-id="5.7"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.7 — Update geo shape test</strong></p>
 <ul>
 <li>File: <code>packages/shared/src/distiller/index.test.ts</code>, lines 186-199 (rectangle test)</li>
 <li>Add assertions after line 199:<pre><code class="language-typescript">expect(shape.props.labelColor).toBe('black');
@@ -167,7 +167,7 @@ expect(shape.props.url).toBe('');
 </li>
 </ul>
 <data data-files="packages/shared/src/distiller/index.test.ts"></data></li>
-<li data-task-id="5.8"><input type="checkbox"> <p>[ ] <strong>Task 5.3.8 — Verify</strong></p>
+<li data-task-id="5.8"><input checked type="checkbox"> <p>[ ] <strong>Task 5.3.8 — Verify</strong></p>
 <ul>
 <li>Run the test suite:<pre><code class="language-bash">pnpm --filter @caroline/shared test --run
 </code></pre>
@@ -179,12 +179,12 @@ expect(shape.props.url).toBe('');
 </ul>
 </section><section id="verification"><h2 id="verification">6. Verification &amp; Acceptance Criteria</h2>
 <ul>
-<li data-task-id="6.1"><input type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes all tests.</li>
-<li data-task-id="6.2"><input type="checkbox"> Distiller-created note shapes no longer produce <code>ValidationError: At shape(type = note).props.labelColor</code> on sync.</li>
-<li data-task-id="6.3"><input type="checkbox"> Distiller-created arrow shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> in their props.</li>
-<li data-task-id="6.4"><input type="checkbox"> Distiller-created geo shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code> in their props.</li>
-<li data-task-id="6.5"><input type="checkbox"> TypeScript compilation (<code>tsc --noEmit</code>) passes for <code>@caroline/shared</code>.</li>
-<li data-task-id="6.6"><input type="checkbox"> The <code>stringToRichText</code> helper produces a valid <code>TLRichText</code>-compatible object (verified by test assertions on <code>richText.type</code> and <code>richText.content[0].content[0].text</code>).</li>
+<li data-task-id="6.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/shared test --run</code> passes all tests.</li>
+<li data-task-id="6.2"><input checked type="checkbox"> Distiller-created note shapes no longer produce <code>ValidationError: At shape(type = note).props.labelColor</code> on sync.</li>
+<li data-task-id="6.3"><input checked type="checkbox"> Distiller-created arrow shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code> in their props.</li>
+<li data-task-id="6.4"><input checked type="checkbox"> Distiller-created geo shapes include <code>labelColor</code>, <code>richText</code>, <code>fontSizeAdjustment</code>, <code>url</code> in their props.</li>
+<li data-task-id="6.5"><input checked type="checkbox"> TypeScript compilation (<code>tsc --noEmit</code>) passes for <code>@caroline/shared</code>.</li>
+<li data-task-id="6.6"><input checked type="checkbox"> The <code>stringToRichText</code> helper produces a valid <code>TLRichText</code>-compatible object (verified by test assertions on <code>richText.type</code> and <code>richText.content[0].content[0].text</code>).</li>
 </ul>
 </section>
 

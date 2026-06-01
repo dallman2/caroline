@@ -5,6 +5,7 @@ import {
 } from 'tldraw';
 import { useEffect, useMemo, useState } from 'react';
 import { AutomergeSyncService } from '../../services/sync.service';
+import { validateBridgeState, repairShape, logger } from '@caroline/shared';
 
 /**
  * Hook to manage a tldraw store with Automerge persistence.
@@ -44,7 +45,37 @@ export function useLobbyStore(lobbyId: string) {
       }
 
       // Bulk update tldraw store with records from Automerge
-      const recordsToPut = structuredClone(Object.values(doc.whiteboard.records)) as TLRecord[];
+      const rawRecords = doc.whiteboard.records as Record<string, unknown>;
+      const validation = validateBridgeState(rawRecords);
+
+      if (validation.errors.length > 0 || validation.warnings.length > 0) {
+        for (const warn of validation.warnings) {
+          logger.warn('Bridge validator warning', { shapeId: warn.shapeId, code: warn.code, lobbyId });
+        }
+        for (const err of validation.errors) {
+          logger.warn('Bridge validator error', { shapeId: err.shapeId, code: err.code, lobbyId });
+        }
+      }
+
+      const recordsToPut: TLRecord[] = [];
+      for (const [, record] of Object.entries(rawRecords)) {
+        let processed = record;
+        if (!validation.valid) {
+          for (const err of validation.errors) {
+            const maybeRepaired = repairShape(processed, err);
+            if (maybeRepaired !== null) {
+              processed = maybeRepaired;
+            } else if (err.shapeId === (processed as Record<string, unknown>).id) {
+              processed = null;
+              break;
+            }
+          }
+        }
+        if (processed !== null) {
+          recordsToPut.push(structuredClone(processed) as TLRecord);
+        }
+      }
+
       if (recordsToPut.length > 0) {
         store.mergeRemoteChanges(() => {
           store.put(recordsToPut);

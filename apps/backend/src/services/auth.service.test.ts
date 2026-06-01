@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AuthService } from './auth.service';
 import { User } from '@caroline/shared';
+import type { UserRepository } from '../db/user.repository';
+import type { Profile } from 'passport';
 
 describe('AuthService', () => {
   let authService: AuthService;
-  let mockUserRepo: any;
+  let mockUserRepo: Record<string, ReturnType<typeof vi.fn>>;
 
   const mockUser: User = {
     id: 'user-123',
@@ -19,7 +21,7 @@ describe('AuthService', () => {
     mockUserRepo = {
       findOrCreateFromProfile: vi.fn().mockResolvedValue(mockUser)
     };
-    authService = new AuthService(mockUserRepo as any);
+    authService = new AuthService(mockUserRepo as unknown as UserRepository);
   });
 
   describe('JWT Management', () => {
@@ -69,7 +71,7 @@ describe('AuthService', () => {
         photos: [{ value: 'https://github.com/photo.png' }]
       };
 
-      const user = await authService.handleSSOCallback(githubProfile as any);
+      const user = await authService.handleSSOCallback(githubProfile as Profile);
       expect(user).toEqual(mockUser);
       expect(mockUserRepo.findOrCreateFromProfile).toHaveBeenCalledWith({
         provider: 'github',
