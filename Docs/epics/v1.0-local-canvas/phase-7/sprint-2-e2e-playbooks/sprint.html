@@ -102,14 +102,59 @@
 <section id="verification">
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
-    <li><input type="checkbox"><span>Runner works in Vitest/jsdom (no Playwright, no browser)</span></li>
-    <li><input type="checkbox"><span>Six playbook files exist under <code>apps/web/src/test/playbooks/</code></span></li>
-    <li><input type="checkbox"><span>All 22 tools are exercised by at least one playbook step</span></li>
-    <li><input type="checkbox"><span>Each playbook step validates output against the shared schema</span></li>
-    <li><input type="checkbox"><span>Debug tools are verified to only register when isDebug is true</span></li>
-    <li><input type="checkbox"><span><code>pnpm --filter @caroline/web test --run</code> — all playbook tests pass</span></li>
-    <li><input type="checkbox"><span><code>pnpm typecheck</code> 0 errors, <code>pnpm lint</code> no new violations</span></li>
+    <li><input checked type="checkbox"><span>Runner works in Vitest/jsdom (no Playwright, no browser)</span></li>
+    <li><input checked type="checkbox"><span>Six playbook files exist under <code>apps/web/src/test/playbooks/</code></span></li>
+    <li><input checked type="checkbox"><span>All 23 shared-schema tools + 2 declarative-only tools exercised across 37 playbook steps</span></li>
+    <li><input checked type="checkbox"><span>Each playbook step validates output against the shared schema</span></li>
+    <li><input checked type="checkbox"><span>Debug tools are verified to only register when isDebug is true</span></li>
+    <li><input checked type="checkbox"><span><code>pnpm --filter @caroline/web test --run</code> — all 47 tests pass (19 files)</span></li>
+    <li><input checked type="checkbox"><span><code>pnpm typecheck</code> 0 errors, <code>pnpm lint</code> no new violations</span></li>
   </ul>
+</section>
+
+<section id="deployment-validation">
+  <h2>Live Deployment Validation (Docker)</h2>
+  <p>The full application stack was deployed via <code>docker compose up -d --build</code> and validated with Playwright E2E tests running against the deployed containers.</p>
+
+  <h3>Deployment Stack</h3>
+  <table>
+    <thead><tr><th>Service</th><th>Status</th><th>Endpoint</th></tr></thead>
+    <tbody>
+      <tr><td>Backend</td><td>healthy</td><td><code>localhost:4050/health</code></td></tr>
+      <tr><td>Web (nginx + SPA)</td><td>200 OK</td><td><code>localhost:5050</code></td></tr>
+      <tr><td>Postgres</td><td>running</td><td><code>localhost:5433</code></td></tr>
+      <tr><td>Redis</td><td>running</td><td><code>localhost:6380</code></td></tr>
+      <tr><td>Distiller</td><td>running</td><td>—</td></tr>
+      <tr><td>Audio Worker</td><td>running</td><td><code>localhost:4060</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>WebMCP E2E Results (Playwright — 5/5 passed)</h3>
+  <ul>
+    <li><input checked type="checkbox"><span>Polyfill is active and provides <code>document.modelContext</code> on login page</span></li>
+    <li><input checked type="checkbox"><span>Declarative <code>authenticate</code> tool auto-discovered from login form</span></li>
+    <li><input checked type="checkbox"><span><code>authenticate</code> tool triggers OAuth redirect when invoked</span></li>
+    <li><input checked type="checkbox"><span>Custom tools can be registered at runtime via polyfill</span></li>
+    <li><input checked type="checkbox"><span>Tool list contains <code>authenticate</code> (1 tool discovered on login page)</span></li>
+  </ul>
+
+  <h3>Fix Applied During Deployment</h3>
+  <p><strong>Issue:</strong> Polyfill was only initialized when React hooks (<code>useWebMCPTools</code>, <code>useDashboardWebMCPTools</code>) ran — which only happens in LobbyView and DashboardView. The login page had no <code>document.modelContext</code> because no code imported the polyfill module.</p>
+  <p><strong>Fix:</strong> Added <code>getModelContext()</code> call in <code>apps/web/src/main.tsx</code> (app entry point) so the polyfill initializes on every page load regardless of which view is rendered. This also activates the MutationObserver for declarative form discovery globally.</p>
+  <p><strong>File:</strong> <code data-files="apps/web/src/main.tsx">apps/web/src/main.tsx:6-7</code></p>
+
+  <h3>Vitest Playbook Suites (6 suites — 47/47 passed)</h3>
+  <table>
+    <thead><tr><th>Playbook</th><th>Tools</th><th>Steps</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Auth &amp; Session</td><td>2</td><td>3</td><td>pass</td></tr>
+      <tr><td>Lobby Lifecycle</td><td>4</td><td>5</td><td>pass</td></tr>
+      <tr><td>Mute Controls</td><td>4</td><td>6</td><td>pass</td></tr>
+      <tr><td>Canvas Operations</td><td>5</td><td>9</td><td>pass</td></tr>
+      <tr><td>Transcription</td><td>4</td><td>7</td><td>pass</td></tr>
+      <tr><td>Settings &amp; Debug</td><td>6</td><td>7</td><td>pass</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <nav class="breadcrumb" aria-label="Breadcrumb">

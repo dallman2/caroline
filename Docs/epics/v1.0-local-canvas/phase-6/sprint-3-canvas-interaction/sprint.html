@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="3" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="6" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: Canvas Interaction &amp; Validation</h1>
@@ -223,15 +223,15 @@
 </section><section id="webmcp-instrumentation"><h2 id="webmcp-instrumentation">WebMCP Instrumentation</h2>
   <p>Per Phase 7 Layer 2, the canvas registers imperative WebMCP tools using shared schemas from <code>@caroline/shared</code>. Agents (and the agent-driven E2E test harness) discover and call these tools to query and manipulate canvas state without parsing the DOM.</p>
   <ul>
-    <li data-task-id="4.1"><input type="checkbox"><div>
-      <strong>Task 3.15 — Register canvas query tools</strong> <em>(deferred to Phase 7)</em>
-      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx packages/shared/src/agent/tools.ts"></data>
-      <p>Register <code>get_canvas_shapes</code> and <code>get_shape_detail</code> using shared JSON Schemas. Will be implemented in Phase 7 Sprint 0 alongside the full WebMCP instrumentation.</p>
+    <li data-task-id="4.1"><input checked type="checkbox"><div>
+      <strong>Task 3.15 — Register canvas query tools</strong> <em>(completed in Phase 7 Sprints 0-1)</em>
+      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx packages/shared/src/agent/tools.ts apps/web/src/hooks/useWebMCPTools.ts"></data>
+      <p>Register <code>get_canvas_shapes</code> and <code>get_shape_detail</code> using shared JSON Schemas. Implemented in Phase 7 Sprint 0 (<code>useWebMCPTools.ts</code>), schemas in <code>TOOL_DEFINITIONS</code>, validated by <code>canvas-ops.playbook.ts</code> E2E playbook suite.</p>
     </div></li>
-    <li data-task-id="4.2"><input type="checkbox"><div>
-      <strong>Task 3.16 — Register canvas action tools</strong> <em>(deferred to Phase 7)</em>
-      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx apps/web/src/services/canvas/promote.ts"></data>
-      <p>Register <code>promote_region</code> and <code>delete_shape</code> as imperative tools. Will be implemented in Phase 7 Sprint 0 alongside the full WebMCP instrumentation.</p>
+    <li data-task-id="4.2"><input checked type="checkbox"><div>
+      <strong>Task 3.16 — Register canvas action tools</strong> <em>(completed in Phase 7 Sprints 0-1)</em>
+      <data data-files="apps/web/src/components/lobby/CanvasArea.tsx apps/web/src/services/canvas/promote.ts apps/web/src/hooks/useWebMCPTools.ts"></data>
+      <p>Register <code>promote_region</code> and <code>delete_shape</code> as imperative tools. Implemented in Phase 7 Sprint 0; <code>promote_region</code> aligned to <code>promoteCanvasRegion()</code> in Sprint 1. Validated by <code>canvas-ops.playbook.ts</code> E2E playbook suite.</p>
     </div></li>
   </ul>
   </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
@@ -248,8 +248,8 @@
 <li><input type="checkbox" checked> <code>pnpm --filter @caroline/shared test --run</code> passes (placement + validator tests)</li>
 <li><input type="checkbox" checked> <code>pnpm --filter @caroline/backend test --run</code> passes (promote endpoint)</li>
 <li><input type="checkbox" checked> <code>pnpm --filter @caroline/web test --run</code> passes (SnippingTool, promote flow smoke tests)</li>
-<li><input type="checkbox"> Canvas registers <code>get_canvas_shapes</code> and <code>get_shape_detail</code> WebMCP tools <em>(deferred to Phase 7)</em></li>
-<li><input type="checkbox"> Canvas registers <code>promote_region</code> and <code>delete_shape</code> WebMCP tools <em>(deferred to Phase 7)</em></li>
+<li><input checked type="checkbox"> Canvas registers <code>get_canvas_shapes</code> and <code>get_shape_detail</code> WebMCP tools <em>(completed in Phase 7 — validated by canvas-ops playbook, deployed and E2E-tested)</em></li>
+<li><input checked type="checkbox"> Canvas registers <code>promote_region</code> and <code>delete_shape</code> WebMCP tools <em>(completed in Phase 7 — <code>promote_region</code> calls <code>promoteCanvasRegion()</code>, validated by canvas-ops playbook)</em></li>
 </ul>
 </section>
 

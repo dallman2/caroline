@@ -240,55 +240,55 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>join_lobby</code> appears in <code>getTools()</code> output when the dashboard is mounted; agent can pass a lobby ID and navigate there</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>create_lobby</code> is discoverable via <code>getTools()</code> even when the Create dialog is closed</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>promote_region</code> calls <code>promoteCanvasRegion()</code> (the same code path as the UI Promote button)</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>request_unmute</code> is registered and posts <code>action: 'request'</code> to the backend unmute endpoint</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>set_transcription_mode</code> and <code>set_transcription_language</code> are registered and change the active transcription pipeline</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>set_color_mode</code> changes the app's color theme and persists the selection</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>terminate_session</code> clears auth state and navigates to the login screen</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>delete_lobby</code> calls <code>AuthService.deleteLobby</code> with the given lobby ID</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>toggle_snip_mode</code> activates/deactivates the canvas snipping overlay</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>All 7 new tools are defined in <code>TOOL_DEFINITIONS</code> with name, description, inputSchema, outputSchema, external flag</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Total external tool count: 19. Total internal tool count: 4. Total: 23 tools.</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Dashboard tools unregister when navigating away from the dashboard</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span><code>pnpm typecheck</code> passes with 0 errors; <code>pnpm --filter @caroline/web test --run</code> all tests pass; <code>pnpm lint</code> no new violations</span>
       <code>pnpm typecheck &amp;&amp; pnpm --filter @caroline/web test --run &amp;&amp; pnpm lint</code>
     </li>
