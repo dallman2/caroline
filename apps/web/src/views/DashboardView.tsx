@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { AuthService } from '../services/auth.service';
+import { useDashboardWebMCPTools } from '../hooks/useDashboardWebMCPTools';
 import { Header } from '../components/Header';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
@@ -10,7 +11,7 @@ import type { LobbySummary } from '@caroline/shared';
 import styles from './DashboardView.module.css';
 
 export const DashboardView: React.FC = () => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -36,6 +37,23 @@ export const DashboardView: React.FC = () => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchLobbies();
   }, []);
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  useDashboardWebMCPTools({
+    navigate,
+    logout: handleLogout,
+    createLobby: async (name: string) => {
+      const lobby = await AuthService.createLobby(name);
+      return lobby as { id: string } | null;
+    },
+    deleteLobby: async (id: string) => {
+      return AuthService.deleteLobby(id);
+    },
+  });
 
   const handleDeleteLobby = async () => {
     if (!deleteTarget) return;
@@ -151,20 +169,31 @@ export const DashboardView: React.FC = () => {
         }
       >
         <div className={styles.dialogContent}>
-          <label htmlFor="lobby-name">WHITEBOARD_DESIGNATION</label>
-          <input
-            id="lobby-name"
-            type="text"
-            value={newLobbyName}
-            onChange={(e) => setNewLobbyName(e.target.value)}
-            placeholder="Enter whiteboard name..."
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !isCreating && newLobbyName.trim()) {
-                handleCreateLobby();
-              }
+          <form
+            data-toolname="create_lobby"
+            data-tooldescription="Create a new whiteboard lobby with a given name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleCreateLobby();
             }}
-          />
+          >
+            <label htmlFor="lobby-name">WHITEBOARD_DESIGNATION</label>
+            <input
+              id="lobby-name"
+              name="name"
+              type="text"
+              value={newLobbyName}
+              data-toolparamdescription="The name for the new whiteboard lobby"
+              onChange={(e) => setNewLobbyName(e.target.value)}
+              placeholder="Enter whiteboard name..."
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !isCreating && newLobbyName.trim()) {
+                  handleCreateLobby();
+                }
+              }}
+            />
+          </form>
         </div>
       </Dialog>
     </div>

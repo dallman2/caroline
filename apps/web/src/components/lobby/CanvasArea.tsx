@@ -7,13 +7,15 @@ import styles from './CanvasArea.module.css';
 interface CanvasAreaProps {
   store: TLStore;
   lobbyId: string;
+  snipMode: boolean;
+  onToggleSnip: () => void;
+  onEditorMount?: (editor: Editor) => void;
 }
 
-export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
+export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId, snipMode, onToggleSnip, onEditorMount }) => {
   const { colorMode } = useTheme();
   const isCanvasDark = colorMode.startsWith('dark') || colorMode.endsWith('blackboard');
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [snipMode, setSnipMode] = useState(false);
 
   useEffect(() => {
     if (editor) {
@@ -21,13 +23,9 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
     }
   }, [editor, isCanvasDark]);
 
-  const handleToggleSnip = useCallback(() => {
-    setSnipMode((prev) => !prev);
-  }, []);
-
   const handleSnipClose = useCallback(() => {
-    setSnipMode(false);
-  }, []);
+    onToggleSnip();
+  }, [onToggleSnip]);
 
   return (
     <main className={styles.canvasArea}>
@@ -38,6 +36,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
         inferDarkMode={false}
         onMount={(e) => {
           setEditor(e);
+          onEditorMount?.(e);
           e.user.updateUserPreferences({ colorScheme: isCanvasDark ? 'dark' : 'light' });
           console.log(`Lobby ${lobbyId} mounted`);
         }}
@@ -48,7 +47,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId }) => {
       {editor && (
         <button
           className={styles.snipBtn}
-          onClick={handleToggleSnip}
+          onClick={onToggleSnip}
           title={snipMode ? 'Cancel snip (Esc)' : 'Snip canvas region (Ctrl+Shift+S)'}
         >
           {snipMode ? 'Cancel' : 'Snip'}

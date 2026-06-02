@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: E2E Playbook Suite — Phase 7 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="7" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: E2E Playbook Suite</h1>
+  <div class="meta">
+    <span>Phase: 7</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 7 Sprints 0 &amp; 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the untested Playwright-based playbook runner with a Vitest/polyfill-based runner, then create and validate a comprehensive suite of agent playbooks covering all 22 WebMCP tools across 6 domain groups.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Sprint 0 created 3 smoke playbooks and a Playwright-based runner (<code>apps/web/agent-tests/runner.ts</code>) that was never validated. The runner imports <code>@playwright/test</code> (requires a browser) and <code>js-yaml</code> (requires a Node fs module), making it incompatible with the jsdom-based Vitest environment.</p>
+  <p>Since the WebMCP polyfill already works in jsdom (verified in Sprint 0), we can run agent playbooks entirely within Vitest — no browser, no server, no auth tokens. Mock services simulate the real application behavior behind each tool.</p>
+  <p>After this sprint, <code>pnpm --filter @caroline/web test --run</code> will include 6 domain playbook suites that validate every tool's registration, execution, input validation, and output contract against the shared schemas.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope"><h3>In-Scope</h3><ul>
+    <li>Rewrite runner: Vitest + polyfill (no browser, no fs, no js-yaml)</li>
+    <li>6 domain playbook suites covering all 22 tools</li>
+    <li>Mock service layer for realistic tool execution</li>
+    <li>Parity with shared schemas: input/output validation per step</li>
+    <li>All playbooks pass in <code>pnpm test --run</code></li>
+  </ul></section>
+  <section id="out-of-scope"><h3>Out-of-Scope</h3><ul>
+    <li>Browser-based E2E with Playwright (deferred until auth flow is mockable)</li>
+    <li>LLM-driven autonomous playbook execution (deferred to v2)</li>
+    <li>Performance/stress testing of tool execution</li>
+  </ul></section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Rewrite Runner</h3>
+  <ol>
+    <li data-task-id="1.1"><input checked type="checkbox"><div><strong>Task 9.1: Replace Playwright runner with Vitest + polyfill runner</strong>
+    <data data-files="apps/web/agent-tests/runner.ts apps/web/agent-tests/playbook.spec.ts"></data>
+    <p>Delete the Playwright-based runner and create <code>runner.ts</code> that: (1) loads playbook steps from a TypeScript module, (2) registers mock tools via the polyfill's <code>registerTool()</code>, (3) executes each step by calling the tool's <code>execute()</code>, (4) verifies the result against expected output using <code>deepContains</code>. No browser, no fs, no js-yaml. Delete old <code>playbook.spec.ts</code> and <code>runner.ts</code>. Exclude <code>agent-tests/</code> from vitest.</p>
+    </div></li>
+  </ol>
+
+  <h3>2. Domain Playbook Suites (6 files)</h3>
+  <ol>
+    <li data-task-id="2.1"><input checked type="checkbox"><div><strong>Task 9.2: Auth &amp; Session playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/auth-session.playbook.ts"></data>
+    <p>Tools: <code>authenticate</code>, <code>terminate_session</code>. Covers: login via declarative form, session termination.</p>
+    </div></li>
+    <li data-task-id="2.2"><input checked type="checkbox"><div><strong>Task 9.3: Lobby Lifecycle playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/lobby-lifecycle.playbook.ts"></data>
+    <p>Tools: <code>create_lobby</code>, <code>join_lobby</code>, <code>get_lobby_state</code>, <code>delete_lobby</code>. Covers: full lobby CRUD cycle.</p>
+    </div></li>
+    <li data-task-id="2.3"><input checked type="checkbox"><div><strong>Task 9.4: Mute Controls playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/mute-controls.playbook.ts"></data>
+    <p>Tools: <code>toggle_mute</code>, <code>global_mute</code>, <code>request_unmute</code>, <code>consent_mute</code>. Covers: all mute state transitions.</p>
+    </div></li>
+    <li data-task-id="2.4"><input checked type="checkbox"><div><strong>Task 9.5: Canvas Operations playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/canvas-ops.playbook.ts"></data>
+    <p>Tools: <code>get_canvas_shapes</code>, <code>get_shape_detail</code>, <code>promote_region</code>, <code>delete_shape</code>, <code>toggle_snip_mode</code>. Covers: canvas read/write cycle.</p>
+    </div></li>
+    <li data-task-id="2.5"><input checked type="checkbox"><div><strong>Task 9.6: Transcription playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/transcription.playbook.ts"></data>
+    <p>Tools: <code>get_transcript</code>, <code>get_caroline_actions</code>, <code>set_transcription_mode</code>, <code>set_transcription_language</code>. Covers: transcript queries and config changes.</p>
+    </div></li>
+    <li data-task-id="2.6"><input checked type="checkbox"><div><strong>Task 9.7: Settings &amp; Debug playbook</strong>
+    <data data-files="apps/web/src/test/playbooks/settings-debug.playbook.ts"></data>
+    <p>Tools: <code>configure_devices</code>, <code>set_color_mode</code>, <code>get_debug_state</code>, <code>get_automerge_state</code>, <code>get_distiller_queue</code>, <code>get_lobby_metrics</code>. Covers: external config + internal debug tools. Debug tools only registered when isDebug flag is true.</p>
+    </div></li>
+  </ol>
+
+  <h3>3. Validation</h3>
+  <ol>
+    <li data-task-id="3.1"><input checked type="checkbox"><div><strong>Task 9.8: Execute &amp; validate all playbooks</strong>
+    <data data-files="apps/web/src/test/playbooks/"></data>
+    <p>Run <code>pnpm --filter @caroline/web test --run</code>. Verify all 6 playbook suites pass. Fix any failures (schema mismatches, missing mock implementations, assertion errors).</p>
+    </div></li>
+    <li data-task-id="3.2"><input checked type="checkbox"><div><strong>Task 9.9: Typecheck &amp; lint</strong>
+    <data data-files="apps/web/src/"></data>
+    <p><code>pnpm typecheck</code> 0 errors, <code>pnpm lint</code> no new violations.</p>
+    </div></li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Runner works in Vitest/jsdom (no Playwright, no browser)</span></li>
+    <li><input type="checkbox"><span>Six playbook files exist under <code>apps/web/src/test/playbooks/</code></span></li>
+    <li><input type="checkbox"><span>All 22 tools are exercised by at least one playbook step</span></li>
+    <li><input type="checkbox"><span>Each playbook step validates output against the shared schema</span></li>
+    <li><input type="checkbox"><span>Debug tools are verified to only register when isDebug is true</span></li>
+    <li><input type="checkbox"><span><code>pnpm --filter @caroline/web test --run</code> — all playbook tests pass</span></li>
+    <li><input type="checkbox"><span><code>pnpm typecheck</code> 0 errors, <code>pnpm lint</code> no new violations</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a> / <a href="../index.html">Phase 7</a> / <span aria-current="page">Sprint 2: E2E Playbook Suite</span>
+</nav>
+
+</article>
+</body>
+</html>

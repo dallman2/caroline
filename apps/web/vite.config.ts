@@ -10,6 +10,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@caroline/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+      '@caroline/shared/agent': path.resolve(__dirname, '../../packages/shared/src/agent/index.ts'),
       '@caroline/testing': path.resolve(__dirname, '../../packages/testing/src/index.ts'),
     },
   },
