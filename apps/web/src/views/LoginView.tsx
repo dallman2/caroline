@@ -55,27 +55,47 @@ export const LoginView: React.FC = () => {
         </div>
 
         <div className={styles.actions}>
-          <Button 
-            variant="outline"
-            className={styles.loginBtn}
-            onClick={() => handleLogin('google')}
+          <form
+            data-toolname="authenticate"
+            data-tooldescription="Authenticate with the Caroline facility via OAuth"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.target as HTMLFormElement;
+              const provider = form.authprovider?.value || 'google';
+              handleLogin(provider as 'google' | 'github');
+            }}
           >
-            <svg className={styles.btnIcon} aria-hidden="true">
-              <use xlinkHref="/icons.svg#google-icon" />
-            </svg>
-            Sign in with Google
-          </Button>
+            <input type="hidden" name="authprovider" value="google" />
+            <Button
+              type="submit"
+              variant="outline"
+              className={styles.loginBtn}
+              onClick={(e) => {
+                e.preventDefault();
+                handleLogin('google');
+              }}
+            >
+              <svg className={styles.btnIcon} aria-hidden="true">
+                <use xlinkHref="/icons.svg#google-icon" />
+              </svg>
+              Sign in with Google
+            </Button>
 
-          <Button 
-            variant="outline"
-            className={styles.loginBtn}
-            onClick={() => handleLogin('github')}
-          >
-            <svg className={styles.btnIcon} aria-hidden="true">
-              <use xlinkHref="/icons.svg#github-icon" />
-            </svg>
-            Sign in with GitHub
-          </Button>
+            <Button
+              type="submit"
+              variant="outline"
+              className={styles.loginBtn}
+              onClick={(e) => {
+                e.preventDefault();
+                handleLogin('github');
+              }}
+            >
+              <svg className={styles.btnIcon} aria-hidden="true">
+                <use xlinkHref="/icons.svg#github-icon" />
+              </svg>
+              Sign in with GitHub
+            </Button>
+          </form>
         </div>
       </div>
 

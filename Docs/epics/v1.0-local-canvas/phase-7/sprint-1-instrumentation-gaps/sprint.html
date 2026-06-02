@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Instrumentation Gap Closure — Phase 7 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="7" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Instrumentation Gap Closure</h1>
+  <div class="meta">
+    <span>Phase: 7</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 7 Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Close the instrumentation gaps identified in the Sprint 0 audit. Every user-facing control surface in the application must be reachable by an external agent via WebMCP tools — no orphaned definitions, no DOM-conditional discoverability issues, and no divergent code paths between agent and human interactions.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 0 established the WebMCP foundation: polyfill, shared schemas (16 tools), declarative form annotations on 3 surfaces, and a <code>useWebMCPTools</code> hook in LobbyView. An audit of every control surface in the application revealed <strong>only 5 of ~22 surfaces are instrumented (23%)</strong>.</p>
+
+  <p><strong>Critical findings from the audit:</strong></p>
+  <ul>
+    <li><strong><code>join_lobby</code></strong> — fully defined in shared schemas but <em>never registered</em> as an imperative or declarative tool. The Join button on each LobbyCard navigates directly without WebMCP exposure.</li>
+    <li><strong><code>create_lobby</code></strong> — registered as a declarative form, but the form only exists in the DOM when the Create dialog is open. When closed, the MutationObserver cannot discover it. Agents cannot create a lobby until a human opens the dialog first.</li>
+    <li><strong><code>promote_region</code></strong> — the agent tool calls <code>editor.createShape()</code> directly. The UI Promote button calls <code>promoteCanvasRegion()</code>, a separate service with additional logic. Divergent behavior.</li>
+    <li><strong><code>request_unmute</code></strong> — the GlobalMuteBanner has a REQUEST UNMUTE button that posts <code>action: 'request'</code> to the backend. No WebMCP tool maps to this action (only <code>consent_mute</code> exists).</li>
+    <li><strong>8 additional controls</strong> have no tool exposure: transcription mode toggle, language select, color mode select, logout, snip toggle, delete lobby, settings dialog opener, dashboard navigation.</li>
+  </ul>
+
+  <p>This sprint closes every gap. After completion, an agent can perform the full lifecycle — authenticate, create a lobby, join, configure devices, mute/unmute, query canvas state, promote regions, change transcription settings, delete a lobby, and terminate the session — entirely through WebMCP tools.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Register <code>join_lobby</code> as an imperative tool that navigates to the lobby route</li>
+      <li>Register <code>create_lobby</code> imperatively (in addition to its declarative form) for always-available discoverability</li>
+      <li>Align <code>promote_region</code> imperative tool to call <code>promoteCanvasRegion()</code> (same service as the UI Promote button)</li>
+      <li>Register <code>request_unmute</code> as an imperative tool wired to <code>useMute.requestUnmute</code></li>
+      <li>Register <code>set_transcription_mode</code> with parameter <code>mode: 'per-mic' | 'shared-mic'</code></li>
+      <li>Register <code>set_transcription_language</code> with parameter <code>language</code> (ISO 639-1 code)</li>
+      <li>Register <code>set_color_mode</code> with parameter <code>mode</code> (4 enum values)</li>
+      <li>Register <code>terminate_session</code> (logout and navigate to /login)</li>
+      <li>Register <code>delete_lobby</code> with parameter <code>lobbyId</code></li>
+      <li>Register <code>toggle_snip_mode</code> (toggle canvas snip overlay on/off)</li>
+      <li>Create <code>useDashboardWebMCPTools</code> hook for dashboard-scoped tools (join_lobby, create_lobby, delete_lobby, terminate_session)</li>
+      <li>Wire dashboard hook into <code>DashboardView</code></li>
+      <li>Add 7 new tool definitions to <code>@caroline/shared/src/agent/tools.ts</code></li>
+      <li>Expand verification checklist to cover all new tools</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Canvas drawing tools (pen, eraser, shape tools) — these are tldraw primitives and impractical to expose as discrete tools</li>
+      <li>Pointer drag operations (region selection in SnippingTool) — covered by the <code>promote_region</code> tool accepting {x, y, width, height}</li>
+      <li>Dialog open/close mechanics — UI primitives; the containing forms handle their own tool contracts</li>
+      <li>Participant sidebar interactions — display-only component with no controls to expose</li>
+      <li>Header navigation links (dashboard, GitHub) — low-priority routing; covered by <code>join_lobby</code> and <code>terminate_session</code></li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Fix Critical Gaps — Orphaned &amp; Broken Tools</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.1: Register join_lobby imperatively</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/DashboardView.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Register <code>join_lobby</code> as an imperative tool that accepts <code>{ lobbyId: string }</code> and calls <code>navigate(/lobby/${lobbyId})</code>. The tool definition already exists in shared schemas (<code>tools.ts:143-155</code>) — this task only adds the runtime registration and wiring. Also add declarative <code>data-toolname="join_lobby"</code> on each LobbyCard's JOIN button form wrapper.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.2: Make create_lobby always discoverable</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/DashboardView.tsx"></data>
+        <p>Register <code>create_lobby</code> imperatively (in addition to its existing declarative form) so agents can discover and call it regardless of dialog open state. The imperative execute function calls <code>AuthService.createLobby(name)</code> and navigates to the new lobby. The declarative form on the dialog is kept as a secondary surface.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.3: Align promote_region code path</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/services/canvas/promote.ts"></data>
+        <p>Change the imperative <code>promote_region</code> tool's execute function to call <code>promoteCanvasRegion(editor, bounds, sourceShapeIds?)</code> — the same service used by the SnippingTool's Promote button. Remove the inline <code>editor.createShape()</code> path. The tool's input schema already accepts <code>{x, y, width, height, name?}</code> which maps cleanly to <code>BoundingBox</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.4: Register request_unmute imperatively</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/LobbyView.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>request_unmute</code> to TOOL_DEFINITIONS (external, no params, returns success object). Register it imperatively in <code>useWebMCPTools</code>, wired to the <code>onRequestUnmute</code> callback from <code>useMute</code> (already available but currently not passed through the hook options). Update the <code>WebMCPToolsOptions</code> interface to include <code>onRequestUnmute</code> and wire it in LobbyView.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. New Control Surface Tools</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.5: Register set_transcription_mode</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/LobbyView.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>set_transcription_mode</code> to TOOL_DEFINITIONS: external, input <code>{ mode: 'per-mic' | 'shared-mic' }</code>, returns <code>{ mode }</code>. Register imperatively in <code>useWebMCPTools</code>, wired to <code>onSetMode</code> from <code>useTranscription</code> (already destructured in LobbyView as <code>setMode</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.6: Register set_transcription_language</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/LobbyView.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>set_transcription_language</code> to TOOL_DEFINITIONS: external, input <code>{ language: string }</code> (ISO 639-1: en, es, fr, de, it, pt, nl, ja, ko, zh), returns <code>{ language }</code>. Register imperatively, wired to <code>onSetLanguage</code> from <code>useTranscription</code> (<code>setLanguage</code> in LobbyView).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.7: Register set_color_mode</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/components/Header.tsx apps/web/src/hooks/useTheme.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>set_color_mode</code> to TOOL_DEFINITIONS: external, input <code>{ mode: 'dark-whiteboard' | 'light-whiteboard' | 'dark-blackboard' | 'light-blackboard' }</code>, returns <code>{ mode }</code>. Register using the existing <code>useTheme</code> hook's <code>setColorMode</code>. Since Header owns the theme toggle, wire via LobbyView or a standalone registration in the Header component.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.8: Register terminate_session</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/DashboardView.tsx apps/web/src/components/Header.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>terminate_session</code> to TOOL_DEFINITIONS: external, no inputs, returns <code>{ success: boolean }</code>. Register via the dashboard hook. Execute calls <code>AuthService.logout()</code> (if available) or clears storage and navigates to <code>/login</code>. This mirrors the Header's Logout button behavior.</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.9: Register delete_lobby</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/views/DashboardView.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>delete_lobby</code> to TOOL_DEFINITIONS: external, input <code>{ lobbyId: string }</code>, returns <code>{ success: boolean }</code>. Register via the dashboard hook. Execute calls <code>AuthService.deleteLobby(lobbyId)</code>. This mirrors the LobbyCard delete → confirm dialog workflow.</p>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.10: Register toggle_snip_mode</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/components/lobby/CanvasArea.tsx packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>toggle_snip_mode</code> to TOOL_DEFINITIONS: external, no inputs, returns <code>{ active: boolean }</code>. Register imperatively. The CanvasArea owns <code>snipMode</code> state — expose a callback via the <code>onEditorMount</code> pattern or lift <code>snipMode</code> into LobbyView and pass toggle through. The tool toggles the snip overlay on/off so an agent can enter snipping mode before calling <code>promote_region</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Dashboard WebMCP Hook &amp; Wiring</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.11: Create useDashboardWebMCPTools hook</strong>
+        <data data-files="apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
+        <p>Create a hook parallel to <code>useWebMCPTools</code> for the dashboard view. Registers: <code>join_lobby</code> (navigate), <code>create_lobby</code> (AuthService.createLobby + navigate), <code>delete_lobby</code> (AuthService.deleteLobby), <code>terminate_session</code> (logout + navigate to /login). Uses the same register/unregister lifecycle pattern.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.12: Wire dashboard hook into DashboardView</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>Import and call <code>useDashboardWebMCPTools</code> in <code>DashboardView</code>. Pass <code>navigate</code>, <code>lobbies</code> list, and auth service references. Tools register when the dashboard mounts and unregister when the user navigates away.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Shared Schema Updates</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.13: Add 7 new tool definitions to shared schemas</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add to <code>TOOL_DEFINITIONS</code>: <code>request_unmute</code>, <code>set_transcription_mode</code>, <code>set_transcription_language</code>, <code>set_color_mode</code>, <code>terminate_session</code>, <code>delete_lobby</code>, <code>toggle_snip_mode</code>. Each with name, description, inputSchema, outputSchema, and external flag. All 7 are external (agents can call them). Total tools: 16 → 23.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.14: Expand verification checklist to cover all new tools</strong>
+        <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
+        <p>Add vitest cases for: (a) every new tool definition exists and has required fields, (b) external tool count is 19 (12 original + 7 new), (c) internal tool count is still 4, (d) the dashboard hook registers and unregisters its tools. Update the schema-integrity test to cover all 23 entries.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.15: Typecheck, lint, and full test suite</strong>
+        <data data-files="apps/web/src/"></data>
+        <p>Run <code>pnpm typecheck</code> (0 errors), <code>pnpm --filter @caroline/web test --run</code> (all tests pass including new verification cases), <code>pnpm lint</code> (no new violations).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Imperative tool registration</td><td><code>document.modelContext.registerTool()</code> via polyfill</td></tr>
+      <tr><td>Hook pattern</td><td>React <code>useEffect</code> + <code>registerTool</code>/<code>unregisterTool</code> lifecycle</td></tr>
+      <tr><td>Dashboard hook</td><td>New <code>useDashboardWebMCPTools</code> (parallel to <code>useWebMCPTools</code>)</td></tr>
+      <tr><td>Tool definitions</td><td><code>@caroline/shared/src/agent/tools.ts</code> (<code>TOOL_DEFINITIONS</code>)</td></tr>
+      <tr><td>Canvas promotion</td><td><code>promoteCanvasRegion()</code> from <code>services/canvas/promote.ts</code></td></tr>
+      <tr><td>Auth &amp; navigation</td><td><code>AuthService</code> + React Router <code>useNavigate</code></td></tr>
+      <tr><td>Verification</td><td>Vitest (jsdom) — polyfill lifecycle + schema integrity tests</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>join_lobby</code> appears in <code>getTools()</code> output when the dashboard is mounted; agent can pass a lobby ID and navigate there</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>create_lobby</code> is discoverable via <code>getTools()</code> even when the Create dialog is closed</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>promote_region</code> calls <code>promoteCanvasRegion()</code> (the same code path as the UI Promote button)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>request_unmute</code> is registered and posts <code>action: 'request'</code> to the backend unmute endpoint</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>set_transcription_mode</code> and <code>set_transcription_language</code> are registered and change the active transcription pipeline</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>set_color_mode</code> changes the app's color theme and persists the selection</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>terminate_session</code> clears auth state and navigates to the login screen</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>delete_lobby</code> calls <code>AuthService.deleteLobby</code> with the given lobby ID</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>toggle_snip_mode</code> activates/deactivates the canvas snipping overlay</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 7 new tools are defined in <code>TOOL_DEFINITIONS</code> with name, description, inputSchema, outputSchema, external flag</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Total external tool count: 19. Total internal tool count: 4. Total: 23 tools.</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Dashboard tools unregister when navigating away from the dashboard</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code> passes with 0 errors; <code>pnpm --filter @caroline/web test --run</code> all tests pass; <code>pnpm lint</code> no new violations</span>
+      <code>pnpm typecheck &amp;&amp; pnpm --filter @caroline/web test --run &amp;&amp; pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 7</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Instrumentation Gap Closure</span>
+</nav>
+
+</article>
+
+</body>
+</html>
