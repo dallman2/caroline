@@ -3,7 +3,6 @@ import { mkdtemp, writeFile, rm, mkdir, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import http from 'node:http';
 
 let tmpDir: string;
@@ -78,7 +77,7 @@ describe('serve', () => {
   it('serves CSS with correct Content-Type', async () => {
     const srv = createServer(async (req, res) => {
       try {
-        let urlPath = (req.url || '/').split('?')[0];
+        const urlPath = (req.url || '/').split('?')[0];
         const filePath = resolve(tmpDir, urlPath.replace(/^\//, ''));
         const ext = filePath.split('.').pop() || '';
         const data = await readFile(filePath);
@@ -99,7 +98,7 @@ describe('serve', () => {
   it('returns 404 for nonexistent files', async () => {
     const srv = createServer(async (req, res) => {
       try {
-        let urlPath = (req.url || '/').split('?')[0];
+        const urlPath = (req.url || '/').split('?')[0];
         const filePath = resolve(tmpDir, urlPath.replace(/^\//, ''));
         await readFile(filePath);
         res.writeHead(200);
@@ -127,7 +126,9 @@ describe('serve', () => {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(data);
           return;
-        } catch {}
+        } catch {
+          /* file not found — try directory index fallback below */
+        }
 
         // Try index.html in directory
         filePath = resolve(tmpDir, (req.url || '').replace(/^\//, ''), 'index.html');

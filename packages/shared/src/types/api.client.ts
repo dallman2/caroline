@@ -80,9 +80,9 @@ export function createApiClient(config: ApiClientConfig = {}) {
       throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
     }
 
-    // 6. Handle empty response (204 No Content)
+    // 6. Handle empty response (204 No Content) — no-unsafe-return boundary
     if (response.status === 204) {
-      return undefined as unknown as ApiResponse<R, M>;
+      return undefined as ApiResponse<R, M>;
     }
 
     // 7. Return typed response
