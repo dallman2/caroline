@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { Editor } from 'tldraw';
 import { promoteCanvasRegion } from '../../services/canvas/promote';
 import styles from './SnippingTool.module.css';
@@ -15,12 +15,12 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
   const [promoting, setPromoting] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
 
-  const bounds = dragging ? {
+  const bounds = useMemo(() => dragging ? {
     x: Math.min(startPoint.x, endPoint.x),
     y: Math.min(startPoint.y, endPoint.y),
     w: Math.abs(endPoint.x - startPoint.x),
     h: Math.abs(endPoint.y - startPoint.y),
-  } : null;
+  } : null, [dragging, startPoint.x, startPoint.y, endPoint.x, endPoint.y]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     const rect = overlayRef.current?.getBoundingClientRect();

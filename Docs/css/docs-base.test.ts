@@ -74,6 +74,7 @@ function extractCssVar(css: string, varName: string): string | null {
   return match ? match[1].trim() : null;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function extractCssVarInBlock(css: string, blockPattern: RegExp, varName: string): string | null {
   const blockMatch = css.match(blockPattern);
   if (!blockMatch) return null;

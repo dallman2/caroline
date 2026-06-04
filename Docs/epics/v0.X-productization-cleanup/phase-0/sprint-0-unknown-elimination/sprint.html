@@ -193,32 +193,32 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>ESLint passes with zero violations (new no-unsafe-* and no-restricted-syntax rules enforced)</span>
       <code>pnpm lint</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>TypeScript compiles with no errors, no new <code>any</code> or gratuitous <code>unknown</code></span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>All tests pass with no regressions</span>
       <code>pnpm test</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero <code>as unknown as</code> double assertions remain in production code (grep confirms)</span>
       <code>rg "as unknown as" --include='*.ts' --include='*.tsx' -l | rg -v '\.test\.' | rg -v '/test/'</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Doc toolchain passes validation</span>
       <code>node Docs/scripts/validate-docs.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Build passes (lint + typecheck + build as deploy safety gate)</span>
       <code>pnpm build</code>
     </li>

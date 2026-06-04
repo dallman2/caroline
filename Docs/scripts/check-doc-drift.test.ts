@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtemp, writeFile, rm, mkdir, readFile } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkDocDrift } from './check-doc-drift.mjs';
@@ -34,6 +34,7 @@ ${extras}
 </body></html>`;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function parseDoc(html: string) {
   const { document } = parseHTML(html);
   return document;

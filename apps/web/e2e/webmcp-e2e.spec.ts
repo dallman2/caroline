@@ -63,7 +63,7 @@ test.describe('WebMCP E2E — Deployed Stack Validation', () => {
         name: 'e2e_ping',
         description: 'Smoke test tool registered during E2E',
         inputSchema: { type: 'object', properties: {} },
-        execute: (input: any) => ({ pong: true, message: 'hello from e2e' }),
+        execute: () => ({ pong: true, message: 'hello from e2e' }),
       });
 
       const tools = mc.getTools();

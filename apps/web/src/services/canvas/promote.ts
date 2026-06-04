@@ -1,4 +1,4 @@
-import type { Editor } from 'tldraw';
+import type { Editor, TLShapeId } from 'tldraw';
 import type { BoundingBox } from './capture';
 import { captureCanvasRegion } from './capture';
 
@@ -10,9 +10,9 @@ export async function promoteCanvasRegion(
   const blob = await captureCanvasRegion(editor, bounds);
   const dataUrl = await blobToDataUrl(blob);
 
-  const shapeId = `shape:promoted-${Date.now()}`;
+  const shapeId = `shape:promoted-${Date.now()}` as TLShapeId;
   editor.createShape({
-    id: shapeId as any,
+    id: shapeId,
     type: 'image',
     x: bounds.x,
     y: bounds.y,
@@ -26,7 +26,7 @@ export async function promoteCanvasRegion(
       promotedAt: Date.now(),
       sourceShapeIds: sourceShapeIds ?? [],
     },
-  } as any);
+  });
 
   return shapeId;
 }

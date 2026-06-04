@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findOpenSpace, getCentroid, getShapeBoundsFromDoc, type ShapeBounds, type Point, type Size } from './placement';
+import { findOpenSpace, getCentroid, getShapeBoundsFromDoc, type ShapeBounds, type Size } from './placement';
 
 function makeBounds(x: number, y: number, w: number, h: number): ShapeBounds {
   return { x, y, width: w, height: h };
