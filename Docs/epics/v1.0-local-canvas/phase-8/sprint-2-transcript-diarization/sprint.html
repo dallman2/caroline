@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Transcript Diarization — Phase 8 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="8" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Transcript Diarization</h1>
+  <div class="meta">
+    <span>Phase: 8</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1 (Multi-Participant Signaling), Phase 3 (Audio Pipeline)</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Ensure that transcript entries in the live transcript panel are correctly attributed to each speaker — so that when two participants speak, the transcript shows their names (not "Peer") on the correct utterances.</p>
+</section>
+
+<section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>The audio pipeline already creates separate transcription sessions per producer in the audio worker (apps/audio-worker/src/TranscriptionManager.ts). Each session is tagged with a <code>participantId</code> derived from the producer's <code>appData.userId</code>. The <code>TranscriptionUtterance</code> interface (apps/audio-worker/src/AssemblyAIProvider.ts:5-12) carries <code>participantId</code> but <strong>does not have a <code>speaker</code> field</strong>. The <code>TranscriptionEvent</code> shared type (packages/shared/src/types/transcription.ts:5-14) DOES have <code>speaker: string</code>, and the frontend <code>TranscriptSidebar</code> (apps/web/src/components/lobby/TranscriptSidebar.tsx) already uses it to render <code>[You]</code> vs <code>[Peer]</code> labels — but the speaker field is never populated from the audio worker, so it always defaults to the <code>participantId</code>.</p>
+<p>This sprint is primarily a data-wiring pass, not a new feature. The per-producer isolation already provides implicit diarization — no true multi-speaker diarization (identifying speakers from a shared mic stream) is needed. The work is: add a <code>speaker</code> field to the utterance types, plumb it through Redis → backend SSE → frontend, and resolve it to a display name in the UI.</p>
+</section>
+
+<section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li>Audio worker: add <code>speaker</code> field to <code>TranscriptionUtterance</code> (set to <code>participantId</code>)</li>
+<li>Audio worker: include <code>speaker</code> in Redis <code>PUBLISH</code> message and <code>XADD</code> stream event</li>
+<li>Backend: properly parse full <code>TranscriptionUtterance</code> from Redis (replace <code>as any</code> cast in TranscriptionService)</li>
+<li>Backend: include <code>speaker</code> and <code>participantId</code> in SSE <code>'utterance'</code> broadcast</li>
+<li>Shared types: optionally add <code>displayName</code> to <code>TranscriptionEvent</code> or keep it as-is and resolve on the frontend</li>
+<li>Frontend: pass participant display-name map to <code>TranscriptSidebar</code></li>
+<li>Frontend: resolve <code>speaker</code> → display name in <code>TranscriptSidebar</code> (replace hardcoded <code>[Peer]</code> with actual name)</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>True multi-speaker diarization (identifying multiple speakers within a shared audio stream) — not needed since each producer is a separate mic</li>
+<li>AssemblyAI real-time API migration (batch API works correctly for per-producer isolation)</li>
+<li>Speaker labeling persistence (speaker identity is transient, tied to session)</li>
+</ul>
+</section>
+
+<section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Audio Worker</strong>: Existing <code>AssemblyAIProvider</code> and <code>TranscriptionManager</code> (apps/audio-worker/src/), ioredis Redis client. No new deps.</li>
+<li><strong>Backend</strong>: <code>TranscriptionService</code> Redis subscriber (apps/backend/src/services/transcription.service.ts), <code>SseService</code> SSE broadcast. No new deps.</li>
+<li><strong>Frontend</strong>: <code>TranscriptSidebar</code> component (apps/web/src/components/lobby/TranscriptSidebar.tsx), <code>LobbyView</code> (apps/web/src/views/LobbyView.tsx). Participant display names come from auth context (user.displayName) and remote participant map from Sprint 1.</li>
+<li><strong>Shared types</strong>: <code>TranscriptionEvent</code> (packages/shared/src/types/transcription.ts).</li>
+</ul>
+</section>
+
+<section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+
+<h3 id="audio-worker">1. Audio Worker — Speaker Field Plumbing</h3>
+<ol>
+<li data-task-id="1.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.1 — Add speaker field to TranscriptionUtterance</strong>
+    <data data-files="apps/audio-worker/src/AssemblyAIProvider.ts"></data>
+    <p>Add <code>speaker: string</code> to the <code>TranscriptionUtterance</code> interface. In <code>transcribeChunk()</code>, populate <code>speaker</code> with the same value as <code>participantId</code> in the returned utterance. This is correct because each WAV chunk sent to AssemblyAI comes from a single producer (a single participant's mic), so the speaker is always the participant who owns that producer.</p>
+  </div>
+</li>
+<li data-task-id="1.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.2 — Include speaker in Redis publish and XADD</strong>
+    <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+    <p>In <code>emitChunk()</code> (lines 245-263): add <code>'speaker', utterance.speaker</code> to the <code>JSON.stringify(utterance)</code> payload published to <code>'transcription:utterance'</code>. Also add <code>'speaker', utterance.speaker</code> as a field in the <code>redis.xadd()</code> call for the <code>lobby:{id}:stream</code> stream. This ensures the speaker identity flows through both the real-time pub/sub path and the persistent stream path (used for history replay).</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="backend-diarization">2. Backend — Proper Utterance Parsing</h3>
+<ol>
+<li data-task-id="2.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.1 — Parse full TranscriptionUtterance in TranscriptionService</strong>
+    <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+    <p>In the Redis subscriber callback (lines 27-38): replace <code>as { lobbyId: string; text: string }</code> followed by <code>as any</code> cast with a properly typed parse. Define a local <code>RedisUtterance</code> interface matching the full <code>TranscriptionUtterance</code> shape (text, confidence, participantId, lobbyId, timestamp, isFinal, speaker). Use .<code>broadcastUtterance()</code> with the correctly-typed object instead of <code>as any</code>. This closes a long-standing type safety gap where the Redis message was cast through <code>unknown → any → TranscriptionEvent</code>.</p>
+  </div>
+</li>
+<li data-task-id="2.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.2 — Ensure speaker/participantId survive SSE broadcast</strong>
+    <data data-files="apps/backend/src/services/sse.service.ts"></data>
+    <p>Verify that <code>broadcastUtterance()</code> correctly passes <code>TranscriptionEvent</code> through to SSE clients. The <code>TranscriptionEvent</code> type already has <code>speaker: string</code> and <code>participantId: string</code> — confirm no field stripping occurs in the JSON serialization path. Add a unit test for the round-trip: Redis message → SSE broadcast → client parse.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="frontend-diarization">3. Frontend — Display Name Resolution</h3>
+<ol>
+<li data-task-id="3.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 3.1 — Update TranscriptSidebar to resolve speaker → display name</strong>
+    <data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx"></data>
+    <p>Current code at line 64: <code>[{t.speaker === userId ? 'You' : 'Peer'}]</code> — this resolves correctly for the local user but shows "Peer" for everyone else. Extend the component's props to accept <code>participantNames?: Map&lt;string, string&gt;</code> (userId → displayName). Update the tag rendering: if speaker matches current user → <code>[You]</code>, else look up displayName from the map → <code>[Alice]</code> / <code>[Bob]</code>, fallback to <code>[Participant {shortId}]</code>. The existing <code>transcripts</code> array of <code>TranscriptionEvent</code> already has the <code>speaker</code> field — it just needs display-name resolution.</p>
+  </div>
+</li>
+<li data-task-id="3.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 3.2 — Build and pass participant name map from LobbyView</strong>
+    <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+    <p>In <code>LobbyView</code>, derive a <code>participantNames</code> map from: (a) the local user's <code>displayName</code> from <code>useAuth()</code>, and (b) the <code>remoteParticipants</code> state from <code>useTranscription()</code> (built in Sprint 1). For remote participants, the display name is not yet available through the media signaling path — add a lightweight <code>remoteParticipantNames: Map&lt;string, string&gt;</code> that is populated from <code>peer-joined</code> SSE events (extend the SSE payload to include <code>displayName</code>). Pass the combined map to <code>TranscriptSidebar</code>.</p>
+  </div>
+</li>
+<li data-task-id="3.3">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 3.3 — Include displayName in peer-joined SSE event</strong>
+    <data data-files="apps/backend/src/services/sse.service.ts apps/backend/src/services/presence.service.ts"></data>
+    <p>Extend the <code>peer-joined</code> SSE event payload to include <code>displayName: string</code>. When a participant joins, the backend resolves their display name from the auth context (available through <code>req.user.displayName</code> in the transport creation route). Store it in <code>PresenceService</code> alongside the userId. Broadcast it with the <code>peer-joined</code> event so the frontend can build the name map without an extra API call.</p>
+  </div>
+</li>
+</ol>
+
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li>
+  <input type="checkbox">
+  <span>Redis message from audio worker includes <code>speaker</code> field with the participant's userId</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>SSE <code>'utterance'</code> event payload includes both <code>participantId</code> and <code>speaker</code> fields</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Transcript sidebar shows <code>[You]</code> for the current user's utterances and <code>[Alice]</code> / <code>[Bob]</code> for other participants</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Transcript history replay (on reconnection) includes speaker attribution</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>No <code>as any</code> casts remain in the Redis utterance parsing path</span>
+  <code>pnpm typecheck</code>
+</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 8</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2</span>
+</nav>
+
+</article>
+
+</body>
+</html>

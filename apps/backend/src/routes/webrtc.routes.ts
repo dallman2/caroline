@@ -1,14 +1,25 @@
 import { Router } from 'express';
 import { WebRtcService } from '../services/webrtc.service';
+import { AuthService } from '../services/auth.service';
+import { createAuthMiddleware } from '../middleware/auth.middleware';
 import { logger } from '@caroline/shared';
 
-export function createWebRtcRouter(webrtcService: WebRtcService) {
+export function createWebRtcRouter(webrtcService: WebRtcService, authService: AuthService) {
   const router = Router();
+  const authMiddleware = createAuthMiddleware(authService);
+
+  const transportParams = (transport: { id: string; iceParameters: unknown; iceCandidates: unknown; dtlsParameters: unknown }) => ({
+    id: transport.id,
+    iceParameters: transport.iceParameters,
+    iceCandidates: transport.iceCandidates,
+    dtlsParameters: transport.dtlsParameters,
+  });
 
   // Get Router RTP Capabilities
-  router.get('/:lobbyId/capabilities', async (req, res) => {
+  router.get('/:lobbyId/capabilities', authMiddleware, async (req, res) => {
     try {
       const { lobbyId } = req.params;
+      if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
       const capabilities = await webrtcService.getRouterRtpCapabilities(lobbyId);
       res.json({ routerRtpCapabilities: capabilities });
     } catch (error) {
@@ -17,18 +28,15 @@ export function createWebRtcRouter(webrtcService: WebRtcService) {
     }
   });
 
-  // Create Transport
-  router.post('/:lobbyId/transport', async (req, res) => {
+  // Create Send Transport
+  router.post('/:lobbyId/transport', authMiddleware, async (req, res) => {
     try {
       const { lobbyId } = req.params;
-      const transport = await webrtcService.createTransport(lobbyId);
+      if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
+      const userId = req.user?.id;
+      const transport = await webrtcService.createTransport(lobbyId, userId);
       
-      res.json({
-        id: transport.id,
-        iceParameters: transport.iceParameters,
-        iceCandidates: transport.iceCandidates,
-        dtlsParameters: transport.dtlsParameters,
-      });
+      res.json(transportParams(transport));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       logger.error('Failed to create transport', { error: { message }, extra: { lobbyId: req.params.lobbyId } });
@@ -36,10 +44,27 @@ export function createWebRtcRouter(webrtcService: WebRtcService) {
     }
   });
 
+  // Create Receive Transport (for consuming remote producers)
+  router.post('/:lobbyId/recv-transport', authMiddleware, async (req, res) => {
+    try {
+      const { lobbyId } = req.params;
+      if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
+      const userId = req.user?.id;
+      const transport = await webrtcService.createTransport(lobbyId, userId);
+      
+      res.json(transportParams(transport));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      logger.error('Failed to create recv transport', { error: { message }, extra: { lobbyId: req.params.lobbyId } });
+      res.status(500).json({ error: message });
+    }
+  });
+
   // Connect Transport
-  router.post('/transport/:transportId/connect', async (req, res) => {
+  router.post('/transport/:transportId/connect', authMiddleware, async (req, res) => {
     try {
       const { transportId } = req.params;
+      if (!transportId) return res.status(400).json({ error: 'Missing transport ID' });
       const { dtlsParameters } = req.body;
       await webrtcService.connectTransport(transportId, dtlsParameters);
       res.json({ success: true });
@@ -50,9 +75,10 @@ export function createWebRtcRouter(webrtcService: WebRtcService) {
   });
 
   // Produce
-  router.post('/transport/:transportId/produce', async (req, res) => {
+  router.post('/transport/:transportId/produce', authMiddleware, async (req, res) => {
     try {
       const { transportId } = req.params;
+      if (!transportId) return res.status(400).json({ error: 'Missing transport ID' });
       const { kind, rtpParameters, appData, lobbyId } = req.body;
       
       const producer = await webrtcService.produce(lobbyId, transportId, kind, rtpParameters, { ...appData, lobbyId });
@@ -61,6 +87,46 @@ export function createWebRtcRouter(webrtcService: WebRtcService) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       logger.error('Failed to produce', { error: { message }, extra: { transportId: req.params.transportId } });
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // List producers in a lobby
+  router.get('/:lobbyId/producers', authMiddleware, async (req, res) => {
+    try {
+      const { lobbyId } = req.params;
+      if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
+      const producers = webrtcService.getProducersForLobby(lobbyId);
+      const result = producers.map(p => ({
+        producerId: p.id,
+        kind: p.kind,
+        userId: p.userId,
+      }));
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Consume a remote producer
+  router.post('/transport/:transportId/consume', authMiddleware, async (req, res) => {
+    try {
+      const { transportId } = req.params;
+      if (!transportId) return res.status(400).json({ error: 'Missing transport ID' });
+      const { producerId, rtpCapabilities } = req.body;
+
+      const consumer = await webrtcService.consume(transportId, producerId, rtpCapabilities);
+
+      res.json({
+        id: consumer.id,
+        producerId: consumer.producerId,
+        kind: consumer.kind,
+        rtpParameters: consumer.rtpParameters,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      logger.error('Failed to consume', { error: { message }, extra: { transportId: req.params.transportId, producerId: req.body.producerId } });
       res.status(500).json({ error: message });
     }
   });

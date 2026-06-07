@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Floating Panel SDK — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Floating Panel SDK</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: none (foundational sprint for Phase 9)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build a reusable floating/draggable panel primitive — a lightweight custom component using pointer events — that supports free-form drag, edge-dock snapping with vertical stacking, collapse-to-compact, and z-index management. No external drag library is introduced; Radix UI was evaluated and found to lack draggable primitives suitable for free-form panel positioning.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 9 replaces the fixed 3-column lobby layout with a full-width whiteboard and floating sidebars. No pre-existing draggable or floating panel pattern exists in the codebase — <code>SnippingTool</code> uses pointer events for canvas selection but isn't reusable as a panel container. Going with a custom solution avoids a dependency that would fight our needs: Radix UI's <code>Popover</code> is trigger-anchored (designed for dropdowns/tooltips), not free-form drag. A custom <code>useDrag</code> hook built on the Pointer Events API is simpler, smaller, and exactly matches our requirements.</p>
+  <p>This sprint delivers the SDK layer only. Subsequent sprints (9.1, 9.3) consume it to transform the participants sidebar, transcript sidebar, and media controls into floating panels.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong><code>useDrag</code> hook</strong> — pointer-event-driven drag: <code>pointerdown</code> on drag handle initiates drag, <code>pointermove</code> translates the panel, <code>pointerup</code> finalizes position. Boundary-clamped to viewport edges. Smooth 60fps via <code>transform: translate()</code> (no layout thrashing).</li>
+      <li><strong><code>useDock</code> hook</strong> — snap-to-edge logic: when the user releases the panel within a configurable threshold of the left or right viewport edge, the panel snaps to a dock zone. Emits dock state (<code>left</code>, <code>right</code>, <code>floating</code>).</li>
+      <li><strong><code>FloatingPanel</code> component</strong> — wraps children in a positioned container with drag handle, dock zone awareness, collapse toggle, and z-index management (click to bring to front). Renders via a portal to avoid stacking context entrapment inside the layout tree.</li>
+      <li><strong>Vertical stacking in dock zones</strong> — when multiple panels share the same dock side, they stack vertically within that zone, splitting available height.</li>
+      <li><strong>Collapse to compact</strong> — toggle button shrinks the panel to a small floating label/icon (title + expand icon), freeing screen space for whiteboard focus. Collapsed panels retain their dock side affinity.</li>
+      <li><strong>Z-index stacking</strong> — interactive click brings the panel to the top of the floating layer. Panels in dock zones have lower z-index than actively floating panels.</li>
+      <li><strong>CSS Module styling</strong> — <code>FloatingPanel.module.css</code> using design tokens (<code>var(--bg-inset)</code>, <code>var(--border)</code>, <code>var(--accent)</code>, <code>var(--shadow-default)</code>) from <code>index.css</code>. Compact header bar with drag affordance (grip dots).</li>
+      <li><strong>Smoke test</strong> — Vitest + React Testing Library: verifies drag initiation, dock snapping, collapse toggle, z-index ordering, and boundary clamping. Mock pointer events.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Resize handles (edge/corner drag to resize) — deferred; drag-only for v1.</li>
+      <li>Touch support — desktop pointer events only for v1.</li>
+      <li>Multiple monitor / window positioning — viewport-relative only.</li>
+      <li>Persisting panel positions to localStorage.</li>
+      <li>Panel groups, tabs, or split-pane layouts.</li>
+      <li>Keyboard-driven repositioning.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Frontend</strong>: React 19, CSS Modules, Pointer Events API (<code>setPointerCapture</code>, <code>onPointerMove</code>).</li>
+    <li><strong>State</strong>: React state + refs for DOM position tracking. <code>react-dom</code> <code>createPortal</code> for floating layer.</li>
+    <li><strong>Testing</strong>: Vitest + React Testing Library with mocked pointer events.</li>
+    <li><strong>No new dependencies</strong>. Radix UI was evaluated and rejected — its <code>Popover</code> primitive is trigger-anchored, not free-form draggable.</li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. useDrag Hook</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Implement useDrag hook</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/useDrag.ts"></data>
+        <p>Create a custom hook that accepts a ref to the drag handle element and the panel element. On <code>pointerdown</code> on the handle, call <code>handle.setPointerCapture(pointerId)</code> and record the initial pointer position + panel position. On <code>pointermove</code>, compute delta and set the panel's <code>transform: translate(x, y)</code> via a style ref update (avoid React state on every frame — use a ref + <code>requestAnimationFrame</code> for the DOM write). On <code>pointerup</code>, release capture and finalize position into React state. Clamp the final position to viewport boundaries: <code>max(0, min(x, viewportWidth - panelWidth))</code>. Return <code>{ position, isDragging, dragHandleProps }</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Boundary clamping on pointermove</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/useDrag.ts"></data>
+        <p>Add real-time boundary clamping during drag (not just on release). The panel should never visually escape the viewport even mid-drag. Compute clamped position on each <code>pointermove</code> before setting the transform.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. useDock Hook</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Implement useDock hook</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/useDock.ts"></data>
+        <p>Create a hook that receives the panel's current floating position and the panel ref. On <code>pointerup</code>, if the panel's center X is within a threshold (e.g., 40px) of the left or right viewport edge, snap the panel to that dock zone. Return <code>{ dockSide: 'left' | 'right' | null, dockedPosition, snapToDock, undock }</code>. Docked panels use <code>position: fixed</code> at the edge with full viewport height minus header offset. The hook also exposes a <code>verticalStackIndex</code> for stacking multiple panels in the same dock zone.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Dock zone stack management</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/useDock.ts apps/web/src/components/ui/FloatingPanel/DockContext.tsx"></data>
+        <p>Create a <code>DockContext</code> provider that registers all docked panels and computes their vertical stack offsets. Each panel reports its dock side and desired height fraction. The context returns the total occupied height per dock side and each panel's Y offset. Panels split available height proportionally. If one panel is collapsed, the remaining panel(s) expand to fill the dock zone.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. FloatingPanel Component</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — Build FloatingPanel shell</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.tsx apps/web/src/components/ui/FloatingPanel/FloatingPanel.module.css"></data>
+        <p>Create the <code>FloatingPanel</code> component. Props: <code>title</code> (string), <code>defaultDockSide</code> (<code>'left' | 'right' | null</code>), <code>children</code>, <code>minWidth</code>/<code>minHeight</code> (optional). Internally uses <code>useDrag</code> + <code>useDock</code>. Renders via <code>createPortal</code> into a dedicated floating-layer div appended to <code>document.body</code>. Structure: drag handle bar (with grip-dots icon via CSS, title text, collapse button, undock button when docked), then children content area. Applies <code>box-shadow</code> and <code>border-radius</code> from design tokens. Default panel size: 320px wide when floating, full viewport height minus header when docked.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2 — Z-index layering system</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.tsx"></data>
+        <p>Implement click-to-front: wrap the panel in a div with an <code>onPointerDown</code> that increments a module-level z-index counter. Use a <code>FloatingLayerContext</code> to coordinate z-indices across all floating panels. Docked panels sit at z-index 100-199. Floating (undocked) panels at 200-299. Active/dragging panels at 300+.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3 — Collapse / expand behavior</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.tsx"></data>
+        <p>Add a collapse button in the drag handle bar (chevron icon, CSS rotate animation). When collapsed, the panel shrinks to a compact bar (~40px tall, title + expand icon only, children hidden). Collapsed panels retain their position (floating or docked). In dock mode, the compact bar sits at the top of the dock zone. Animate collapse/expand with a 0.2s transition on <code>max-height</code> and <code>opacity</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4 — CSS Module styling</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.module.css"></data>
+        <p>Style the panel using design tokens: <code>background: var(--bg-inset)</code>, <code>border: 1px solid var(--border)</code>, <code>box-shadow: var(--shadow-default)</code>, <code>border-radius: var(--radius-medium)</code>. Drag handle: 32px tall, <code>cursor: grab</code> (switches to <code>grabbing</code> during drag), grip-dot pattern via a CSS pseudo-element with <code>radial-gradient</code>. Docked panels: no border-radius on the docked edge, thin separator line between stacked panels. Collapse button and undock button: 28px icon buttons, hover background <code>var(--accent)</code> at 15% opacity.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Testing</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — FloatingPanel smoke test</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.test.tsx"></data>
+        <p>Vitest + React Testing Library smoke test: (a) renders children, (b) drag handle initiates drag (mock pointer events), (c) collapse button toggles visibility of children, (d) dock snaps to left/right edges, (e) click-to-front updates z-index, (f) boundary clamping prevents off-screen positions. Use <code>jsdom</code> with mocked <code>getBoundingClientRect</code> and <code>setPointerCapture</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>FloatingPanel</code> renders children inside a portal; drag handle moves the panel via pointer events</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Panel cannot be dragged outside the viewport (boundary clamping active mid-drag and on release)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Releasing panel near viewport edge snaps it to dock zone; dragging out of dock zone returns it to floating state</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Two panels docked on the same side stack vertically and split available height</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Collapse button shrinks panel to compact bar; children hidden; expand restores full panel</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Clicking a panel brings it to the top of the z-index stack</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All CSS uses design tokens from <code>index.css</code>; no hardcoded hex codes</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm --filter @caroline/web test --run</code> passes (FloatingPanel smoke test)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Floating Panel SDK</span>
+</nav>
+
+</article>
+
+</body>
+</html>

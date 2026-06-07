@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Consumer Transport Infrastructure — Phase 8 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="8" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Consumer Transport Infrastructure</h1>
+  <div class="meta">
+    <span>Phase: 8</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 6 (Transport Controls), Phase 3 (Audio Pipeline)</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Add mediasoup consumer-side plumbing to both backend and frontend so that a participant can receive remote peers' audio and video streams. Today the media pipeline is producer-only — each client sends to the SFU but nothing comes back out.</p>
+</section>
+
+<section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>The backend <code>WebRtcService</code> (apps/backend/src/services/webrtc.service.ts) already creates <code>WebRtcTransport</code> instances that are inherently bidirectional — they support both <code>produce()</code> and <code>consume()</code> on the server side. The router advertises both Opus audio and VP8 video codecs. The frontend <code>MediaService</code> (apps/web/src/services/MediaService.ts) creates only a <code>SendTransport</code> via <code>device.createSendTransport()</code> — it has zero consumer infrastructure. The backend has no endpoint that creates a consumer, no method to list existing producers in a lobby, and no mechanism for clients to discover what producers exist.</p>
+<p>The mediasoup-client API requires a separate <code>RecvTransport</code> object (created via <code>device.createRecvTransport()</code>) for consuming. Each <code>RecvTransport</code> needs its own server-side <code>WebRtcTransport</code> with distinct ICE/DTLS parameters. So each participant needs TWO server-side transports: one for producing (send) and one for consuming (receive).</p>
+<p>This sprint builds the raw plumbing — new backend routes, new WebRtcService methods, and the frontend receive-side transport lifecycle. It does NOT yet handle the signaling (peer discovery, join/leave events) or the UI integration. Those come in later sprints.</p>
+</section>
+
+<section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li>Backend: <code>GET /producers</code> endpoint listing current producers in a lobby (with kind, userId metadata)</li>
+<li>Backend: <code>POST /recv-transport</code> endpoint creating a second server-side transport for consuming</li>
+<li>Backend: <code>POST /consume</code> endpoint creating a consumer on a transport for a given producer</li>
+<li>Backend: store userId on transport <code>appData</code> so producers are queryable by participant</li>
+<li>Frontend: create <code>RecvTransport</code> via <code>device.createRecvTransport()</code>, connect it, and handle its lifecycle</li>
+<li>Frontend: <code>consumeRemoteProducer()</code> method that calls <code>POST /consume</code>, creates a consumer, and pipes tracks to callbacks</li>
+<li>Frontend: fetch existing producers on join and consume each</li>
+<li>Frontend: expose remote audio/video track callbacks from <code>MediaService</code></li>
+<li>Frontend: clean up all consumers and recvTransport on disconnect</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Signaling — peer discovery, join/leave events, producer-close notifications (Sprint 1)</li>
+<li>UI integration — rendering remote video tiles, participant list (Sprint 3)</li>
+<li>Transcript diarization / speaker attribution (Sprint 2)</li>
+<li>Screen sharing</li>
+<li>Video layout modes (grid/speaker view)</li>
+</ul>
+</section>
+
+<section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Backend</strong>: Existing <code>WebRtcService</code> (mediasoup SFU), Express routes, <code>SseService</code>. No new dependencies.</li>
+<li><strong>Frontend</strong>: Existing <code>mediasoup-client</code> library (<code>Device</code>, <code>Transport</code>, <code>Consumer</code> classes), <code>MediaService</code>, <code>useTranscription</code> hook. No new dependencies.</li>
+<li><strong>Protocol</strong>: WebRTC (ICE/DTLS via mediasoup <code>WebRtcTransport</code>), VP8 video, Opus audio.</li>
+</ul>
+</section>
+
+<section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+
+<h3 id="backend-consumer">1. Backend — Consumer Routes &amp; Producer Registry</h3>
+<ol>
+<li data-task-id="1.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.1 — Store userId on transport appData and add producer registry lookup</strong>
+    <data data-files="apps/backend/src/services/webrtc.service.ts"></data>
+    <p>In <code>createTransport()</code>, store the userId in <code>transport.appData</code> (currently the <code>userId</code> parameter is accepted but only used for logging; it must be attached to the transport for later queries). Add <code>getProducersForLobby(lobbyId: string): Producer[]</code> that filters <code>this.producers</code> by <code>appData.lobbyId</code> and returns <code>[{ id, kind, appData: { userId } }]</code>. Add <code>getProducer(producerId: string): Producer | undefined</code>.</p>
+  </div>
+</li>
+<li data-task-id="1.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.2 — Add consume() method to WebRtcService</strong>
+    <data data-files="apps/backend/src/services/webrtc.service.ts"></data>
+    <p>Add <code>async consume(transportId: string, producerId: string, rtpCapabilities: RtpCapabilities): Promise&lt;mediasoup.types.Consumer&gt;</code>. Looks up the transport, calls <code>transport.consume({ producerId, rtpCapabilities })</code>, and returns the consumer. The consumer will forward RTP packets to the client's RecvTransport.</p>
+  </div>
+</li>
+<li data-task-id="1.3">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.3 — Add consumer backend routes</strong>
+    <data data-files="apps/backend/src/routes/webrtc.routes.ts"></data>
+    <p>Three new endpoints: (a) <code>POST /api/v1/webrtc/:lobbyId/recv-transport</code> — creates a second <code>WebRtcTransport</code> for receiving, returns <code>{ id, iceParameters, iceCandidates, dtlsParameters }</code>. (b) <code>GET /api/v1/webrtc/:lobbyId/producers</code> — returns <code>[{ producerId, kind, userId }]</code> for all current producers in the lobby. (c) <code>POST /api/v1/webrtc/transport/:transportId/consume</code> — body: <code>{ producerId, rtpCapabilities }</code>, returns <code>{ id, producerId, kind, rtpParameters }</code>. All routes require auth.</p>
+  </div>
+</li>
+<li data-task-id="1.4">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.4 — Add exceptRes parameter to SseService.broadcast()</strong>
+    <data data-files="apps/backend/src/services/sse.service.ts"></data>
+    <p>Add optional <code>exceptRes?: Response</code> (or <code>exceptUserId?: string</code>) parameter to <code>broadcast()</code> so that producer notifications can be sent to all clients EXCEPT the one that originated them. Track <code>userId</code> alongside each <code>Response</code> in the clients Map. This is needed for Sprint 1 signaling but the method signature change goes here so Sprint 1 doesn't need to touch this file.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="frontend-consumer">2. Frontend — RecvTransport &amp; Consumer Lifecycle</h3>
+<ol>
+<li data-task-id="2.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.1 — Create RecvTransport in MediaService</strong>
+    <data data-files="apps/web/src/services/MediaService.ts"></data>
+    <p>In <code>start()</code>, after creating the <code>SendTransport</code> and connecting it, also call <code>POST /api/v1/webrtc/:lobbyId/recv-transport</code> and create <code>this.recvTransport = this.device.createRecvTransport(recvTransportInfo)</code>. Wire up the 'connect' event (DTLS) identically to the send transport. Store the second transport alongside the existing send transport. Handle transport lifecycle in <code>stop()</code>.</p>
+  </div>
+</li>
+<li data-task-id="2.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.2 — Add remote consumer management to MediaService</strong>
+    <data data-files="apps/web/src/services/MediaService.ts"></data>
+    <p>Add <code>remoteConsumers: Map&lt;string, mediasoupTypes.Consumer&gt;</code> keyed by producerId. Add <code>onRemoteVideoTrack: Set&lt;(track: MediaStreamTrack, userId: string) =&gt; void&gt;</code> and <code>onRemoteAudioTrack</code> callback registries (mirroring existing callback pattern). Add <code>async consumeRemoteProducer(producerId: string, kind: string, userId: string)</code> that calls <code>POST /consume</code> with the recvTransport id, creates the consumer, fires the appropriate callback with the track. Handle consumer events (transportclose, producerclose).</p>
+  </div>
+</li>
+<li data-task-id="2.3">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.3 — Fetch and consume existing producers on join</strong>
+    <data data-files="apps/web/src/services/MediaService.ts"></data>
+    <p>After recvTransport is connected, call <code>GET /api/v1/webrtc/:lobbyId/producers</code> to discover all existing producers in the lobby. For each producer, call <code>consumeRemoteProducer()</code>. This handles the "late joiner" case where producers are already active when a new participant joins. Filter out producers belonging to the current user by comparing <code>userId</code>.</p>
+  </div>
+</li>
+<li data-task-id="2.4">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.4 — Expose remote participant state from useTranscription</strong>
+    <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
+    <p>Add <code>remoteParticipants: Map&lt;string, { videoStream: MediaStream | null }&gt;</code> state. Wire up <code>onRemoteVideoTrack</code> from MediaService to create a <code>MediaStream</code> from the track and store it keyed by userId. Expose in the hook's return value. Export a <code>RemoteParticipant</code> interface.</p>
+  </div>
+</li>
+</ol>
+
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li>
+  <input type="checkbox">
+  <span>Backend: <code>GET /api/v1/webrtc/:lobbyId/producers</code> returns empty array when no producers exist in lobby, and populated array when producers are active</span>
+  <code>pnpm --filter @caroline/backend test --run</code>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Backend: <code>POST /api/v1/webrtc/transport/:id/consume</code> creates a consumer for a valid producerId and returns correct metadata</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Frontend: <code>MediaService</code> successfully creates both SendTransport and RecvTransport with no errors in console</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Frontend: <code>consumeRemoteProducer()</code> successfully creates a consumer and fires the track callback</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>No regressions — existing audio/video producer pipeline still works, transcripts still flow via SSE</span>
+  <code>pnpm typecheck &amp;&amp; pnpm lint</code>
+</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 8</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0</span>
+</nav>
+
+</article>
+
+</body>
+</html>

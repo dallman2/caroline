@@ -73,6 +73,43 @@
 <li><strong>Stateless SFU-to-Worker Pipe:</strong> The backend pipes the encrypted WebRTC stream into a local <code>PlainTransport</code> which sends unencrypted UDP packets to the <code>Audio Worker</code> for batch processing.</li>
 </ul>
 </section>
+<section id="remote-audio-playback-consumer-path"><h2 id="remote-audio-playback-consumer-path">3. Remote Audio Playback (Consumer Path)</h2>
+<p>When a remote peer joins the lobby and starts producing audio, the frontend initiates a consumer-side pipeline to receive and play the remote stream through the user's speakers.</p>
+<ol>
+<li><strong>Discovery:</strong> The backend <code>PresenceService</code> broadcasts a <code>peer-producer</code> SSE event to all other clients when a participant creates an audio producer. The event carries <code>{ producerId, kind: 'audio', userId }</code>.</li>
+<li><strong>Consumer Creation:</strong> The frontend <code>MediaService</code> calls <code>POST /api/v1/webrtc/transport/:id/consume</code> with the producer ID and its RTP capabilities. The backend instructs mediasoup to forward the producer's RTP stream to this client's <code>RecvTransport</code>.</li>
+<li><strong>Audio Output:</strong> The consumer's audio track is played through the browser's <code>AudioContext.destination</code> — <strong>unmuted</strong>, since this is remote playback, not self-monitoring. The browser handles Opus decoding and speaker output natively.</li>
+<li><strong>Cleanup:</strong> On <code>peer-producer-closed</code> or <code>peer-left</code> SSE events, the consumer is closed and the audio track is released.</li>
+</ol>
+<pre><code class="language-mermaid">graph TD
+    subgraph "Browser (Local)"
+        Recv[RecvTransport: DTLS/SCTP]
+        Consumer[Mediasoup Consumer]
+        Dest2[AudioContext.destination - Speaker]
+        
+        Recv -- "consume()" --> Consumer
+        Consumer -- "audio track" --> Dest2
+    end
+
+    subgraph "Backend"
+        SFU2[Mediasoup SFU: caroline-backend]
+        Presence[PresenceService]
+        
+        SFU2 -- "notifies" --> Presence
+    end
+
+    subgraph "Remote Peer Browser"
+        Producer[Mediasoup Producer]
+        SendT[SendTransport]
+        
+        Producer --> SendT
+    end
+
+    SendT -- "RTP" --> SFU2
+    SFU2 -- "RTP (forwarded)" --> Recv
+    Presence -. "SSE: peer-producer" .-> Recv
+</code></pre>
+</section>
 
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="../../index.html">v1.0-local-canvas</a>

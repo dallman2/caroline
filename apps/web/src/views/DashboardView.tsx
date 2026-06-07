@@ -8,10 +8,9 @@ import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { LobbyCard } from '../components/dashboard/LobbyCard';
 import type { LobbySummary } from '@caroline/shared';
-import styles from './DashboardView.module.css';
 
 export const DashboardView: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -85,39 +84,21 @@ export const DashboardView: React.FC = () => {
 
   if (loading) {
     return (
-      <div className={styles.container}>
-        <Header />
-        <div className={styles.main}>
-          <div className={styles.emptyState}>INITIALIZING_FACILITY_DATA...</div>
+      <div className="min-h-screen flex flex-col bg-aperture-white">
+        <Header currentPage="Dashboard" />
+        <div className="flex-1 px-[3.75rem] py-10">
+          <div className="text-center py-20 font-mono text-sm opacity-50 tracking-wider">Loading...</div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className={styles.container}>
-      <Header />
-      <header className={styles.header}>
-        <div>
-          <div className={styles.userLabel}>FACILITY_ACCESS_GRANTED</div>
-          <h1>ACTIVE_LOBBIES</h1>
-        </div>
-        <div className={styles.headerActions}>
-          <div className={styles.userInfo}>
-            <div className={styles.userLabel}>IDENT_VERIFIED</div>
-            <div className={styles.userName}>{user?.displayName || 'UNKNOWN_USER'}</div>
-          </div>
-        </div>
-      </header>
+    <div className="min-h-screen flex flex-col bg-aperture-white">
+      <Header currentPage="Dashboard" onCreateLobby={() => setIsCreateDialogOpen(true)} />
 
-      <main className={styles.main}>
-        <div className={styles.controlsBar}>
-          <Button onClick={() => setIsCreateDialogOpen(true)} disabled={isCreating}>
-            + CREATE_NEW_LOBBY
-          </Button>
-        </div>
-
-        <div className={styles.grid}>
+      <main className="flex-1 px-[3.75rem] py-6">
+        <div className="grid gap-6" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(18.75rem, 1fr))' }}>
           {lobbies.map((lobby) => (
             <LobbyCard 
               key={lobby.id} 
@@ -128,8 +109,8 @@ export const DashboardView: React.FC = () => {
           ))}
 
           {lobbies.length === 0 && (
-            <div className={styles.emptyState}>
-              NO_ACTIVE_LOBBIES_FOUND. CREATE_ONE_TO_BEGIN.
+            <div className="col-span-full text-center py-20 font-mono text-sm opacity-50 tracking-wider">
+              NO ACTIVE LOBBIES FOUND. CREATE ONE TO BEGIN.
             </div>
           )}
         </div>
@@ -138,7 +119,7 @@ export const DashboardView: React.FC = () => {
       <Dialog
         isOpen={!!deleteTarget}
         onClose={() => { if (!isDeleting) setDeleteTarget(null); }}
-        title="DELETE_LOBBY"
+        title="DELETE LOBBY"
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
@@ -150,25 +131,25 @@ export const DashboardView: React.FC = () => {
           </>
         }
       >
-        <p>CONFIRM_DELETION_OF_{((deleteTarget?.name || 'UNTITLED_BOARD') as string).toUpperCase()}?</p>
+        <p>Confirm deletion of {deleteTarget?.name || 'Unknown Whiteboard'}?</p>
       </Dialog>
 
       <Dialog
         isOpen={isCreateDialogOpen}
         onClose={() => setIsCreateDialogOpen(false)}
-        title="CREATE_NEW_WHITEBOARD"
+        title="Create New Whiteboard"
         footer={
           <>
             <Button variant="ghost" onClick={() => setIsCreateDialogOpen(false)} disabled={isCreating}>
               CANCEL
             </Button>
             <Button onClick={handleCreateLobby} disabled={isCreating || !newLobbyName.trim()}>
-              {isCreating ? 'CREATING...' : 'INITIATE_LOBBY'}
+              {isCreating ? 'Creating...' : 'Create Lobby'}
             </Button>
           </>
         }
       >
-        <div className={styles.dialogContent}>
+        <div className="flex flex-col gap-2">
           <form
             data-toolname="create_lobby"
             data-tooldescription="Create a new whiteboard lobby with a given name"
@@ -177,7 +158,7 @@ export const DashboardView: React.FC = () => {
               handleCreateLobby();
             }}
           >
-            <label htmlFor="lobby-name">WHITEBOARD_DESIGNATION</label>
+            <label htmlFor="lobby-name">Board Name</label>
             <input
               id="lobby-name"
               name="name"

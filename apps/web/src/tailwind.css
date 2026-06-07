@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Brand / Primary */
+  --color-primary: var(--primary);
+  --color-primary-dark: var(--primary-dark);
+
+  /* Aperture palette */
+  --color-aperture-white: var(--aperture-white);
+  --color-aperture-green: var(--aperture-green);
+  --color-aperture-rust: var(--aperture-rust);
+  --color-aperture-cyan: var(--aperture-cyan);
+  --color-aperture-orange: var(--aperture-orange);
+  --color-aperture-grime: var(--aperture-grime);
+  --color-aperture-black: var(--aperture-black);
+
+  /* Semantic theme colors (change per theme variant) */
+  --color-bg: var(--bg);
+  --color-bg-inset: var(--bg-inset);
+  --color-bg-overlay: var(--bg-overlay);
+  --color-text: var(--text);
+  --color-text-h: var(--text-h);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-secondary: var(--accent-secondary);
+  --color-accent-brand: var(--accent-brand);
+  --color-canvas-bg: var(--canvas-bg);
+  --color-shadow: var(--shadow);
+
+  /* Typography */
+  --font-sans: var(--sans);
+  --font-heading: var(--heading);
+  --font-mono: var(--mono);
+}
+
+@theme {
+  --animate-slide-up: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-fade-in: fade-in 0.2s ease-out;
+
+  @keyframes slide-up {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+/* Manual dark mode — driven by .dark class on <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Import existing theme CSS variables so CSS Modules still work */
+@import "./index.css";

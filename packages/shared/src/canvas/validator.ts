@@ -63,6 +63,9 @@ export function validateBridgeState(shapes: Record<string, ShapeRecord>): Valida
     const shape = value;
     const id = getString(shape, 'id') ?? key;
 
+    // tldraw internal record types — not user shapes, skip silently
+    if (id === 'document:document' || id === 'page:page') continue;
+
     // ID uniqueness
     if (seenIds.has(id)) {
       errors.push({ shapeId: id, code: 'DUPLICATE_ID', message: `Duplicate shape ID: ${id}` });
@@ -108,7 +111,7 @@ export function validateBridgeState(shapes: Record<string, ShapeRecord>): Valida
     }
 
     // Required props per shape type
-    if (type === 'note' || type === 'geo' || type === 'arrow') {
+    if (type === 'note' || type === 'geo' || type === 'arrow' || type === 'text') {
       if (!hasStringProp(shape, 'labelColor')) {
         warnings.push({ shapeId: id, code: 'MISSING_LABEL_COLOR', message: `Shape ${id} missing labelColor` });
       }

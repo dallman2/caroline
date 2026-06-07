@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Golden Path Playbook — Phase 7 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="7" data-sprint="3" data-status="completed">
+
+<header>
+  <h1>Sprint 3: Golden Path WebMCP Playbook</h1>
+  <div class="meta">
+    <span>Phase: 7</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Phase 7 Sprints 0, 1 &amp; 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create a golden path WebMCP playbook that an external AI agent (OpenCode) executes against a live, fully-deployed Caroline stack. The playbook drives the full autonomous pipeline — auth, lobby creation, audio injection, transcription, distiller LLM processing, and canvas shape creation — and verifies every stage.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Sprint 2 created 6 Vitest playbook suites that validate tool schemas and mock behavior in isolation. None of them exercises the real end-to-end pipeline with live services. This sprint fills that gap with a playbook that OpenCode executes by calling real WebMCP tools against a running Caroline instance.</p>
+  <p>The playbook is pure data — a step-by-step sequence that OpenCode reads and translates into WebMCP tool calls via CDP. Caroline provides the tools and the playbook definition; OpenCode provides the execution runtime.</p>
+  <p>The pipeline under test: <code>microphone → AssemblyAI transcription → Redis stream → distiller polls → LLM returns create_shape → backend applies to Automerge → SSE broadcast → canvas renders shape</code>. The playbook verifies transcription text appeared and a shape landed on the canvas.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>New <code>play_test_audio</code> WebMCP tool — decodes and plays a WAV through <code>AudioContext</code> so the agent can inject test audio into the pipeline</li>
+      <li>Shared type definitions for the live playbook format (<code>LivePlaybookStep</code> with poll support, <code>LivePlaybookDefinition</code>)</li>
+      <li>Golden path playbook definition — a data file that OpenCode reads and executes</li>
+      <li>Audio asset placement — user-provided WAV served from <code>apps/web/public/test-assets/</code></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>In-browser playbook runner — OpenCode is the runner; Caroline does not execute the playbook itself</li>
+      <li>Wiring up <code>get_caroline_actions</code> stub — deferred; <code>get_canvas_shapes</code> is sufficient for verification</li>
+      <li>Direct audio injection into WebRTC stream — keep simple AudioContext-to-speakers approach first</li>
+      <li>CI/CD automation — the playbook is run manually by an agent</li>
+      <li>Playwright E2E tests — not needed; OpenCode drives the browser via CDP</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-model">
+  <h2>Execution Model</h2>
+  <p>The playbook is <strong>not</strong> self-executing. It is a data file that OpenCode reads and translates into WebMCP tool calls:</p>
+  <ol>
+    <li>User launches Chrome with the WebMCP feature flag enabled</li>
+    <li>User navigates Chrome to <code>http://localhost:5050</code></li>
+    <li>User tells OpenCode to run the golden path playbook</li>
+    <li>OpenCode reads <code>golden-path.playbook.ts</code>, extracts the <code>LivePlaybookDefinition</code></li>
+    <li>For each step, OpenCode evaluates <code>document.modelContext.getTools()</code> in the page (via CDP), finds the tool, and calls <code>execute(params)</code></li>
+    <li>If a step has <code>poll</code>: OpenCode re-evaluates at <code>intervalMs</code> until the result condition is met or <code>timeoutMs</code> elapses</li>
+    <li>OpenCode reports pass/fail per step</li>
+  </ol>
+  <p>The audio flow: Caroline auto-starts transcription on lobby load → OpenCode calls <code>play_test_audio</code> → WAV plays through speakers → microphone captures audio → AssemblyAI transcribes → Redis stream → distiller polls (15s interval) → LLM returns <code>create_shape</code> → backend applies to Automerge → SSE broadcast → canvas renders shape → OpenCode's <code>get_canvas_shapes</code> poll sees it.</p>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Playbook types</td><td>TypeScript (no runtime code, types only)</td></tr>
+      <tr><td>WebMCP tool</td><td>Web Audio API (<code>AudioContext</code>, <code>decodeAudioData</code>, <code>createBufferSource</code>)</td></tr>
+      <tr><td>Shared tool schema</td><td><code>@caroline/shared</code> <code>TOOL_DEFINITIONS</code></td></tr>
+      <tr><td>Audio format</td><td>WAV (PCM 16-bit, mono or stereo)</td></tr>
+      <tr><td>Execution runtime</td><td>OpenCode (reads playbook, drives CDP/WebMCP bridge)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. play_test_audio Tool</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add play_test_audio to shared tool definitions</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add entry to <code>TOOL_DEFINITIONS</code>: name <code>play_test_audio</code>, description "Play a test audio file (WAV) through the browser AudioContext", inputSchema <code>{ url: { type: 'string' } }</code> with required ['url'], outputSchema <code>{ type: 'object', properties: { success: { type: 'boolean' }, duration: { type: 'number' }, message: { type: 'string' } } }</code>, external true.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Register play_test_audio in lobby WebMCP tools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Wire real implementation in <code>useWebMCPTools</code>: (1) create AudioContext, call <code>resume()</code> to handle autoplay policy, (2) fetch(url) the WAV file, (3) decode with <code>decodeAudioData</code>, (4) create <code>BufferSource</code>, connect to destination, call <code>start()</code>, (5) return <code>{ success: true, duration, message: 'Audio playback started' }</code>. Handle errors: fetch failure (404/invalid URL), decode failure (non-WAV), AudioContext blocked (autoplay policy).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Playbook Types</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Create live playbook type definitions</strong>
+        <data data-files="apps/web/src/lib/live-playbook.ts"></data>
+        <p>New module — types only, no runtime code. Define <code>LivePlaybookStep</code> (tool, description?, params?, expect?, expectContains?, poll?: { intervalMs: number, timeoutMs: number }), <code>LivePlaybookDefinition</code> (name, description, steps[]). No runner function — OpenCode handles execution.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Golden Path Playbook</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Create golden path playbook definition</strong>
+        <data data-files="apps/web/src/test/playbooks/golden-path.playbook.ts"></data>
+        <p>Export <code>goldenPathPlaybook: LivePlaybookDefinition</code> with steps:</p>
+        <ol>
+          <li><code>authenticate</code> — params <code>{ authprovider: 'google' }</code>. Triggers OAuth redirect; OpenCode follows redirect and returns to app.</li>
+          <li><code>create_lobby</code> — params <code>{ name: 'Golden Path Test' }</code>. Creates lobby and navigates to it.</li>
+          <li><code>play_test_audio</code> — params <code>{ url: '/test-assets/golden-path.wav' }</code>. Plays WAV through speakers. Expect <code>{ success: true }</code>.</li>
+          <li><code>get_transcript</code> — poll <code>{ intervalMs: 2000, timeoutMs: 60000 }</code>. Waits for transcription to capture and process the audio. expectContains <code>{ entries: [{ text: 'hello world' }] }</code>.</li>
+          <li><code>get_canvas_shapes</code> — poll <code>{ intervalMs: 3000, timeoutMs: 120000 }</code>. Waits for distiller to process transcript (LLM → create_shape → Automerge → SSE → canvas). expectContains a shape with text "hello world" in props.</li>
+        </ol>
+        <p>Note: The 15s distiller poll interval means the canvas step may take 20–45s after transcription appears. The 120s timeout provides headroom for LLM latency.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Assets</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5: Place golden path audio asset</strong>
+        <data data-files="apps/web/public/test-assets/golden-path.wav"></data>
+        <p>User-provided WAV file containing the spoken instruction: "create a node on the whiteboard that says hello world". Placed in <code>apps/web/public/test-assets/</code> so it is served by Vite dev server at <code>/test-assets/golden-path.wav</code> and fetchable by the <code>play_test_audio</code> tool.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Quality Gates</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.6: Typecheck and lint</strong>
+        <data data-files="apps/web/src/ packages/shared/src/"></data>
+        <p><code>pnpm typecheck</code> 0 errors, <code>pnpm lint</code> no new violations.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>play_test_audio</code> tool is discoverable via <code>document.modelContext.getTools()</code> when in a lobby</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Golden path playbook file exports a valid <code>LivePlaybookDefinition</code> with 5 steps covering auth, lobby, audio, transcript, and canvas</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code> 0 errors</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm lint</code> no new violations</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>OpenCode can read the playbook and successfully execute all steps against a live Caroline stack (golden path smoke test)</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 7</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Golden Path Playbook</span>
+</nav>
+
+</article>
+
+</body>
+</html>

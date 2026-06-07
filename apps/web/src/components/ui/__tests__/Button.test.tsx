@@ -10,6 +10,6 @@ describe('Button', () => {
 
   it('applies variant classes', () => {
     const { container } = render(<Button variant="outline">Outline</Button>);
-    expect((container.firstChild as HTMLElement).className).toContain('outline');
+    expect((container.firstChild as HTMLElement).className).toContain('bg-transparent');
   });
 });

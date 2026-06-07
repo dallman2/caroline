@@ -15,14 +15,8 @@ definePlaybook({
   tools: [
     {
       name: 'configure_devices',
-      description: 'Select audio and video input devices for the facility',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          audio_device: { type: 'string', description: 'Audio input device ID' },
-          video_device: { type: 'string', description: 'Video input device ID' },
-        },
-      },
+      description: td('configure_devices').description,
+      inputSchema: td('configure_devices').inputSchema,
       execute: (input: Record<string, unknown>) => ({
         audio: input.audio_device || 'default',
         video: input.video_device || 'default',

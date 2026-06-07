@@ -1,0 +1,124 @@
+.panel {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  min-width: 260px;
+  transition: box-shadow 0.15s ease;
+}
+
+.panel:hover {
+  box-shadow: rgba(0, 0, 0, 0.3) 0 16px 24px -6px, rgba(0, 0, 0, 0.15) 0 6px 10px -4px;
+}
+
+.panel.dragging {
+  box-shadow: rgba(0, 0, 0, 0.5) 0 20px 30px -8px, rgba(0, 0, 0, 0.25) 0 8px 14px -6px;
+  opacity: 0.95;
+  transition: box-shadow 0.05s ease;
+}
+
+.panel.docked {
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.handle {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 8px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.panel.dragging .handle {
+  cursor: grabbing;
+}
+
+.grip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px 4px 8px;
+  opacity: 0.4;
+  flex-shrink: 0;
+}
+
+.grip span {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.handle:hover .grip {
+  opacity: 0.7;
+}
+
+.collapsedLabel {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-h);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handleActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.handleButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.handleButton:hover {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.content {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

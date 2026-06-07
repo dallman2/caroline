@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3.1: Testing Gap Closure — Phase 8 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="8" data-sprint="3.1" data-status="completed">
+
+<header>
+  <h1>Sprint 3.1: Testing Gap Closure</h1>
+  <div class="meta">
+    <span>Phase: 8</span>
+    <span>Sprint: 3.1</span>
+    <span>Depends on: Sprints 0–3</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Close the testing gaps identified in the Phase 8 test coverage audit. The audit found that 48% of sprint verification criteria are uncovered by tests, with critical gaps in integration testing, frontend consumer logic, SSE peer event handling, and transcript diarization rendering. This sprint adds the missing tests to bring coverage to an acceptable level.</p>
+</section>
+
+<section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>A post-implementation audit of all 29 sprint verification criteria across Sprints 0–3 found:</p>
+<ul>
+<li><strong>11 criteria (38%) fully covered</strong> — mostly backend unit tests for PresenceService, SseService, WebRtcService.</li>
+<li><strong>4 criteria (14%) partially covered</strong> — assertions exist but are incomplete (e.g., route integration tests only cover happy paths).</li>
+<li><strong>14 criteria (48%) uncovered</strong> — no tests exist for frontend consumer methods, SSE peer event handling, TranscriptSidebar diarization, error paths, or multi-participant integration flows.</li>
+</ul>
+<p>The 4 critical gaps involve scenarios that could silently break in production: the full multi-participant flow across service boundaries, frontend remote media consumption, SSE peer event dispatch into consume logic, and transcript speaker attribution rendering. Closing them eliminates regression risk for the core value proposition of Phase 8.</p>
+</section>
+
+<section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><strong>Integration test</strong> (critical): Full multi-participant flow — produce → signal → discover → consume → cleanup across 2+ mocked participants</li>
+<li><strong>Frontend consumer tests</strong> (critical): <code>consumeRemoteProducer()</code> call, track callback fire, SSE peer event handler responses</li>
+<li><strong>TranscriptSidebar tests</strong> (critical): Speaker → display name resolution, “You” detection, fallback labels</li>
+<li><strong>Consumer error paths</strong> (high): Producer-not-found on <code>POST /consume</code>, error response shape</li>
+<li><strong>Cleanup assertions</strong> (high): <code>MediaService.stop()</code> closes remote consumers; <code>RecvTransport</code> creation assertion</li>
+<li><strong>Presence stress test</strong> (high): Rapid join/leave cycle stability</li>
+<li><strong>Speaker field round-trip</strong> (high): Redis message → SSE broadcast preserves <code>speaker</code></li>
+<li><strong>Audio worker speaker field</strong> (high): <code>emitChunk</code> includes <code>speaker</code> in Redis publish and XADD</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>Real-browser E2E tests (audio/video playback verification requires manual testing with Google accounts)</li>
+<li>3+ participant stress testing (medium priority, deferred)</li>
+<li>Producer race condition tests (medium priority, deferred)</li>
+<li>Cross-lobby consumer isolation tests (low priority, deferred)</li>
+<li>SSE disconnect mid-broadcast tests (low priority, deferred)</li>
+</ul>
+</section>
+
+<section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Backend tests</strong>: Vitest + Supertest (existing), mocked mediasoup via vi.fn() (existing pattern from <code>webrtc.service.test.ts</code>), mocked Redis via ioredis mock (existing pattern from <code>transcription-pipeline.test.ts</code>), <code>createApp()</code> DI (existing pattern from <code>distiller-pipeline.test.ts</code>).</li>
+<li><strong>Frontend tests</strong>: Vitest + React Testing Library (existing), mocked <code>mediasoup-client</code> Device (existing pattern from <code>TranscriptionService.test.ts</code>), mocked <code>EventSource</code> (from <code>setup.ts</code> global mock), mocked <code>axios</code> (existing pattern).</li>
+<li><strong>Audio worker tests</strong>: Vitest, mocked Redis (ioredis mock), mocked AssemblyAI provider.</li>
+<li><strong>No new dependencies</strong>.</li>
+</ul>
+</section>
+
+<section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+
+<h3 id="backend-integration-test">1. Backend Multi-Participant Integration Test</h3>
+<ol>
+<li data-task-id="1.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.1 — Create multi-participant.integration.test.ts</strong>
+    <data data-files="apps/backend/src/multi-participant.integration.test.ts"></data>
+    <p>End-to-end integration test using <code>createApp()</code> with mocked services. Flow: (1) Register SSE client for User B. (2) Create transport for User A and produce audio. (3) Assert that <code>peer-producer</code> SSE broadcast fires for B with correct producerId/kind/userId and excludes A. (4) User B calls <code>GET /producers</code> and sees A’s producer. (5) User B calls <code>POST /consume</code> and receives consumer metadata. (6) Close A’s producer → assert <code>peer-producer-closed</code> broadcast fires. (7) Close A’s last transport → assert <code>peer-left</code> broadcast fires. (8) Assert B’s consumer is closed after peer-left.</p>
+    <p>Mocks all mediasoup internals (existing pattern from <code>webrtc.service.test.ts</code>) and Redis (existing pattern from <code>transcription-pipeline.test.ts</code>). Uses real <code>WebRtcService</code>, <code>PresenceService</code>, and <code>SseService</code> wired through <code>createApp()</code>.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="frontend-consumer-tests">2. Frontend Consumer &amp; SSE Handler Tests</h3>
+<ol>
+<li data-task-id="2.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.1 — Test consumeRemoteProducer() calls POST /consume and fires track callback</strong>
+    <data data-files="apps/web/src/services/transcription/TranscriptionService.test.ts"></data>
+    <p>Extend existing test file. After <code>service.start()</code> completes, assert that <code>createRecvTransport</code> was called on the Device mock. Then call <code>service.consumeRemoteProducer('prod-1', 'video', 'user-b')</code>. Verify: (a) <code>axios.post</code> was called with path containing <code>/consume</code>, (b) the <code>onRemoteVideoTrack</code> callback fires with the track and userId. Also verify the consumer is added to <code>remoteConsumers</code> by checking the side effect on <code>onRemoteParticipants</code>.</p>
+  </div>
+</li>
+<li data-task-id="2.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.2 — Test SSE peer event handlers dispatch correctly</strong>
+    <data data-files="apps/web/src/services/transcription/TranscriptionService.test.ts"></data>
+    <p>After <code>start()</code>, access the mocked EventSource instance via <code>EventSourceMock.instances[0]</code>. Fire a <code>peer-producer</code> event with <code>{ producerId: 'prod-1', kind: 'audio', userId: 'user-b' }</code>. Assert that <code>consumeRemoteProducer</code> (spied) is called with those arguments. Fire a <code>peer-producer-closed</code> event and assert the consumer is removed. Fire a <code>peer-left</code> event and assert all consumers for that user are closed.</p>
+  </div>
+</li>
+<li data-task-id="2.3">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.3 — Test MediaService.stop() cleans up remote consumers</strong>
+    <data data-files="apps/web/src/services/transcription/TranscriptionService.test.ts"></data>
+    <p>After <code>start()</code>, pre-populate <code>remoteConsumers</code> with 2 mocked consumers (each with a <code>close: vi.fn()</code>). Call <code>stop()</code>. Assert that both consumers’ <code>close()</code> was called. Assert that <code>remoteConsumers</code> map is empty. Assert that <code>knownProducerIds</code> set is empty. Assert that <code>remoteParticipantMap</code> is empty.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="transcript-sidebar-tests">3. TranscriptSidebar Component Tests</h3>
+<ol>
+<li data-task-id="3.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 3.1 — Create TranscriptSidebar.test.tsx</strong>
+    <data data-files="apps/web/src/components/lobby/TranscriptSidebar.test.tsx"></data>
+    <p>Tests: (a) Own utterances show <code>[You]</code> tag when <code>speaker === userId</code>. (b) Remote utterances with display name in <code>participantNames</code> show <code>[Alice]</code>. (c) Remote utterances without display name show fallback <code>[Participant abc3]</code> (userId truncated to 8 chars). (d) Multiple entries interleaved — own + remote + own + another remote — each with correct tag. (e) <code>participantNames</code> prop is optional — component renders with <code>userId</code> comparisons only when map not provided. (f) Empty transcript array shows “Waiting for audio” message. (g) Non-final (interim) entry renders with ellipsis and reduced opacity.</p>
+    <p>Uses React Testing Library <code>render</code> with minimal props. No tldraw, Automerge, or mediasoup mocks needed — pure presentational component test.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="consumer-error-paths">4. Consumer Error Path Tests (Backend)</h3>
+<ol>
+<li data-task-id="4.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 4.1 — Test POST /consume error when producer not found</strong>
+    <data data-files="apps/backend/src/consumers.test.ts apps/backend/src/services/webrtc.service.test.ts"></data>
+    <p>In <code>webrtc.service.test.ts</code>: add <code>it('throws when producer is not found on router')</code> — create transport, attempt <code>consume(transportId, 'nonexistent-producer', rtpCaps)</code>, assert error is thrown. In <code>consumers.test.ts</code>: mock <code>webrtcService.consume</code> to throw <code>Error('Producer nonexistent not found')</code>, send <code>POST /consume</code>, assert response is 500 with <code>{ error: 'Producer nonexistent not found' }</code>.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="presence-stress-test">5. PresenceService Stress Test</h3>
+<ol>
+<li data-task-id="5.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 5.1 — Test rapid join/leave cycle stability</strong>
+    <data data-files="apps/backend/src/services/presence.service.test.ts"></data>
+    <p>Add <code>it('handles rapid join/leave cycles without state drift')</code>. Loop 5 iterations: <code>registerTransport('lobby-1', 'user-a', 't-N')</code> → <code>removeTransport('t-N')</code>. After loop: assert <code>getParticipantCount('lobby-1')</code> is 0. Assert <code>broadcastPeerJoined</code> was called exactly 5 times (once per first transport). Assert <code>broadcastPeerLeft</code> was called exactly 5 times (once per last transport). Assert no duplicate broadcasts within a single cycle iteration.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="speaker-round-trip">6. Speaker Field Round-Trip Test</h3>
+<ol>
+<li data-task-id="6.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 6.1 — Test Redis utterance → SSE broadcast preserves speaker</strong>
+    <data data-files="apps/backend/src/transcription-pipeline.test.ts"></data>
+    <p>Extend existing test. Simulate a Redis <code>transcription:utterance</code> message with a JSON payload containing <code>{ text: 'hello', confidence: 0.99, participantId: 'user-a', speaker: 'user-a', lobbyId: 'test-lobby', timestamp: 1234567890, isFinal: true }</code>. Parse it through the <code>RedisUtterance</code> interface (defined in <code>transcription.service.ts</code>). Assert that <code>sseService.broadcastUtterance</code> was called with a <code>TranscriptionEvent</code> containing <code>speaker: 'user-a'</code> and <code>participantId: 'user-a'</code>.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="audio-worker-speaker">7. Audio Worker Speaker Field Test</h3>
+<ol>
+<li data-task-id="7.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 7.1 — Create audio worker emitChunk test</strong>
+    <data data-files="apps/audio-worker/src/TranscriptionManager.test.ts"></data>
+    <p>New test file for the audio worker. Mock AssemblyAI provider to return <code>[{ text: 'hello', confidence: 0.99, participantId: 'user-a', speaker: 'user-a', lobbyId: 'lobby-1', timestamp: 1234567890, isFinal: true }]</code>. Call <code>emitChunk()</code> or simulate its execution. Assert that <code>redis.publish</code> was called with a JSON payload that deserializes to include <code>speaker: 'user-a'</code>. Assert that <code>redis.xadd</code> was called with field <code>'speaker', 'user-a'</code>.</p>
+    <p>Mock strategy: Mock ioredis (existing pattern from backend tests), mock AssemblyAIProvider to return a controlled utterance, create TranscriptionManager instance, set up an active session directly on the internal map, call the private <code>emitChunk</code> method (use <code>as any</code> cast to access private method in test).</p>
+  </div>
+</li>
+</ol>
+
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li>
+  <input type="checkbox">
+  <span>Integration test <code>multi-participant.integration.test.ts</code> passes — full produce → consume → cleanup cycle</span>
+  <code>pnpm --filter @caroline/backend test --run</code>
+</li>
+<li>
+  <input type="checkbox">
+  <span><code>consumeRemoteProducer()</code> fires <code>onRemoteVideoTrack</code> callback with correct track and userId</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>SSE <code>peer-producer</code> event triggers <code>consumeRemoteProducer()</code>; <code>peer-left</code> triggers consumer cleanup</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span><code>MediaService.stop()</code> closes all remote consumers and clears all maps</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>TranscriptSidebar shows <code>[You]</code>, <code>[Alice]</code>, and fallback <code>[Participant]</code> tags correctly</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span><code>POST /consume</code> returns 500 when producer not found</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Rapid join/leave cycle (5x) does not leak state or produce duplicate broadcasts</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Redis utterance → SSE broadcast preserves <code>speaker</code> field</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Audio worker <code>emitChunk</code> includes <code>speaker</code> in both Redis publish and XADD</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>No regressions: all 134 existing tests pass, typecheck clean, lint clean</span>
+  <code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code>
+</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 8</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.1</span>
+</nav>
+
+</article>
+
+</body>
+</html>

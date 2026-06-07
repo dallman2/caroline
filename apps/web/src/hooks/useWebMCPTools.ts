@@ -30,6 +30,9 @@ interface WebMCPToolsOptions {
   onSetLanguage: (lang: string) => void;
   onSetColorMode: (mode: string) => void;
   onToggleSnip: () => boolean;
+  onToggleVideo: () => boolean;
+  panelStates: () => Array<{ title: string; dockSide: string | null; collapsed: boolean; visible: boolean }>;
+  distillerActions: () => Array<{ id: string; type: string; description: string; timestamp: number; patchId: string }>;
   editor: Editor | null;
   automergeState: () => Record<string, unknown>;
   distillerQueue: () => Array<string>;
@@ -58,6 +61,9 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     onSetLanguage,
     onSetColorMode,
     onToggleSnip,
+    onToggleVideo,
+    panelStates,
+    distillerActions,
     editor,
     automergeState,
     distillerQueue,
@@ -79,6 +85,18 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
           name: '',
           participantCount: 0,
           muted: muteStatus.muted,
+        }),
+      });
+    }
+
+    {
+      const d = def('get_panel_state');
+      tools.push({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+        execute: () => ({
+          panels: panelStates(),
         }),
       });
     }
@@ -191,6 +209,19 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     }
 
     {
+      const d = def('toggle_video');
+      tools.push({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+        execute: () => {
+          const active = onToggleVideo();
+          return { active };
+        },
+      });
+    }
+
+    {
       const d = def('get_canvas_shapes');
       tools.push({
         name: d.name,
@@ -198,10 +229,12 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         inputSchema: d.inputSchema,
         execute: () => {
           const tldrawStore = store as {
-            getAllRecords?: () => Array<{ id: string; typeName: string; props?: Record<string, unknown> }>;
+            allRecords?: () => Iterable<{ id: string; typeName: string; props?: Record<string, unknown> }>;
+            getRecord?: (id: string) => { id: string; typeName: string; props?: Record<string, unknown>; meta?: Record<string, unknown> } | null;
           };
-          if (tldrawStore.getAllRecords) {
-            const records = tldrawStore.getAllRecords();
+          // tldraw v3.15.x uses allRecords() (iterator), not getAllRecords()
+          if (tldrawStore.allRecords) {
+            const records = Array.from(tldrawStore.allRecords());
             const shapes = records
               .filter((r) => r.typeName === 'shape')
               .map((r) => ({
@@ -308,9 +341,47 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
-        execute: () => ({
-          actions: [],
-        }),
+        execute: (input: Record<string, unknown>) => {
+          const actions = distillerActions();
+          const limit = (input.limit as number) || actions.length;
+          return { actions: actions.slice(-limit) };
+        },
+      });
+    }
+
+    {
+      const d = def('play_test_audio');
+      tools.push({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+        execute: async (input: Record<string, unknown>) => {
+          const url = input.url as string;
+          const audioCtx = new AudioContext();
+          const response = await fetch(url);
+          if (!response.ok) {
+            audioCtx.close();
+            return { success: false, duration: 0, message: `Failed to fetch audio: HTTP ${response.status}` };
+          }
+          const arrayBuffer = await response.arrayBuffer();
+          let audioBuffer: AudioBuffer;
+          try {
+            audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+          } catch {
+            audioCtx.close();
+            return { success: false, duration: 0, message: 'Failed to decode audio — file may not be a valid WAV' };
+          }
+          await audioCtx.resume();
+          const source = audioCtx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.loop = false;
+          source.connect(audioCtx.destination);
+          source.onended = () => {
+            audioCtx.close();
+          };
+          source.start();
+          return { success: true, duration: audioBuffer.duration, message: 'Audio playback started' };
+        },
       });
     }
 
@@ -381,7 +452,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
   }, [
     lobbyId, store, muteStatus, isAudioMuted, transcripts,
     onToggleMute, onInitiateGlobalMute, onRequestUnmute, onConsent,
-    onSetMode, onSetLanguage, onSetColorMode, onToggleSnip,
+    onSetMode, onSetLanguage, onSetColorMode, onToggleSnip, onToggleVideo,
+    panelStates, distillerActions,
     editor, automergeState, distillerQueue, lobbyMetrics, isDebug,
   ]);
 

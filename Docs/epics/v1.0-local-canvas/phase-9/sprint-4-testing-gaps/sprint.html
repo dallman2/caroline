@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Testing Gap Closure — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="4" data-status="completed">
+
+<header>
+  <h1>Sprint 4: Testing Gap Closure</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Sprints 9.0–9.3 (all Phase 9 implementation)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Close the testing gaps opened by Phase 9's new surfaces. Three critical subsystems have zero test coverage (<code>useDrag</code>, <code>DockContext</code>, <code>MediaService</code> video methods), and several integration surfaces are covered only by static smoke tests that don't exercise behavior (FloatingPanel drag/dock, LobbyView control wiring, TranscriptSidebar mute bar, <code>useTranscription.toggleVideo</code>). This sprint adds isolated unit tests and behavioral integration tests for all Phase 9 deliverables.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 9 introduced a custom drag-and-dock SDK (Sprint 0), restructured the lobby layout (Sprint 1), consolidated navigation into the header (Sprint 2), and redesigned media controls (Sprint 3). The test suite grew from 63 to 85 tests across 20 files, but a post-implementation audit revealed that the most complex logic in the system — pointer-event-driven drag, proportional dock-zone stacking, video producer lifecycle, and the new prop-wiring surface — has either zero or smoke-only coverage.</p>
+  <p>The audit ranked 11 testing gaps. This sprint covers the 6 highest-priority items (critical + high). The remaining 5 (medium + low) are noted in the out-of-scope section for a follow-up sprint or incremental hardening.</p>
+  <p>All tests use the existing Vitest + React Testing Library + jsdom substrate. Mock pointer events are simulated via <code>new PointerEvent(...)</code> with <code>fireEvent</code>. The MediaService test uses a mock pattern consistent with the existing <code>TranscriptionService.test.ts</code>.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <h3>In-Scope</h3>
+  <ul>
+    <li><strong>useDrag unit tests</strong> — Pointer event simulation (pointerdown → pointermove → pointerup), boundary clamping at all four viewport edges, dock→float transition on drag-start when panel is docked, position finalization to React state, coordinate math correctness. 0 existing tests → target ~10 tests.</li>
+    <li><strong>DockContext unit tests</strong> — Layout computation: proportional vertical splitting when 2 panels dock same side, collapsed panel shrinks to 40px and expanded panel fills remainder, register/unregister lifecycle, viewport resize recalculation. 0 existing tests → target ~8 tests.</li>
+    <li><strong>MediaService video method tests</strong> — <code>stopVideo()</code> closes producer, stops tracks, nulls stream, fires callbacks; <code>startVideo()</code> calls <code>captureVideo()</code>; <code>isVideoActive</code> getter returns correct state. Mock <code>getUserMedia</code>, <code>mediasoup</code> producer. 0 existing tests → target ~5 tests.</li>
+    <li><strong>FloatingPanel behavioral tests</strong> — Drag panel from center to near left edge → verify dock snap; drag out of dock → verify undock; render two panels docked left → verify vertical stacking (DOM positions don't overlap); click panel → z-index increments; unmount → window event listeners removed. Existing 9 tests are static smoke only. Target ~6 new behavioral tests.</li>
+    <li><strong>LobbyView control wiring test</strong> — Verify <code>ParticipantsSidebar</code> receives the 14 new control props (isMuted, onToggleMute, isVideoOn, onToggleVideo, camera props, etc.); verify <code>TranscriptSidebar</code> receives <code>globalMuteStatus</code> instead of removed props. Update the existing LobbyView smoke test to cover these assertions.</li>
+    <li><strong>TranscriptSidebar GlobalMuteStatus tests</strong> — Render with <code>globalMuteStatus.muted=true</code> → verify inline banner appears with consent count; <code>globalMuteStatus.awaitingConsent=true</code> → "CONSENT" button renders; <code>globalMuteStatus.isCurrentUserInitiated</code> → "Request" button hidden. Empty state text shows "Paused" vs "Waiting for audio...".</li>
+    <li><strong>useTranscription toggleVideo tests</strong> — State transitions: initial <code>isVideoOn=false</code>, <code>onVideoStream(stream)</code> → <code>isVideoOn=true</code>, <code>toggleVideo()</code> → <code>isVideoOn=false</code>, <code>toggleVideo()</code> again → <code>isVideoOn=true</code>. Error path: <code>startVideo()</code> rejection doesn't crash.</li>
+  </ul>
+
+  <h3>Out-of-Scope</h3>
+  <ul>
+    <li>VideoControls permission-denial error UI state (medium priority — the error path isn't plumbed from MediaService to the component yet).</li>
+    <li>FloatingPanel portal lifecycle leak test (medium — the unmount-mid-drag window listener leak requires a specific race condition to test).</li>
+    <li>Header/DashboardView CREATE flow end-to-end test (low — pre-existing gap, not Phase 9 specific).</li>
+    <li>ParticipantsSidebar assertion that MediaControls/VideoControls render inside it (low — implicit from prop passing).</li>
+    <li>Visual regression tests, Playwright E2E, or browser compatibility testing.</li>
+  </ul>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Test framework</strong>: Vitest (v4.x), React Testing Library, jsdom environment.</li>
+    <li><strong>Event simulation</strong>: <code>new PointerEvent(type, init)</code> + <code>fireEvent(node, event)</code>. Mock <code>setPointerCapture</code> and <code>releasePointerCapture</code> on element prototypes.</li>
+    <li><strong>Media mocks</strong>: <code>navigator.mediaDevices.getUserMedia</code> → returns mock stream with mock tracks; <code>mediasoup-client</code> Device/Transport/Producer mocks (existing patterns in <code>TranscriptionService.test.ts</code>).</li>
+    <li><strong>Hook testing</strong>: <code>@testing-library/react</code> <code>renderHook</code> from <code>@testing-library/react</code> (bundled with RTL).</li>
+    <li><strong>No new dependencies</strong>.</li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. useDrag Unit Tests</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Pointer event simulation harness</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Create a test harness for the <code>useDrag</code> hook using <code>renderHook</code>. Mock <code>HTMLDivElement.prototype.setPointerCapture</code> and <code>releasePointerCapture</code>. Provide a mock panel element via a ref. Set <code>window.innerWidth</code> and <code>window.innerHeight</code> to known values (e.g., 1440x900). Create helper <code>simulatePointerDown(clientX, clientY)</code>, <code>simulatePointerMove(clientX, clientY)</code>, <code>simulatePointerUp(clientX, clientY)</code> that fire <code>PointerEvent</code> on the window.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Drag initiation and position tracking</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Test: pointerdown at (200, 200) with panel at (100, 100) → <code>dragRef.current</code> is populated with correct start values. Test: pointermove to (300, 300) → panel's <code>style.left</code> is updated to <code>200px</code> and <code>style.top</code> to <code>200px</code> (delta applied). Test: pointerup → <code>isDragging</code> returns <code>false</code>, position state reflects final coordinates.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3 — Boundary clamping</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Test: panel width=320, viewport=1440, drag to clientX=1500 → clamped to 1440-320-1=1119. Test: drag to clientX=-50 → clamped to 0. Test: drag to clientY=0 → clamped to <code>HEADER_HEIGHT</code> (56). Test: drag to clientY=1000 (viewport 900) → clamped to 900-<code>panelHeight</code>-1. Verify boundary clamping happens on every pointermove, not just on release.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4 — Dock→float transition on drag-start</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Test: panel is in docked state (<code>isDocked=true</code>, <code>dockSide='left'</code>) with panel positioned at left:0. pointerdown on handle → <code>isDocked</code> becomes false, <code>dockSide</code> becomes null, panel's <code>style.left</code> is set to a floating position near the edge. Test: docked right → floats near right edge on drag-start.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5 — setPointerCapture and release</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Test: pointerdown calls <code>setPointerCapture</code> on the handle element with the correct pointerId. Test: pointerup calls <code>releasePointerCapture</code>. Test: if <code>releasePointerCapture</code> throws, the error is caught silently (check no uncaught exception).</p>
+      </div>
+    </li>
+    <li data-task-id="1.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.6 — setPosition and setDocked control APIs</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/useDrag.test.ts"></data>
+        <p>Test: <code>setPosition({ x: 400, y: 300 })</code> → <code>result.current.position</code> updates. Test: <code>setDocked(true, 'right')</code> → <code>isDocked=true, dockSide='right'</code>. Test: <code>setDocked(false)</code> → <code>isDocked=false, dockSide=null</code>. Test: <code>undock()</code> → <code>isDocked=false, dockSide=null</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. DockContext Unit Tests</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Single panel layout</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/DockContext.test.tsx"></data>
+        <p>Test: register one expanded panel docked left → <code>getLayout(id)</code> returns <code>{ top: HEADER_HEIGHT, height: viewportHeight - HEADER_HEIGHT }</code>. Test: the panel's <code>dockedPanelCount('left')</code> returns 1. Test: unregister → <code>dockedPanelCount('left')</code> returns 0, <code>getLayout(id)</code> returns null.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Two panels vertical stacking</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/DockContext.test.tsx"></data>
+        <p>Test: register two expanded panels docked left (A then B). <code>getLayout('A')</code> → top=256, height=322 (viewport 900, header 56, available 844, split 2 ways = 422 each). <code>getLayout('B')</code> → top=678, height=322? Actually verify: A: { top: 56, height: 422 }, B: { top: 478, height: 422 }. Test: both docked right produce same layout with right-side registration. Test: one left, one right → each gets full height independently.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3 — Collapse interaction with stacking</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/DockContext.test.tsx"></data>
+        <p>Test: register panels A and B docked left, both expanded. Re-register B as collapsed → A expands to fill the available space minus B's 40px handle. <code>getLayout('A')</code> → height = 804 (844 - 40). <code>getLayout('B')</code> → height = 40, top = 860 (56 + 804). Test: re-register B as expanded again → heights revert to split.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4 — Register and unregister lifecycle</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/DockContext.test.tsx"></data>
+        <p>Test: register A, register B, unregister A → B gets full height. Test: unregister B → dockedPanelCount returns 0. Test: re-register A after unregister → A gets full height again. Test: register same id twice → second registration overwrites first (idempotent).</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5 — Viewport resize recalculation</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/DockContext.test.tsx"></data>
+        <p>Test: register panel, verify layout at 900px viewport height. Change <code>window.innerHeight</code> to 700, call <code>getLayout</code> again → heights recalculated proportionally. Test: layout cache invalidates on viewport dimension change (ref-based cache check).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. MediaService Video Method Tests</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — stopVideo cleans up all video state</strong>
+        <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+        <p>Test: create MediaService with mock video producer, track, and stream. Call <code>stopVideo()</code> → assert <code>videoProducer.close()</code> was called, <code>videoTrack.stop()</code> was called, all tracks in <code>videoStream</code> were stopped, <code>videoStream</code> is null, <code>videoTrack</code> is null, <code>videoProducer</code> is null. Test: <code>isVideoActive</code> returns <code>false</code> after <code>stopVideo()</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2 — stopVideo fires onVideoStream callback with null</strong>
+        <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+        <p>Test: register callback via <code>onVideoStream(fn)</code>. Call <code>stopVideo()</code> → assert callback was called with <code>null</code>. This verifies the downstream state update in <code>useTranscription</code> (setVideoStream(null), setIsVideoOn(false)).</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3 — startVideo calls captureVideo</strong>
+        <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+        <p>Test: spy on private <code>captureVideo</code> (access via prototype or expose indirectly). Call <code>startVideo()</code> → verify <code>getUserMedia</code> is called with video constraints, a producer is created on the transport, and <code>onVideoStream</code> callback fires with the stream. Keep it lightweight — verify the method is callable and doesn't throw, rather than full mediasoup integration.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4 — stopVideo is idempotent</strong>
+        <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+        <p>Test: call <code>stopVideo()</code> twice with no errors. Verify that calling <code>stopVideo()</code> when <code>videoProducer</code> is already null doesn't throw. Verify <code>isVideoActive</code> returns <code>false</code> both times.</p>
+      </div>
+    </li>
+    <li data-task-id="3.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5 — startVideo failure is non-fatal</strong>
+        <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+        <p>Test: mock <code>getUserMedia</code> to reject with <code>NotAllowedError</code>. Call <code>startVideo()</code> → error is caught by <code>captureVideo</code>'s try/catch, <code>isVideoActive</code> still returns <code>false</code>. No uncaught exception propagates. (This tests the "camera denied" path at the service level.)</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. FloatingPanel Behavioral Tests</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — Drag + dock snap integration</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/FloatingPanel.test.tsx"></data>
+        <p>Extend existing FloatingPanel smoke test with a behavioral test: render single FloatingPanel (defaultDockSide=null), simulate pointerdown on handle at viewport center, pointermove leftward, pointerup within DOCK_SNAP_THRESHOLD (100px) of left edge → panel receives <code>className</code> containing <code>docked</code>. Test the right-edge snap similarly. Test: pointerup beyond threshold → panel stays undocked.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2 — Two-panel stacking layout verification</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/FloatingPanel.test.tsx"></data>
+        <p>Render two FloatingPanels (both defaultDockSide="left") inside DockContextProvider. Assert both receive <code>className</code> containing <code>docked</code>. Assert panel B's <code>style.top</code> is greater than panel A's <code>style.top</code> + panel A's height (i.e., they don't overlap). Use <code>window.innerHeight=900</code> to verify exact layout values.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3 — Z-index increments on click-to-front</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/FloatingPanel.test.tsx"></data>
+        <p>Render two undocked FloatingPanels. Record panel A's initial z-index. Fire pointerdown on panel A's root div (not the handle) → z-index increments by 1. Fire pointerdown on panel B → panel B's z-index is higher than both panels' initial values.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4 — Undock button transitions from docked to floating</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/FloatingPanel.test.tsx"></data>
+        <p>Render a FloatingPanel with <code>defaultDockSide="left"</code>. Assert "Undock panel" button is rendered. Click it → <code>className</code> no longer contains <code>docked</code>, panel's <code>style.left</code> is set to a floating position (not 0).</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.5 — Collapse in docked state preserves dock layout</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/__tests__/FloatingPanel.test.tsx"></data>
+        <p>Render a docked panel. Collapse it → <code>className</code> still contains <code>docked</code>, height shrinks to 40px, content hidden. Expand → height returns to dock zone share, content visible. Verify the DockContext receives the collapsed state update.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. LobbyView Control Wiring &amp; TranscriptSidebar Mute Bar</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1 — LobbyView passes control props to ParticipantsSidebar</strong>
+        <data data-files="apps/web/src/views/LobbyView.test.tsx"></data>
+        <p>Extend the existing LobbyView test: after render, query the floating panel for the <code>ParticipantsSidebar</code> region. Verify key control elements render: the video toggle button (via <code>getByLabelText</code>), the mute button, the language selector. This confirms the 14 new props are wired and the MediaControls/VideoControls are mounted inside the sidebar. Use <code>screen.getByLabelText('Mute')</code> and <code>screen.getByLabelText('Turn Video On')</code> (video starts off in tests since capture fails).</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2 — LobbyView passes globalMuteStatus to TranscriptSidebar</strong>
+        <data data-files="apps/web/src/views/LobbyView.test.tsx"></data>
+        <p>Verify the <code>TranscriptSidebar</code> receives <code>globalMuteStatus</code> instead of the old <code>globalMuted</code> / <code>isMuted</code> / <code>language</code> / <code>onToggleMute</code> props. Assert that <code>screen.queryByText(/Mute All/)</code> inside the transcript panel is null (controls moved to ParticipantsSidebar). Assert the diarization mode toggle still renders.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3 — TranscriptSidebar renders global mute status bar</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.test.tsx"></data>
+        <p>Render <code>TranscriptSidebar</code> with <code>globalMuteStatus={{ muted: true, awaitingConsent: false, initiatorId: 'abc12345', consentedCount: 2, pendingCount: 1, isCurrentUserInitiated: true, hasCurrentUserConsented: true, onRequestUnmute: noop, onConsent: noop }}</code>. Assert "Paused" text renders. Assert <code>by abc12345</code> renders. Assert "CONSENT" and "Request" buttons are NOT rendered (user is initiator + has consented).</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4 — TranscriptSidebar consent / request button visibility</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.test.tsx"></data>
+        <p>Test: <code>awaitingConsent=true</code>, <code>hasCurrentUserConsented=false</code> → "CONSENT" button renders. Click it → <code>onConsent</code> called. Test: <code>awaitingConsent=false</code>, <code>isCurrentUserInitiated=false</code> → "Request" button renders. Click it → <code>onRequestUnmute</code> called. Test: <code>muted=false</code> → no status bar rendered at all.</p>
+      </div>
+    </li>
+    <li data-task-id="5.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.5 — TranscriptSidebar empty state depends on mute status</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.test.tsx"></data>
+        <p>Test: empty transcripts + <code>globalMuteStatus.muted=true</code> → "Paused" renders. Test: empty transcripts + no <code>globalMuteStatus</code> → "Waiting for audio..." renders.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. useTranscription toggleVideo</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1 — isVideoOn state transitions</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.test.ts"></data>
+        <p>Test: initial render → <code>isVideoOn</code> is false. Simulate <code>onVideoStream</code> callback with a mock stream → <code>result.current.isVideoOn</code> becomes true. Call <code>result.current.toggleVideo()</code> → <code>isVideoOn</code> becomes false (stopVideo called). Call <code>toggleVideo()</code> again → <code>isVideoOn</code> becomes true (startVideo called). Mock <code>MediaService.prototype.stopVideo</code> and <code>MediaService.prototype.startVideo</code> to avoid real media captures.</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2 — toggleVideo failure path doesn't crash</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.test.ts"></data>
+        <p>Test: mock <code>startVideo()</code> to reject. Call <code>toggleVideo()</code> → no uncaught exception, <code>isVideoOn</code> remains false (since no stream callback was fired). The <code>.catch(() =&gt; {})</code> in the implementation silently swallows the error.</p>
+      </div>
+    </li>
+    <li data-task-id="6.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.3 — videoStream and isVideoOn stay in sync</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.test.ts"></data>
+        <p>Test: <code>onVideoStream(null)</code> callback → both <code>videoStream</code> is null and <code>isVideoOn</code> is false. <code>onVideoStream(mockStream)</code> → both <code>videoStream</code> is the mock and <code>isVideoOn</code> is true. This verifies the pairing in the effect: <code>setVideoStream(stream); setIsVideoOn(stream !== null)</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>useDrag</code> tests cover pointer events, boundary clamping, dock→float transition, and control APIs (target: ~10 tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>DockContext</code> tests cover single/multi-panel layout, collapse interaction, register/unregister lifecycle, and viewport resize (target: ~8 tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>MediaService</code> video tests cover stopVideo cleanup, startVideo invocation, callback firing, idempotency, and error path (target: ~5 tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>FloatingPanel</code> behavioral tests cover drag+dock snap, two-panel stacking, z-index, undock, and collapse-in-dock (target: ~6 new tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>LobbyView</code> test verifies control props are wired to ParticipantsSidebar and TranscriptSidebar receives globalMuteStatus</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>TranscriptSidebar</code> tests cover globalMuteStatus rendering, consent/request button visibility, and empty state</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>useTranscription</code> tests cover isVideoOn state transitions, toggleVideo, and videoStream sync (target: ~3 tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm --filter @caroline/web test --run</code> passes all new tests (estimated +30 tests, total ~115)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: Testing Gap Closure</span>
+</nav>
+
+</article>
+
+</body>
+</html>

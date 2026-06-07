@@ -2,11 +2,18 @@ import { test, expect } from '@playwright/test';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:5050';
 
+async function waitForAppReady(page: any) {
+  await page.goto(BASE_URL);
+  await page.waitForFunction(() => {
+    return typeof (document as any).modelContext !== 'undefined'
+      && typeof (document as any).modelContext?.getTools === 'function';
+  }, { timeout: 15000 });
+  await page.waitForTimeout(1000);
+}
+
 test.describe('WebMCP E2E — Deployed Stack Validation', () => {
   test('polyfill is active and provides document.modelContext', async ({ page }) => {
-    await page.goto(BASE_URL);
-    await page.waitForSelector('text=Caroline', { timeout: 15000 });
-    await page.waitForTimeout(2000);
+    await waitForAppReady(page);
 
     const hasModelContext = await page.evaluate(() => {
       return typeof (document as any).modelContext !== 'undefined'
@@ -16,9 +23,7 @@ test.describe('WebMCP E2E — Deployed Stack Validation', () => {
   });
 
   test('declarative authenticate tool is auto-discovered', async ({ page }) => {
-    await page.goto(BASE_URL);
-    await page.waitForSelector('text=Caroline', { timeout: 15000 });
-    await page.waitForTimeout(2000);
+    await waitForAppReady(page);
 
     const tools = await page.evaluate(() => {
       const mc = (document as any).modelContext;
@@ -35,9 +40,7 @@ test.describe('WebMCP E2E — Deployed Stack Validation', () => {
   });
 
   test('authenticate tool triggers OAuth redirect when invoked', async ({ page }) => {
-    await page.goto(BASE_URL);
-    await page.waitForSelector('text=Caroline', { timeout: 15000 });
-    await page.waitForTimeout(2000);
+    await waitForAppReady(page);
 
     const result = await page.evaluate(async () => {
       const mc = (document as any).modelContext;
@@ -52,9 +55,7 @@ test.describe('WebMCP E2E — Deployed Stack Validation', () => {
   });
 
   test('polyfill can register custom tools at runtime', async ({ page }) => {
-    await page.goto(BASE_URL);
-    await page.waitForSelector('text=Caroline', { timeout: 15000 });
-    await page.waitForTimeout(2000);
+    await waitForAppReady(page);
 
     const result = await page.evaluate(() => {
       const mc = (document as any).modelContext;
@@ -77,9 +78,7 @@ test.describe('WebMCP E2E — Deployed Stack Validation', () => {
   });
 
   test('tool list contains authenticate on login page', async ({ page }) => {
-    await page.goto(BASE_URL);
-    await page.waitForSelector('text=Caroline', { timeout: 15000 });
-    await page.waitForTimeout(2000);
+    await waitForAppReady(page);
 
     const toolNames = await page.evaluate(() => {
       const mc = (document as any).modelContext;

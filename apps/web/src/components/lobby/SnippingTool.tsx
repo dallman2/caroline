@@ -1,7 +1,6 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { Editor } from 'tldraw';
 import { promoteCanvasRegion } from '../../services/canvas/promote';
-import styles from './SnippingTool.module.css';
 
 interface SnippingToolProps {
   editor: Editor;
@@ -81,7 +80,7 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
   return (
     <div
       ref={overlayRef}
-      className={styles.overlay}
+      className="absolute inset-0 z-50 cursor-crosshair bg-black/15"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -90,7 +89,7 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
       {bounds && bounds.w >= 10 && bounds.h >= 10 && (
         <>
           <div
-            className={styles.selection}
+            className="absolute border-2 border-dashed border-primary bg-primary/10 pointer-events-none"
             style={{
               left: bounds.x,
               top: bounds.y,
@@ -100,7 +99,7 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
           />
           {dimensions && (
             <div
-              className={styles.dimensions}
+              className="absolute px-2 py-0.5 bg-bg text-text-h text-xs rounded-sm font-mono pointer-events-none"
               style={{
                 left: bounds.x,
                 top: bounds.y - 24,
@@ -109,22 +108,22 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
               {dimensions}
             </div>
           )}
-          <div className={styles.actions}>
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-50">
             <button
-              className={styles.promoteBtn}
+              className="px-5 py-2 bg-primary text-white border-none rounded-md text-sm font-semibold cursor-pointer transition-opacity disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90"
               onClick={handlePromote}
               disabled={promoting}
             >
               {promoting ? 'Promoting...' : 'Promote'}
             </button>
-            <button className={styles.cancelBtn} onClick={handleCancel}>
+            <button className="px-5 py-2 bg-border text-text border border-border rounded-md text-sm cursor-pointer hover:bg-border" onClick={handleCancel}>
               Cancel
             </button>
           </div>
         </>
       )}
       {!dragging && !bounds && (
-        <div className={styles.hint}>
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-text text-sm text-center pointer-events-none">
           Click and drag to select a region of the canvas to promote
         </div>
       )}

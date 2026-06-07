@@ -28,6 +28,21 @@ vi.mock('mediasoup-client', () => {
           produce: vi.fn().mockResolvedValue(mockProducer),
           close: vi.fn(),
         }),
+        createRecvTransport: vi.fn().mockReturnValue({
+          id: 'recv-transport-id',
+          on: (event: string, cb: (...args: unknown[]) => void) => {
+            if (event === 'connect') cb({ dtlsParameters: {} }, () => {}, () => {});
+          },
+          consume: vi.fn().mockResolvedValue({
+            id: 'consumer-id',
+            producerId: 'remote-producer-id',
+            kind: 'video',
+            track: {},
+            close: vi.fn(),
+            on: vi.fn(),
+          }),
+          close: vi.fn(),
+        }),
       };
     })
   };

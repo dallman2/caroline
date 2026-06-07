@@ -1,3 +1,4 @@
+import { stringToRichText } from './rich-text';
 import { ANCHOR_TO_TEXT_ALIGN, DEFAULT_COLOR } from './constants';
 import type { FactoryTextInput, FactoryOutput } from './types';
 
@@ -23,7 +24,6 @@ export function createTextShape(input: FactoryTextInput): FactoryOutput {
     opacity: 1,
     meta: { note: input.note ?? '' },
     props: {
-      text,
       color: input.color ?? DEFAULT_COLOR,
       font,
       textAlign: ANCHOR_TO_TEXT_ALIGN[anchor] ?? 'middle',
@@ -31,6 +31,8 @@ export function createTextShape(input: FactoryTextInput): FactoryOutput {
       scale: input.fontSize ? Math.min(input.fontSize / 16, 2.5) : 1,
       size: input.fontSize ? (input.fontSize <= 16 ? 's' : input.fontSize <= 24 ? 'm' : 'l') : 's',
       w,
+      labelColor: 'black',
+      richText: stringToRichText(text),
     },
   };
 

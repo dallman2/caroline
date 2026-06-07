@@ -44,5 +44,5 @@ test('renders LoginView and handles login redirect', () => {
   fireEvent.click(githubButton);
   expect(AuthService.getLoginUrl).toHaveBeenCalledWith('github');
   
-  (window as any).location = originalLocation;
+  (window as any).location = originalLocation;  
 });

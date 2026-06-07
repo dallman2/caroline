@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Controls Revamp — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="3" data-status="completed">
+
+<header>
+  <h1>Sprint 3: Controls Revamp</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 9.1 (Lobby Layout Overhaul), Sprint 9.2 (Dashboard Cleanup)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Extract mute, volume, and language controls from the <code>TranscriptSidebar</code> footer into a compact <code>MediaControls</code> component attached to the floating participants panel. Add a <code>VideoControls</code> component with a video on/off toggle wired to <code>MediaService.captureVideo()</code>. Move the <code>GlobalMuteBanner</code> into the transcript panel's header area. <code>TranscriptSidebar</code> becomes a pure transcript display. Controls take minimal space — icon buttons with tooltips, 32-36px tall.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Currently, mute, volume, and language controls live in the <code>TranscriptSidebar</code> footer (<code>apps/web/src/components/lobby/TranscriptSidebar.tsx</code>, lines 105-138). This couples media transport controls to the transcript display and consumes significant vertical space (the footer is ~64px tall with volume bar, mute button, and language selector). The <code>GlobalMuteBanner</code> is a separate full-width banner below the header (<code>apps/web/src/components/lobby/GlobalMuteBanner.tsx</code>, 73 lines). Video on/off is currently unimplemented — <code>MediaService</code> has <code>captureVideo()</code> but no UI toggle.</p>
+  <p>With the floating panel layout from Sprint 9.1, the participants panel is the natural home for media controls (mute, video toggle, volume). The global mute state is more transcript-adjacent — it affects whether utterances are captured, so it pairs with the transcript panel. This sprint untangles these concerns and makes controls compact enough to not distract from the whiteboard.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong><code>MediaControls</code> component</strong> — compact horizontal bar (32-36px tall) with icon buttons: individual mute toggle, global-mute-all toggle, compact volume slider (horizontal, ~80px), language selector dropdown. Attaches to the bottom of the floating <code>ParticipantsSidebar</code> as a footer area. Uses tooltips for icon-only buttons.</li>
+      <li><strong><code>VideoControls</code> component</strong> — video on/off toggle button with camera icon. When off, shows a slashed camera icon. Clicking calls <code>MediaService.captureVideo()</code> to start or <code>MediaService.stopVideo()</code> to stop. Includes a compact camera device selector (dropdown) for choosing the video input device. Attaches inline with <code>MediaControls</code> or at the top of the participants panel header.</li>
+      <li><strong>Wire to <code>MediaService</code></strong> — connect mute to <code>toggleMute()</code>, global mute to <code>setGlobalMuteState()</code>, volume to <code>setVolume()</code>, video toggle to <code>captureVideo()</code> / stop. Verify the existing <code>useMute</code> hook provides all needed state.</li>
+      <li><strong>Move <code>GlobalMuteBanner</code> into transcript panel</strong> — the global mute state display and consent controls move into the <code>TranscriptSidebar</code>'s header area (or as a thin banner at the top of the transcript panel). It no longer renders as a full-width banner between the header and the whiteboard.</li>
+      <li><strong>Clean up <code>TranscriptSidebar</code></strong> — remove the entire footer section (mute button, volume bar, language selector). Keep the diarization mode toggle in the header. <code>TranscriptSidebar</code> becomes pure transcript display with a thin header (diarization toggle + global mute status indicator).</li>
+      <li><strong>Language selector placement</strong> — move the language dropdown from the transcript footer into <code>MediaControls</code> (compact select, 24px tall, in the control bar).</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Advanced audio settings (noise suppression, echo cancellation, gain control).</li>
+      <li>Screen sharing controls.</li>
+      <li>Recording controls (start/stop session recording).</li>
+      <li>Hand raise, reaction, or participant moderation buttons.</li>
+      <li>Video preview / picture-in-picture.</li>
+      <li>Audio output device selector (already in SettingsDialog).</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Frontend</strong>: React 19, Tailwind CSS, existing <code>Button</code> component, existing <code>StatusDot</code> component.</li>
+    <li><strong>New components</strong>: <code>MediaControls.tsx</code>, <code>VideoControls.tsx</code>.</li>
+    <li><strong>Components modified</strong>: <code>ParticipantsSidebar.tsx</code>, <code>TranscriptSidebar.tsx</code>, <code>GlobalMuteBanner.tsx</code>, <code>LobbyView.tsx</code>.</li>
+    <li><strong>State / hooks</strong>: <code>useMute</code> (mute status, global mute, consent), <code>useTranscription</code> (volume level, language, media tracks), <code>MediaService</code> (mute/video/capture methods).</li>
+    <li><strong>No new dependencies</strong>.</li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. MediaControls Component</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Create MediaControls component</strong>
+        <data data-files="apps/web/src/components/lobby/MediaControls.tsx"></data>
+        <p>Build a compact horizontal control bar. Props: <code>isMuted: boolean</code>, <code>onToggleMute: () =&gt; void</code>, <code>isGloballyMuted: boolean</code>, <code>onToggleGlobalMute: () =&gt; void</code>, <code>volume: number</code> (0-1), <code>onVolumeChange: (v: number) =&gt; void</code>, <code>language: string</code>, <code>onLanguageChange: (lang: string) =&gt; void</code>, <code>isLoading: boolean</code>. Layout: <code>flex items-center gap-2 px-3 py-1</code>, height 32-36px. Elements left to right: mute mic icon button, global mute icon button, separator, compact horizontal volume slider (<code>&lt;input type="range"&gt;</code>, 60-80px wide, styled with accent color), compact language <code>&lt;select&gt;</code> (24px tall, monospace). All icon buttons: 28x28px, <code>variant="ghost"</code>, tooltip on hover. When <code>isLoading</code>, mute button shows a spinner and is disabled. When muted (individual or global), the mute icon shows a slashed state and uses <code>var(--accent-secondary)</code> (rust) color.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Add language selector to MediaControls</strong>
+        <data data-files="apps/web/src/components/lobby/MediaControls.tsx"></data>
+        <p>Reuse the 10-language list from <code>TranscriptSidebar</code> footer (en, es, fr, de, it, pt, nl, ja, ko, zh). Render as a compact <code>&lt;select&gt;</code> with <code>font-mono text-xs</code>, styled to blend into the control bar. No label — the selected value is self-evident (e.g., "EN"). Width: ~56px.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3 — Add volume slider to MediaControls</strong>
+        <data data-files="apps/web/src/components/lobby/MediaControls.tsx"></data>
+        <p>Replace the vertical volume bar from TranscriptSidebar with a compact horizontal <code>&lt;input type="range" min="0" max="1" step="0.01"&gt;</code>. Style with <code>accent-color: var(--accent)</code> and a thin track (2px height). Width: 64-80px. When muted or globally muted, slide to 0 and disable. Show current volume as a percentage tooltip on the range thumb.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. VideoControls Component</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Create VideoControls component</strong>
+        <data data-files="apps/web/src/components/lobby/VideoControls.tsx"></data>
+        <p>Build a compact video control. Props: <code>isVideoOn: boolean</code>, <code>onToggleVideo: () =&gt; void</code>, <code>cameraDeviceId: string | null</code>, <code>availableCameras: MediaDeviceInfo[]</code>, <code>onCameraChange: (deviceId: string) =&gt; void</code>. Render as an icon button (28x28px, camera icon filled/outlined based on state) with a small dropdown arrow next to it for camera selection. The camera dropdown shows available video input devices (from <code>DeviceContext</code>, refactored in Phase 6 Sprint 4). When video is off, the icon shows a slashed camera and uses muted color. When toggling on, call <code>MediaService.captureVideo()</code> which starts the camera and returns a stream. When toggling off, stop the video track. Handle errors gracefully: if camera permission is denied, show a tooltip "Camera access denied" and keep the toggle in off state.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Wire video toggle to MediaService</strong>
+        <data data-files="apps/web/src/components/lobby/VideoControls.tsx apps/web/src/services/MediaService.ts"></data>
+        <p>Ensure <code>MediaService</code> exposes a clean <code>stopVideo()</code> method (or <code>stopCapture()</code>) that stops the camera track and cleans up the video stream. The existing <code>captureVideo()</code> method (line ~200 in MediaService.ts) receives constraints — pass the selected camera device ID. Wire the toggle: <code>onToggleVideo</code> should call <code>captureVideo({ deviceId: cameraDeviceId })</code> if off, or <code>stopVideo()</code> if on. Store video-on state in a new piece of state in <code>useTranscription</code> (or a lightweight local state in <code>LobbyView</code> lifted up).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. ParticipantsSidebar Integration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — Attach MediaControls and VideoControls to ParticipantsSidebar</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx"></data>
+        <p>Add <code>MediaControls</code> and <code>VideoControls</code> as a footer area within <code>ParticipantsSidebar</code>. Structure: participant tiles in scrollable area, then a fixed footer bar containing <code>VideoControls</code> (left) and <code>MediaControls</code> (right), separated by a thin border-top. The footer is always visible (not scrolled with participants). Accept new props for the control state: <code>isMuted</code>, <code>onToggleMute</code>, <code>isGloballyMuted</code>, <code>onToggleGlobalMute</code>, <code>volume</code>, <code>onVolumeChange</code>, <code>language</code>, <code>onLanguageChange</code>, <code>isMuteLoading</code>, <code>isVideoOn</code>, <code>onToggleVideo</code>, <code>cameraDeviceId</code>, <code>availableCameras</code>, <code>onCameraChange</code>. Pass through without adding internal logic — <code>ParticipantsSidebar</code> remains a display component.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2 — Wire control state from LobbyView to ParticipantsSidebar</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>In <code>LobbyView</code>, derive all control state from existing hooks: <code>useMute</code> provides mute/global-mute status and toggle functions; <code>useTranscription</code> provides volume, language, and loading state; <code>DeviceContext</code> provides camera devices. Create callback wrappers: <code>handleToggleMute</code>, <code>handleToggleGlobalMute</code>, <code>handleVolumeChange</code>, <code>handleLanguageChange</code>, <code>handleToggleVideo</code>. Pass all of these as props down through <code>ParticipantsSidebar</code> to <code>MediaControls</code> and <code>VideoControls</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. TranscriptSidebar Cleanup + GlobalMuteBanner Migration</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — Remove footer controls from TranscriptSidebar</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx"></data>
+        <p>Delete the entire <code>&lt;footer&gt;</code> section (lines containing the volume bar, mute button, and language selector). Remove related props: <code>isMuted</code>, <code>onToggleMute</code>, <code>isGloballyMuted</code>, <code>volume</code>, <code>language</code>, <code>onLanguageChange</code>, <code>isLoading</code>. Keep the header with diarization mode toggle. <code>TranscriptSidebar</code> now takes only: <code>entries: TranscriptEntry[]</code>, <code>participantNames: Map&lt;string, string&gt;</code>, <code>diarizationMode: 'individual' | 'group'</code>, <code>onToggleDiarizationMode</code>, and new props for global mute status display.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2 — Move GlobalMuteBanner into TranscriptSidebar header</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx apps/web/src/components/lobby/GlobalMuteBanner.tsx apps/web/src/views/LobbyView.tsx"></data>
+        <p>Remove <code>GlobalMuteBanner</code> as a standalone component rendered in <code>LobbyView</code>. Instead, render its content as a thin status bar at the top of the <code>TranscriptSidebar</code> content area (below the header). When globally muted: show a compact "Paused" indicator with the consent count ("X/Y Consented") and consent/request-unmute buttons. Use the same logic from <code>GlobalMuteBanner</code> but in a condensed form: 28px tall, fits within the transcript panel width, no full-width banner styling. The <code>GlobalMuteBanner</code> component can be refactored into a <code>GlobalMuteStatus</code> subcomponent that renders inline rather than as a top-level banner.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3 — Clean up LobbyView after banner removal</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Remove the <code>&lt;GlobalMuteBanner /&gt;</code> JSX and its conditional rendering from <code>LobbyView</code>. The props that were passed to <code>GlobalMuteBanner</code> (muteStatus, consent count, etc.) should now be passed to <code>TranscriptSidebar</code> as <code>globalMuteState</code> instead. Remove any layout adjustments that accounted for the banner's height (e.g., <code>top-[calc(3.5rem+2.5rem)]</code> offsets). The canvas and floating layer should now span the full area below the header with no banner gap.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Testing</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1 — MediaControls smoke test</strong>
+        <data data-files="apps/web/src/components/lobby/MediaControls.test.tsx"></data>
+        <p>Vitest + RTL smoke test: (a) renders mute button and calls <code>onToggleMute</code> on click, (b) renders global mute button and calls <code>onToggleGlobalMute</code>, (c) volume slider calls <code>onVolumeChange</code> on input, (d) language selector calls <code>onLanguageChange</code> on change, (e) shows muted state styling when <code>isMuted</code> is true, (f) shows loading spinner when <code>isLoading</code> is true.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2 — VideoControls smoke test</strong>
+        <data data-files="apps/web/src/components/lobby/VideoControls.test.tsx"></data>
+        <p>Vitest + RTL smoke test: (a) renders video toggle button, (b) calls <code>onToggleVideo</code> on click, (c) shows "off" styling when <code>isVideoOn</code> is false, (d) renders camera selector dropdown with available devices.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3 — TranscriptSidebar smoke test (updated)</strong>
+        <data data-files="apps/web/src/components/lobby/TranscriptSidebar.test.tsx"></data>
+        <p>Update existing smoke test: verify (a) no footer controls rendered, (b) diarization mode toggle still works, (c) global mute status bar renders when <code>globalMuteState</code> is provided, (d) transcript entries still render correctly.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4 — ParticipantsSidebar smoke test (updated)</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.test.tsx"></data>
+        <p>Update existing smoke test: verify (a) MediaControls and VideoControls render in footer, (b) participant tiles still render correctly, (c) control callbacks are wired (mock them and verify click handlers).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>MediaControls</code> renders mute, global mute, volume slider, and language selector in a compact horizontal bar (32-36px tall)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Mute button toggles individual mute via <code>useMute</code>; icon and color reflect muted/unmuted state</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Global mute button toggles room-wide mute; shows rust accent color when active</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Volume slider adjusts audio input level; disabled/slid to 0 when muted</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Language selector changes transcription language; compact select shows current language code</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>VideoControls</code> toggle starts/stops camera via <code>MediaService.captureVideo()</code> / <code>stopVideo()</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Camera selector dropdown shows available video input devices and switches active camera</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Video toggle gracefully handles camera permission denial (shows tooltip, stays in off state)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>TranscriptSidebar</code> has no footer controls; is pure transcript display with diarization toggle in header</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Global mute status bar renders inside <code>TranscriptSidebar</code> (not as a standalone banner in LobbyView)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No full-width <code>GlobalMuteBanner</code> between header and whiteboard</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All icon-only buttons have tooltips describing their action</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm --filter @caroline/web test --run</code> passes (all new and updated smoke tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Controls Revamp</span>
+</nav>
+
+</article>
+
+</body>
+</html>

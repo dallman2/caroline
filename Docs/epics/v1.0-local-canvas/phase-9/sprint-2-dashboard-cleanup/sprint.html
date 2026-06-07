@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Dashboard Cleanup + Header Unification — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Dashboard Cleanup + Header Unification</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 9.1 (Lobby Layout Overhaul) — shares Header.tsx and LobbyView.tsx</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Remove the banner bar from the dashboard and unify navigation into the header. The <code>Header</code> component becomes the single source of truth for page context: it shows the current page label ("Dashboard" on /, board ID in lobby), carries the always-visible "Create Lobby" button, and uses the Caroline logo as the sole navigation back to the dashboard (removing the explicit "Dashboard" nav link). The dashboard page becomes a pure card grid with no banner overhead.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The current <code>DashboardView</code> (<code>apps/web/src/views/DashboardView.tsx</code>) has a banner bar at the top containing an "ACTIVE LOBBIES" &lt;h1&gt; and a "+ CREATE NEW LOBBY" button. This consumes vertical space and splits navigation context between the banner and the already-existing <code>Header</code> component. The <code>Header</code> currently has a hardcoded "Dashboard" link in its nav section.</p>
+  <p>The goal is to consolidate: the page title and the create-lobby action both live in the header. The Caroline logo (already a link to <code>/</code>) becomes the canonical way to return to the dashboard — no separate "Dashboard" nav link. This frees the entire dashboard viewport for the lobby card grid. The header must present a visually consistent experience between the dashboard view and the lobby view — the same header bar, same control positions, just a different label in the center.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Remove "Dashboard" nav link from Header</strong> — the Caroline logo (leftmost element, already links to <code>/</code>) is the sole navigation back to the dashboard.</li>
+      <li><strong>Add <code>currentPage</code> prop to Header</strong> — string prop displayed in the center area of the header. Shows <code>"Dashboard"</code> on the dashboard view, shows the board ID (e.g., <code>"Board: abc123"</code>) in the lobby view. Consistent typography and placement between both states.</li>
+      <li><strong>Add <code>onCreateLobby</code> prop to Header</strong> — callback for the "+ CREATE" button. Always visible on the right side of the header (between the page label and the user controls). When not provided (e.g., in lobby view), the button is hidden (the user is already in a lobby).</li>
+      <li><strong>Remove banner bar from DashboardView</strong> — delete the <code>&lt;header&gt;</code> element containing the <code>&lt;h1&gt;</code> and the <code>&lt;Button&gt;</code>. The card grid becomes the sole content of the main area.</li>
+      <li><strong>Visual consistency</strong> — the header must look structurally identical whether on dashboard or lobby. The center text label replaces the current board-ID badge; the right-side "+ CREATE" button replaces the current empty space. The theme toggle, settings gear, user display name, and logout button remain in their existing positions on the far right.</li>
+      <li><strong>Pass props from views</strong> — <code>DashboardView</code> passes <code>currentPage="Dashboard"</code> and <code>onCreateLobby={handleOpenCreate}</code>. <code>LobbyView</code> passes <code>currentPage={'Board: ' + boardId}</code> (no <code>onCreateLobby</code> — button hidden).</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Redesigning <code>LobbyCard</code> component.</li>
+      <li>Dashboard filtering, sorting, or search.</li>
+      <li>Lobby list pagination or infinite scroll.</li>
+      <li>Empty state redesign (when user has no lobbies).</li>
+      <li>User avatar or dropdown menu refactor.</li>
+      <li>Mobile / responsive header variants.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Frontend</strong>: React 19, Tailwind CSS utility classes in <code>Header.tsx</code>.</li>
+    <li><strong>Components affected</strong>: <code>Header.tsx</code>, <code>DashboardView.tsx</code>, <code>LobbyView.tsx</code>.</li>
+    <li><strong>State</strong>: existing hooks unchanged. <code>DashboardView</code> already manages create-lobby dialog state.</li>
+    <li><strong>No new dependencies</strong>.</li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Header Component Changes</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Remove "Dashboard" nav link; logo becomes sole nav</strong>
+        <data data-files="apps/web/src/components/Header.tsx"></data>
+        <p>Delete the <code>&lt;nav&gt;</code> element containing the "Dashboard" <code>&lt;Link to="/"&gt;</code>. The Caroline logo (already a <code>&lt;Link to="/"&gt;</code>) is now the only navigation back to the dashboard. Verify the logo's <code>title</code> attribute or aria-label communicates "Go to Dashboard". Add <code>cursor: pointer</code> and a subtle hover effect to the logo to reinforce it's clickable.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Add currentPage prop with centered label</strong>
+        <data data-files="apps/web/src/components/Header.tsx"></data>
+        <p>Add optional <code>currentPage?: string</code> prop. Render it in the center of the header (the position currently occupied by the board-ID badge). Replace the existing <code>boardId</code>-based badge logic: if <code>currentPage</code> is provided, show it as a subdued text label in the center with consistent typography (<code>font-mono text-sm text-text/70</code>). If not provided, the center is empty. This replaces the current <code>boardId</code> prop — update <code>LobbyView</code> to pass <code>currentPage</code> instead.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3 — Add onCreateLobby prop with "+ CREATE" button</strong>
+        <data data-files="apps/web/src/components/Header.tsx"></data>
+        <p>Add optional <code>onCreateLobby?: () =&gt; void</code> prop. When provided, render a compact "+ CREATE" button in the right section of the header, positioned between the center page label and the user controls (theme toggle, settings, display name, logout). Use the <code>Button</code> component with <code>variant="primary"</code> and <code>size="sm"</code> (or a compact inline style). The button should be <code>type="button"</code> (not submit). When <code>onCreateLobby</code> is not provided (lobby view), the button is not rendered.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4 — Visual consistency: center label vs. current badge style</strong>
+        <data data-files="apps/web/src/components/Header.tsx"></data>
+        <p>The current board-ID badge uses accent-colored text with a distinct style. For the new <code>currentPage</code> label, use a uniform, subdued style that works for both "Dashboard" and "Board: abc123": <code>text-sm tracking-wider uppercase text-text/50 font-mono</code>. No background pill or accent color — just clean, minimal text. This ensures the header looks the same structurally regardless of which page the user is on.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. DashboardView Cleanup</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Remove banner bar from DashboardView</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>Delete the <code>&lt;header className="flex items-center justify-between ..."&gt;</code> element that contains the <code>&lt;h1&gt;ACTIVE LOBBIES&lt;/h1&gt;</code> and the create-lobby <code>&lt;Button&gt;</code>. Also delete the <code>&lt;main&gt;</code> wrapper's top padding (<code>p-8</code> or equivalent) — adjust to a simple padding that gives the card grid breathing room without a banner above it. The create-lobby dialog and its trigger state stay in <code>DashboardView</code> unchanged; only the trigger button moves to the header.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Pass new Header props from DashboardView</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>Update the <code>&lt;Header /&gt;</code> JSX: add <code>currentPage="Dashboard"</code> and <code>onCreateLobby={handleOpenCreateDialog}</code> (where <code>handleOpenCreateDialog</code> is the existing function that opens the create-lobby dialog). Remove the old <code>boardId</code> prop if it was being passed.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3 — Adjust DashboardView layout spacing</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>With the banner gone, the card grid should start closer to the header. Use <code>p-6</code> or <code>p-8</code> on the main content area for comfortable breathing room. The grid should fill the available width: <code>grid grid-cols-[repeat(auto-fill,minmax(18.75rem,1fr))] gap-6</code> (existing pattern, verify it still works). Ensure the page scrolls when cards overflow the viewport.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. LobbyView Header Update</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — Update LobbyView Header props</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Replace the existing <code>boardId={id?.split('-')[0]}</code> prop with <code>currentPage={'Board: ' + id?.split('-')[0]}</code>. Do not pass <code>onCreateLobby</code> (the button should not appear in lobby view). Remove the old <code>boardId</code> prop usage if it was used for anything else in Header.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Testing</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — Update Header smoke test</strong>
+        <data data-files="apps/web/src/components/Header.test.tsx"></data>
+        <p>Update or create a smoke test for <code>Header</code>: (a) renders logo as link to "/", (b) shows <code>currentPage</code> text in center when provided, (c) shows "+ CREATE" button when <code>onCreateLobby</code> prop is provided, (d) does not show "+ CREATE" button when prop is absent, (e) no "Dashboard" nav link present. Mock <code>useAuth</code> and <code>useTheme</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2 — Update DashboardView smoke test</strong>
+        <data data-files="apps/web/src/views/DashboardView.test.tsx"></data>
+        <p>Update the existing <code>DashboardView</code> smoke test: verify (a) no banner bar rendered, (b) Header receives <code>currentPage="Dashboard"</code>, (c) Header receives <code>onCreateLobby</code> callback, (d) card grid renders. Mock <code>useAuth</code> and <code>AuthService</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Header shows "Dashboard" label on the dashboard page; shows "Board: {id}" in a lobby; visually consistent between the two</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>"+ CREATE" button is visible in the header on the dashboard page only; clicking it opens the create-lobby dialog</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No separate "Dashboard" nav link — the Caroline logo is the only dashboard navigation</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Clicking the Caroline logo navigates to "/" (dashboard) from any page</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>DashboardView has no banner bar; card grid starts close to header</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>DashboardView card grid scrolls when cards overflow viewport</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>"+ CREATE" button is not visible in the header when inside a lobby</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm --filter @caroline/web test --run</code> passes (Header, DashboardView smoke tests)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Dashboard Cleanup + Header Unification</span>
+</nav>
+
+</article>
+
+</body>
+</html>

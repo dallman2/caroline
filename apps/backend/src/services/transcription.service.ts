@@ -6,6 +6,26 @@ import * as mediasoup from 'mediasoup';
 import { createInternalClient } from './api.client';
 import * as dns from 'node:dns/promises';
 
+interface RedisUtterance {
+  text: string;
+  confidence: number;
+  participantId: string;
+  speaker: string;
+  lobbyId: string;
+  timestamp: number;
+  isFinal: boolean;
+}
+
+interface RedisUtterance {
+  text: string;
+  confidence: number;
+  participantId: string;
+  speaker: string;
+  lobbyId: string;
+  timestamp: number;
+  isFinal: boolean;
+}
+
 export class TranscriptionService {
   private redis: Redis;
   private workerClient: ReturnType<typeof createInternalClient>;
@@ -27,10 +47,18 @@ export class TranscriptionService {
     sub.on('message', (channel, message) => {
       if (channel === 'transcription:utterance') {
         try {
-          const utterance = JSON.parse(message) as { lobbyId: string; text: string };
-          logger.debug('Received utterance from Redis', { lobbyId: utterance.lobbyId, textLength: utterance.text.length });
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          this.sseService.broadcastUtterance(utterance.lobbyId, utterance as any);
+          const u = JSON.parse(message) as RedisUtterance;
+          logger.debug('Received utterance from Redis', { lobbyId: u.lobbyId, textLength: u.text.length });
+          this.sseService.broadcastUtterance(u.lobbyId, {
+            text: u.text,
+            isFinal: u.isFinal,
+            confidence: u.confidence,
+            participantId: u.participantId,
+            speaker: u.speaker || u.participantId,
+            timestamp: String(u.timestamp),
+            tier: 'cloud-provider',
+            mode: 'per-mic',
+          });
         } catch (e) {
           logger.error('Failed to process utterance from Redis', { error: e as Error, message });
         }

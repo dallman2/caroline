@@ -256,6 +256,7 @@ export class TranscriptionManager {
         'MAXLEN', '~', '10000', 
         '*', 
         'userId', utterance.participantId,
+        'speaker', utterance.speaker,
         'type', 'transcript', 
         'content', utterance.text,
         'timestamp', utterance.timestamp.toString()

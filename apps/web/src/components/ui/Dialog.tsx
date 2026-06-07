@@ -44,19 +44,19 @@ export const Dialog: React.FC<DialogProps> = ({
   };
 
   return (
-    <div className={styles.overlay} onClick={handleOverlayClick}>
-      <div className={styles.dialog} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
-        <div className={styles.header}>
-          <h2 id="dialog-title" className={styles.title}>{title}</h2>
-          <Button variant="ghost" onClick={onClose} iconOnly className={styles.closeButton}>
+    <div className={`${styles.overlay} fixed inset-0 flex items-center justify-center z-50 bg-bg-overlay backdrop-blur-sm animate-fade-in`} onClick={handleOverlayClick}>
+      <div className={`${styles.dialog} bg-bg border border-border rounded-sm shadow-lg w-full max-w-md m-4 flex flex-col relative`} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+          <h2 id="dialog-title" className="m-0 text-xl font-heading -tracking-[0.02em] uppercase">{title}</h2>
+          <Button variant="ghost" onClick={onClose} className="text-xl leading-none">
             ✕
           </Button>
         </div>
-        <div className={styles.content}>
+        <div className="px-6 py-6 font-sans text-text [&_input]:w-full [&_input]:p-3 [&_input]:bg-bg-inset [&_input]:border [&_input]:border-border [&_input]:rounded-sm [&_input]:text-text-h [&_input]:font-mono [&_input]:text-sm [&_input]:transition-colors [&_input]:outline-none [&_input]:focus:border-accent-brand">
           {children}
         </div>
         {footer && (
-          <div className={styles.footer}>
+          <div className="px-6 py-4 border-t border-border flex justify-end gap-3 bg-bg-inset">
             {footer}
           </div>
         )}
