@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTheme } from '../../hooks/useTheme';
 import { type ColorMode } from '../../services/storage.service';
-import styles from './ThemeToggle.module.css';
 
 export const ThemeToggle: React.FC = () => {
   const { colorMode, setColorMode } = useTheme();
@@ -14,12 +13,12 @@ export const ThemeToggle: React.FC = () => {
   ];
 
   return (
-    <div className={styles.container}>
-      <span className={`material-icons ${styles.icon}`}>
+    <div className="flex items-center gap-2 px-3 h-8 bg-bg-inset border border-border rounded-sm transition-all duration-200 hover:bg-border hover:border-accent">
+      <span className="material-icons text-lg text-accent">
         {modes.find(m => m.value === colorMode)?.icon || 'palette'}
       </span>
       <select 
-        className={styles.select}
+        className="bg-transparent border-none text-text-h font-mono text-xs font-semibold uppercase tracking-wider cursor-pointer outline-none pr-2 max-md:hidden [&_option]:bg-bg [&_option]:text-text [&_option]:uppercase"
         value={colorMode}
         onChange={(e) => setColorMode(e.target.value as ColorMode)}
         title="Select Color Mode"

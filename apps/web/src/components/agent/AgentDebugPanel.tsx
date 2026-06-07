@@ -1,7 +1,6 @@
 import React from 'react';
 import type { WebMCPTool } from '@caroline/shared';
 import { getTools } from '../../lib/webmcp';
-import styles from './AgentDebugPanel.module.css';
 
 interface AgentDebugPanelProps {
   automergeState: Record<string, unknown>;
@@ -17,19 +16,19 @@ export const AgentDebugPanel: React.FC<AgentDebugPanelProps> = ({
   const tools: WebMCPTool[] = typeof window !== 'undefined' ? getTools() : [];
 
   return (
-    <div className={styles.panel}>
-      <header className={styles.header}>
-        <h3>AGENT DEBUG INTERFACE</h3>
+    <div className="bg-bg-inset border border-border rounded-lg p-4 max-h-[calc(100vh-4rem)] overflow-y-auto font-mono text-xs">
+      <header className="border-b border-border pb-2 mb-4">
+        <h3 className="m-0 text-accent text-sm tracking-wider">Agent Debug</h3>
       </header>
 
-      <section className={styles.section}>
-        <h4>Registered Tools ({tools.length})</h4>
-        <div className={styles.toolList}>
+      <section className="mb-6">
+        <h4 className="m-0 mb-2 text-text text-xs uppercase tracking-wider">Registered Tools ({tools.length})</h4>
+        <div className="flex flex-col gap-2">
           {tools.map((tool) => (
-            <div key={tool.name} className={styles.toolItem}>
-              <span className={styles.toolName}>{tool.name}</span>
-              <span className={styles.toolDesc}>{tool.description}</span>
-              <code className={styles.toolSchema}>
+            <div key={tool.name} className="p-2 bg-bg rounded-sm">
+              <span className="block text-accent font-semibold mb-1">{tool.name}</span>
+              <span className="block text-text text-[0.7rem] mb-1">{tool.description}</span>
+              <code className="block text-text text-[0.65rem] whitespace-pre-wrap">
                 {JSON.stringify(tool.inputSchema, null, 1)}
               </code>
             </div>
@@ -37,32 +36,32 @@ export const AgentDebugPanel: React.FC<AgentDebugPanelProps> = ({
         </div>
       </section>
 
-      <section className={styles.section}>
-        <h4>Automerge Doc</h4>
-        <pre className={styles.dump}>
+      <section className="mb-6">
+        <h4 className="m-0 mb-2 text-text text-xs uppercase tracking-wider">Automerge Doc</h4>
+        <pre className="bg-bg p-2 rounded-sm text-text text-[0.7rem] whitespace-pre-wrap break-all max-h-80 overflow-y-auto">
           {JSON.stringify(automergeState, null, 2)}
         </pre>
       </section>
 
-      <section className={styles.section}>
-        <h4>Distiller Queue ({distillerQueue.length})</h4>
-        <pre className={styles.dump}>
+      <section className="mb-6">
+        <h4 className="m-0 mb-2 text-text text-xs uppercase tracking-wider">Distiller Queue ({distillerQueue.length})</h4>
+        <pre className="bg-bg p-2 rounded-sm text-text text-[0.7rem] whitespace-pre-wrap break-all max-h-80 overflow-y-auto">
           {distillerQueue.length > 0
             ? distillerQueue.join('\n')
             : '(empty)'}
         </pre>
       </section>
 
-      <section className={styles.section}>
-        <h4>Lobby Metrics</h4>
-        <div className={styles.metricsGrid}>
-          <div className={styles.metric}>
-            <span className={styles.metricLabel}>Active Connections</span>
-            <span className={styles.metricValue}>{lobbyMetrics.connections}</span>
+      <section className="mb-6">
+        <h4 className="m-0 mb-2 text-text text-xs uppercase tracking-wider">Lobby Metrics</h4>
+        <div className="grid grid-cols-2 gap-2">
+          <div className="p-2 bg-bg rounded-sm flex flex-col gap-1">
+            <span className="text-text text-[0.65rem] uppercase">Active Connections</span>
+            <span className="text-accent font-semibold text-xs">{lobbyMetrics.connections}</span>
           </div>
-          <div className={styles.metric}>
-            <span className={styles.metricLabel}>Last Sync</span>
-            <span className={styles.metricValue}>
+          <div className="p-2 bg-bg rounded-sm flex flex-col gap-1">
+            <span className="text-text text-[0.65rem] uppercase">Last Sync</span>
+            <span className="text-accent font-semibold text-xs">
               {lobbyMetrics.lastSync
                 ? new Date(lobbyMetrics.lastSync).toISOString()
                 : 'N/A'}

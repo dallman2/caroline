@@ -106,6 +106,39 @@ const debugStateOutputSchema = {
   },
 };
 
+const panelStateOutputSchema = {
+  type: 'object',
+  properties: {
+    panels: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          dockSide: { type: 'string', enum: ['left', 'right', null] },
+          collapsed: { type: 'boolean' },
+          visible: { type: 'boolean' },
+        },
+      },
+    },
+  },
+};
+
+const videoToggleOutputSchema = {
+  type: 'object',
+  properties: {
+    active: { type: 'boolean' },
+  },
+};
+
+const devicesConfigOutputSchema = {
+  type: 'object',
+  properties: {
+    audio: { type: 'string' },
+    video: { type: 'string' },
+  },
+};
+
 const successOutputSchema = {
   type: 'object',
   properties: {
@@ -123,6 +156,17 @@ export const TOOL_DEFINITIONS: Record<string, ToolDefinition> = {
       properties: {},
     },
     outputSchema: lobbyStateOutputSchema,
+    external: true,
+  },
+
+  get_panel_state: {
+    name: 'get_panel_state',
+    description: 'Query the current dock state and visibility of all floating panels',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+    outputSchema: panelStateOutputSchema,
     external: true,
   },
 
@@ -343,6 +387,20 @@ export const TOOL_DEFINITIONS: Record<string, ToolDefinition> = {
     external: true,
   },
 
+  configure_devices: {
+    name: 'configure_devices',
+    description: 'Select audio and video input devices for the facility',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        audio_device: { type: 'string', description: 'Audio input device ID' },
+        video_device: { type: 'string', description: 'Video input device ID' },
+      },
+    },
+    outputSchema: devicesConfigOutputSchema,
+    external: true,
+  },
+
   terminate_session: {
     name: 'terminate_session',
     description: 'Log out and terminate the current session',
@@ -379,6 +437,38 @@ export const TOOL_DEFINITIONS: Record<string, ToolDefinition> = {
       type: 'object',
       properties: {
         active: { type: 'boolean' },
+      },
+    },
+    external: true,
+  },
+
+  toggle_video: {
+    name: 'toggle_video',
+    description: 'Toggle the video camera on or off',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+    outputSchema: videoToggleOutputSchema,
+    external: true,
+  },
+
+  play_test_audio: {
+    name: 'play_test_audio',
+    description: 'Play a test audio file (WAV) through the browser AudioContext for pipeline validation',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'URL to the WAV audio file to play' },
+      },
+      required: ['url'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        success: { type: 'boolean' },
+        duration: { type: 'number' },
+        message: { type: 'string' },
       },
     },
     external: true,

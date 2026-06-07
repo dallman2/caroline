@@ -1,7 +1,6 @@
 import React from 'react';
 import { Dialog } from '../ui/Dialog';
 import { useAudioDeviceContext } from '../../contexts/AudioDeviceContext';
-import styles from './SettingsDialog.module.css';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -20,24 +19,24 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose 
   } = useAudioDeviceContext();
 
   return (
-    <Dialog isOpen={isOpen} onClose={onClose} title="DEVICE SETTINGS">
+    <Dialog isOpen={isOpen} onClose={onClose} title="Device Settings">
       <form
         data-toolname="configure_devices"
         data-tooldescription="Select audio and video input devices for the facility"
         onSubmit={(e) => e.preventDefault()}
       >
-        <div className={styles.settings}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="audio-device-select">
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <label className="font-mono text-[11px] text-accent uppercase tracking-wider" htmlFor="audio-device-select">
               AUDIO INPUT
             </label>
             {isEnumerating ? (
-              <div className={styles.enumerating}>SCANNING_DEVICES...</div>
+              <div className="font-mono text-[11px] text-text opacity-60 py-2">Scanning...</div>
             ) : (
               <select
                 id="audio-device-select"
                 name="audio_device"
-                className={styles.select}
+                className="w-full text-xs p-2 border border-border bg-bg-inset text-text font-mono rounded-sm cursor-pointer focus:border-accent-brand focus:outline-none"
                 data-toolparamdescription="Audio input device ID"
                 value={selectedDeviceId}
                 onChange={(e) => setSelectedDeviceId(e.target.value)}
@@ -51,17 +50,17 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose 
             )}
           </div>
 
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="video-device-select">
+          <div className="flex flex-col gap-2">
+            <label className="font-mono text-[11px] text-accent uppercase tracking-wider" htmlFor="video-device-select">
               VIDEO INPUT
             </label>
             {isEnumerating ? (
-              <div className={styles.enumerating}>SCANNING_DEVICES...</div>
+              <div className="font-mono text-[11px] text-text opacity-60 py-2">Scanning...</div>
             ) : (
               <select
                 id="video-device-select"
                 name="video_device"
-                className={styles.select}
+                className="w-full text-xs p-2 border border-border bg-bg-inset text-text font-mono rounded-sm cursor-pointer focus:border-accent-brand focus:outline-none"
                 data-toolparamdescription="Video input device ID"
                 value={selectedVideoDeviceId}
                 onChange={(e) => setSelectedVideoDeviceId(e.target.value)}
@@ -74,12 +73,12 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ isOpen, onClose 
               </select>
             )}
             {!isEnumerating && videoDevices.length === 0 && (
-              <div className={styles.noDevices}>NO_VIDEO_DEVICES_DETECTED</div>
+              <div className="font-mono text-[11px] text-aperture-rust py-2">No video devices found</div>
             )}
           </div>
 
           {!isEnumerating && devices.length === 0 && (
-            <div className={styles.noDevices}>NO_AUDIO_DEVICES_DETECTED</div>
+            <div className="font-mono text-[11px] text-aperture-rust py-2">No audio devices found</div>
           )}
         </div>
       </form>

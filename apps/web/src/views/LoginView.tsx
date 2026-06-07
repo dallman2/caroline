@@ -47,50 +47,50 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className={styles.container}>
+    <div className={`${styles.container} min-h-screen flex flex-col items-center justify-center bg-aperture-black p-5 relative overflow-hidden`}>
       <ParticleBackground />
-      <div className={styles.card}>
-        <div className={styles.header}>
-          <h1>Caroline</h1>
+      <div className="relative z-10 w-full max-w-[27.5rem] bg-bg border border-border p-10 shadow-lg flex flex-col gap-8">
+        <div className="text-center">
+          <h1 className="text-5xl m-0 mb-2 leading-tight pt-[0.1em] pb-[0.1em] -tracking-[0.02em] font-bold bg-gradient-to-br from-primary to-accent bg-clip-text text-transparent">Caroline</h1>
         </div>
 
-        <div className={styles.actions}>
+        <div className="flex flex-col gap-3">
           <form
             data-toolname="authenticate"
-            data-tooldescription="Authenticate with the Caroline facility via OAuth"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const form = e.target as HTMLFormElement;
-              const provider = form.authprovider?.value || 'google';
-              handleLogin(provider as 'google' | 'github');
-            }}
+            data-tooldescription="Authenticate with Caroline via OAuth. Supply authprovider (google or github)."
+            onSubmit={(e) => e.preventDefault()}
           >
-            <input type="hidden" name="authprovider" value="google" />
+            <input type="hidden" name="authprovider" value="google" data-toolparamdescription="OAuth provider (google or github)" />
             <Button
               type="submit"
               variant="outline"
-              className={styles.loginBtn}
-              onClick={(e) => {
-                e.preventDefault();
-                handleLogin('google');
-              }}
+              className="w-full h-12 flex items-center justify-center gap-3"
+              onClick={() => handleLogin('google')}
             >
-              <svg className={styles.btnIcon} aria-hidden="true">
+              <svg className="w-5 h-5" aria-hidden="true">
                 <use xlinkHref="/icons.svg#google-icon" />
               </svg>
               Sign in with Google
             </Button>
+          </form>
 
+          <form
+            data-toolname="authenticate"
+            data-tooldescription="Authenticate with Caroline via OAuth. Supply authprovider (google or github)."
+            data-toolautosubmit
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLogin('github');
+            }}
+          >
+            <input type="hidden" name="authprovider" value="github" data-toolparamdescription="OAuth provider (google or github)" />
             <Button
               type="submit"
               variant="outline"
-              className={styles.loginBtn}
-              onClick={(e) => {
-                e.preventDefault();
-                handleLogin('github');
-              }}
+              className="w-full h-12 flex items-center justify-center gap-3"
+              onClick={() => handleLogin('github')}
             >
-              <svg className={styles.btnIcon} aria-hidden="true">
+              <svg className="w-5 h-5" aria-hidden="true">
                 <use xlinkHref="/icons.svg#github-icon" />
               </svg>
               Sign in with GitHub
@@ -98,18 +98,6 @@ export const LoginView: React.FC = () => {
           </form>
         </div>
       </div>
-
-      {/* <footer className={styles.globalFooter}>
-        <div className={styles.copyright}>
-          © 2026 CAROLINE FACILITY. AUTHENTICATION PROTOCOL ACTIVE.
-        </div>
-        <div className={styles.links}>
-          <a href="#">Security</a>
-          <a href="#">Terms</a>
-          <a href="#">Privacy</a>
-          <a href="#">Documentation</a>
-        </div>
-      </footer> */}
     </div>
   );
 };

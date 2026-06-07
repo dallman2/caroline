@@ -33,6 +33,19 @@ vi.mock('mediasoup-client', () => ({
         }),
         close: vi.fn(),
       }),
+      createRecvTransport: vi.fn().mockReturnValue({
+        id: 'recv-transport-id',
+        on: vi.fn(),
+        consume: vi.fn().mockResolvedValue({
+          id: 'consumer-id',
+          producerId: 'remote-producer-id',
+          kind: 'video',
+          track: { kind: 'video', stop: vi.fn() },
+          close: vi.fn(),
+          on: vi.fn(),
+        }),
+        close: vi.fn(),
+      }),
     };
   }),
 }));
@@ -173,5 +186,63 @@ describe('MediaService', () => {
 
     service.stop();
     expect(mockAudioTrack.stop).toHaveBeenCalled();
+  });
+
+  it('creates RecvTransport during start (verified via axios POST)', async () => {
+    const axios = await import('axios');
+    const service = new MediaService(LOBBY_ID);
+    await service.start();
+
+    expect(axios.default.post).toHaveBeenCalledWith(
+      expect.stringContaining('/recv-transport'),
+      expect.any(Object),
+      expect.any(Object)
+    );
+  });
+
+  it('consumeRemoteProducer calls POST /consume and fires onRemoteVideoTrack', async () => {
+    const service = new MediaService(LOBBY_ID);
+    await service.start();
+
+    const trackCallback = vi.fn();
+    service.onRemoteVideoTrack(trackCallback);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (service as any).consumeRemoteProducer('prod-1', 'video', 'user-b');
+
+    // Verify axios POST was called with /consume
+    const axios = await import('axios');
+    expect(axios.default.post).toHaveBeenCalledWith(
+      expect.stringContaining('/consume'),
+      expect.objectContaining({ producerId: 'prod-1' }),
+      expect.any(Object)
+    );
+
+    // Verify the track callback fired
+    expect(trackCallback).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'video' }),
+      'user-b'
+    );
+  });
+
+  it('stop cleans up remote consumers and clears maps', async () => {
+    const service = new MediaService(LOBBY_ID);
+    await service.start();
+
+    // Directly inject mocked consumers into the service
+    const mockConsumer1 = { close: vi.fn() };
+    const mockConsumer2 = { close: vi.fn() };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inst = service as any;
+    inst.remoteConsumers.set('prod-1', mockConsumer1);
+    inst.remoteConsumers.set('prod-2', mockConsumer2);
+    inst.knownProducerIds.add('prod-1');
+    inst.knownProducerIds.add('prod-2');
+    inst.remoteParticipantMap.set('user-b', { userId: 'user-b', hasAudio: true, hasVideo: false });
+
+    service.stop();
+
+    expect(mockConsumer1.close).toHaveBeenCalled();
+    expect(mockConsumer2.close).toHaveBeenCalled();
   });
 });

@@ -3,6 +3,13 @@ import { MediaService, type TranscriptionEvent, type DiarizationMode } from '../
 import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
 import type { MuteState } from '../services/MediaService';
 
+export interface RemoteParticipant {
+  userId: string;
+  displayName?: string;
+  videoStream: MediaStream | null;
+  audioTrack: MediaStreamTrack | null;
+}
+
 export function useTranscription(lobbyId: string, userId: string = 'unknown') {
   const { selectedDeviceId, selectedVideoDeviceId } = useAudioDeviceContext();
   const [transcripts, setTranscripts] = useState<TranscriptionEvent[]>([]);
@@ -12,7 +19,9 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
   const [volume, setVolume] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
+  const [isVideoOn, setIsVideoOn] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState<{ status: string; message: string; progress?: number } | null>(null);
+  const [remoteParticipants, setRemoteParticipants] = useState<Map<string, RemoteParticipant>>(new Map());
 
   const service = useMemo(() => {
     const s = new MediaService(lobbyId);
@@ -21,7 +30,17 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     s.setLanguage(language);
     s.setSelectedVideoDeviceId(selectedVideoDeviceId);
     return s;
-  }, [lobbyId, userId, mode, language, selectedVideoDeviceId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lobbyId, userId, selectedVideoDeviceId]);
+
+  // Sync mode and language to the service without recreating it
+  useEffect(() => {
+    service.setMode(mode);
+  }, [service, mode]);
+
+  useEffect(() => {
+    service.setLanguage(language);
+  }, [service, language]);
 
   const setMode = (newMode: DiarizationMode) => {
     setModeState(newMode);
@@ -64,6 +83,48 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
 
     const unsubscribeVideo = service.onVideoStream((stream) => {
       setVideoStream(stream);
+      setIsVideoOn(stream !== null);
+    });
+
+    const unsubscribeRemoteVideo = service.onRemoteVideoTrack((track, remoteUserId) => {
+      const stream = new MediaStream([track]);
+      setRemoteParticipants((prev) => {
+        const next = new Map(prev);
+        const existing = next.get(remoteUserId) || { userId: remoteUserId, videoStream: null, audioTrack: null };
+        next.set(remoteUserId, { ...existing, videoStream: stream });
+        return next;
+      });
+    });
+
+    const unsubscribeRemoteAudio = service.onRemoteAudioTrack((track, remoteUserId) => {
+      setRemoteParticipants((prev) => {
+        const next = new Map(prev);
+        const existing = next.get(remoteUserId) || { userId: remoteUserId, videoStream: null, audioTrack: null };
+        next.set(remoteUserId, { ...existing, audioTrack: track });
+        return next;
+      });
+    });
+
+    const unsubscribeRemoteParticipants = service.onRemoteParticipants((participants) => {
+      setRemoteParticipants((prev) => {
+        const next = new Map<string, RemoteParticipant>();
+        for (const p of participants) {
+          const existing = prev.get(p.userId);
+          next.set(p.userId, {
+            userId: p.userId,
+            displayName: p.displayName,
+            videoStream: existing?.videoStream || null,
+            audioTrack: existing?.audioTrack || null,
+          });
+        }
+        // Remove entries for users no longer present
+        for (const uid of prev.keys()) {
+          if (!participants.some(p => p.userId === uid)) {
+            next.delete(uid);
+          }
+        }
+        return next;
+      });
     });
 
     return () => {
@@ -71,6 +132,9 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
       unsubscribeStatus();
       unsubscribeVolume();
       unsubscribeVideo();
+      unsubscribeRemoteVideo();
+      unsubscribeRemoteAudio();
+      unsubscribeRemoteParticipants();
       service.stop();
     };
   }, [service]);
@@ -87,6 +151,14 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
 
   const setGlobalMuteState = useCallback((state: MuteState) => {
     service.setGlobalMuteState(state);
+  }, [service]);
+
+  const toggleVideo = useCallback(() => {
+    if (service.isVideoActive) {
+      service.stopVideo();
+    } else {
+      service.startVideo().catch(() => {});
+    }
   }, [service]);
 
   // Auto-start when lobby mounts
@@ -111,7 +183,10 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     setLanguage,
     volume,
     videoStream,
+    isVideoOn,
+    remoteParticipants,
     toggleMute,
+    toggleVideo,
     setMuted,
     setGlobalMuteState
   };

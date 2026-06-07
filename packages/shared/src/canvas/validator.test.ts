@@ -133,6 +133,26 @@ describe('validateBridgeState', () => {
     const result = validateBridgeState(records);
     expect(result.errors.length).toBeGreaterThanOrEqual(3);
   });
+
+  it('silently skips document:document and page:page internal records', () => {
+    const records: Record<string, TestShape> = {
+      'document:document': { id: 'document:document', typeName: 'document' } as unknown as TestShape,
+      'page:page': { id: 'page:page', typeName: 'page' } as unknown as TestShape,
+      'shape:1': makeShape({ id: 'shape:1', type: 'arrow', props: { url: 'https://example.com', startType: 'none', endType: 'none' } }),
+    };
+    const result = validateBridgeState(records);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toHaveLength(0);
+    expect(result.warnings).toHaveLength(0);
+  });
+
+  it('warns about missing richText on text shape', () => {
+    const records = {
+      'shape:1': makeShape({ id: 'shape:1', type: 'text', props: { richText: undefined, w: 200, h: 60 } as Record<string, unknown> }),
+    };
+    const result = validateBridgeState(records);
+    expect(result.warnings.some((w) => w.code === 'MISSING_RICH_TEXT')).toBe(true);
+  });
 });
 
 describe('repairShape', () => {

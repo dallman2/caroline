@@ -10,6 +10,7 @@ import { AutomergeService } from './services/automerge.service';
 import { WebRtcService } from './services/webrtc.service';
 import { SseService } from './services/sse.service';
 import { MuteService } from './services/mute.service';
+import { PresenceService } from './services/presence.service';
 import { TranscriptionService } from './services/transcription.service';
 import { createAuthRouter } from './routes/auth.routes';
 import { createSyncRouter } from './routes/sync.routes';
@@ -41,6 +42,24 @@ export function createApp(
   // Initialize Transcription (Delegated to Audio Worker)
   new TranscriptionService(webrtcService, sseService);
 
+  // Initialize Presence (tracks connected participants per lobby)
+  const presenceService = new PresenceService(sseService);
+
+  // Wire WebRtcService events to PresenceService
+  webrtcService.on('transportcreated', ({ transportId, userId, lobbyId }) => {
+    if (userId) presenceService.registerTransport(lobbyId, userId, transportId);
+  });
+  webrtcService.on('transportclosed', ({ transportId }) => {
+    presenceService.removeTransport(transportId);
+  });
+  webrtcService.on('newproducer', ({ producer, lobbyId }) => {
+    const userId = producer.appData['userId'] as string | undefined;
+    if (userId) presenceService.registerProducer(producer.id, userId, lobbyId, producer.kind);
+  });
+  webrtcService.on('producerclosed', ({ producerId }) => {
+    presenceService.unregisterProducer(producerId);
+  });
+
   // Start background tasks
   automergeService.startMaintenanceLoop();
 
@@ -67,7 +86,7 @@ export function createApp(
   app.use('/api/v1/sync', createSyncRouter(syncService, authService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
-  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService));
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService, authService));
   app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
   app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
   app.use('/api/v1/canvas', createCanvasRoutes(syncService));

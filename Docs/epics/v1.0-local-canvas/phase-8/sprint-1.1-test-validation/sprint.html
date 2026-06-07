@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1.1: Test Validation & Architecture Docs — Phase 8 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="8" data-sprint="1.1" data-status="completed">
+
+<header>
+  <h1>Sprint 1.1: Test Validation &amp; Architecture Docs</h1>
+  <div class="meta">
+    <span>Phase: 8</span>
+    <span>Sprint: 1.1</span>
+    <span>Depends on: Sprint 0 (Consumer Transport), Sprint 1 (Multi-Participant Signaling)</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Create comprehensive tests for the consumer transport infrastructure (Sprint 0) and multi-participant signaling (Sprint 1), then update the architectural documentation to reflect the current media pipeline and consumer-side routing that now exists in the codebase.</p>
+</section>
+
+<section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>Sprint 0 and Sprint 1 introduced significant new infrastructure without corresponding test coverage: the <code>WebRtcService</code> gained consumer support (<code>getProducersForLobby</code>, <code>consume</code>), the <code>SseService</code> gained peer event types and userId tracking, and an entirely new <code>PresenceService</code> was created. The backend webrtc routes now serve 7 endpoints (up from 4).</p>
+<p>The existing architecture documentation (<code>Docs/architecture/system-overview.html</code>) was written before video capture was implemented and still references 640x480 resolution (actual: 480x270). It makes no mention of the consumer-side media routing or the <code>PresenceService</code>. The audio topology doc (<code>audio-topology.html</code>) only describes the producer (send) path — the consumer (receive) path for remote audio playback is undocumented.</p>
+<p>This sprint closes the test gap and brings the docs in sync with the implemented system.</p>
+</section>
+
+<section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+<li><strong>WebRtcService tests</strong>: <code>getProducersForLobby</code> filtering by lobby and userId, <code>getProducer</code> lookup and miss, <code>consume</code> success and failure, <code>transportcreated</code>, <code>transportclosed</code>, and <code>producerclosed</code> event emissions</li>
+<li><strong>PresenceService tests</strong>: Register/unregister transport lifecycle (first transport broadcasts <code>peer-joined</code>, last transport broadcasts <code>peer-left</code>), register/unregister producer (broadcasts <code>peer-producer</code> with excludeUserId, <code>peer-producer-closed</code> without), <code>getParticipantCount</code> and <code>getParticipants</code></li>
+<li><strong>SseService tests</strong>: <code>broadcast</code> with and without <code>excludeUserId</code>, <code>addClient</code> with userId tracking, client remove on response close, convenience methods delegate to <code>broadcast</code> with correct event names</li>
+<li><strong>Consumer route integration tests</strong>: <code>GET /api/v1/webrtc/:lobbyId/producers</code> returns 200 with empty array, <code>POST /api/v1/webrtc/:lobbyId/recv-transport</code> returns transport params, <code>POST /api/v1/webrtc/transport/:id/consume</code> returns consumer metadata, all three routes return 401 without auth token</li>
+<li><strong>Architecture docs</strong>: Update video resolution to 480x270, add consumer-side routing description in Transport Layer section, add <code>PresenceService</code> to Backend services, add remote audio playback section to audio topology doc</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+<li>End-to-end integration tests with real mediasoup workers (requires native binary, deferred to Sprint 3)</li>
+<li>Frontend component tests for remote video tiles (Sprint 3)</li>
+<li>Load testing or multi-participant stress testing</li>
+<li>Updates to docs outside <code>system-overview.html</code> and <code>audio-topology.html</code></li>
+</ul>
+</section>
+
+<section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<ul>
+<li><strong>Testing</strong>: Vitest (existing), Supertest (existing for route tests), vi.fn() mocks (existing pattern). No new test dependencies.</li>
+<li><strong>Mock strategy</strong>: <code>WebRtcService</code> tests mock mediasoup internals (Worker/Router/Transport/Producer/Consumer) using vi.fn() — no native binary required. <code>PresenceService</code> and <code>SseService</code> tests are pure mocks. Route tests use <code>createApp()</code> DI with mocked services (existing pattern from <code>distiller-pipeline.test.ts</code> and <code>api.test.ts</code>).</li>
+<li><strong>Docs</strong>: HTML with <code>data-*</code> attributes, following the existing doc format.</li>
+</ul>
+</section>
+
+<section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
+
+<h3 id="webrtc-service-tests">1. WebRtcService Tests</h3>
+<ol>
+<li data-task-id="1.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 1.1 — Create webrtc.service.test.ts</strong>
+    <data data-files="apps/backend/src/services/webrtc.service.test.ts"></data>
+    <p>Tests: (a) <code>getProducersForLobby()</code> returns empty array when no producers in lobby; returns only producers matching lobbyId, excluding other lobbies. (b) <code>getProducer(id)</code> returns undefined for unknown id, returns Producer for known id. (c) <code>createTransport()</code> stores userId on transport <code>appData</code> and emits <code>transportcreated</code> event. (d) Transport <code>@close</code> emits <code>transportclosed</code> with transportId, userId, lobbyId. (e) <code>produce()</code> emits <code>newproducer</code> with producer and lobbyId. (f) Producer <code>@close</code> emits <code>producerclosed</code> with producerId, lobbyId, kind. (g) <code>consume()</code> returns Consumer when valid transport+producer provided; throws when transport not found; throws when producer not found.</p>
+    <p>Mock strategy: Create real <code>WebRtcService</code> instance with vi.fn() mocks for mediasoup <code>Worker</code>, <code>Router</code>, <code>WebRtcTransport</code>, <code>Producer</code>, and <code>Consumer</code>. The <code>WebRtcService</code> constructor does not auto-init (init() is separate), so no actual mediasoup binary is loaded during construction.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="presence-service-tests">2. PresenceService Tests</h3>
+<ol>
+<li data-task-id="2.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 2.1 — Create presence.service.test.ts</strong>
+    <data data-files="apps/backend/src/services/presence.service.test.ts"></data>
+    <p>Tests: (a) <code>registerTransport(lobbyId, userId, tid)</code> calls <code>sseService.broadcastPeerJoined</code> on first transport for user; does NOT call it on second transport for same user. (b) <code>removeTransport(tid)</code> does NOT call <code>broadcastPeerLeft</code> when user still has other transports; calls <code>broadcastPeerLeft</code> when last transport removed. (c) <code>registerProducer(pid, uid, lid, kind)</code> calls <code>broadcastPeerProducer</code> with <code>excludeUserId=uid</code> (originator does not get their own producer event). (d) <code>unregisterProducer(pid)</code> calls <code>broadcastPeerProducerClosed</code> with correct lobbyId, producerId, userId. (e) <code>unregisterProducer</code> on unknown producerId is a no-op (no broadcast, no throw). (f) <code>getParticipantCount(lobbyId)</code> returns correct count. (g) <code>getParticipants(lobbyId)</code> returns correct userIds. (h) Multiple participants across multiple lobbies are tracked independently (no cross-lobby leakage).</p>
+    <p>Mock strategy: Pure unit test. Create <code>PresenceService</code> with a mocked <code>SseService</code>. Use <code>vi.fn()</code> for all broadcast methods and assert call counts and arguments.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="sse-service-tests">3. SseService Tests</h3>
+<ol>
+<li data-task-id="3.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 3.1 — Create sse.service.test.ts</strong>
+    <data data-files="apps/backend/src/services/sse.service.test.ts"></data>
+    <p>Tests: (a) <code>addClient(lobbyId, res, userId)</code> stores the client with the correct userId. (b) When response emits <code>close</code>, client is removed from the lobby set. (c) When last client in lobby disconnects, lobby entry is removed entirely. (d) <code>broadcast(lobbyId, event, data)</code> writes the SSE-formatted payload to all clients. (e) <code>broadcast(lobbyId, event, data, excludeUserId)</code> skips the excluded user but writes to all others. (f) <code>broadcastPeerJoined</code>, <code>broadcastPeerLeft</code>, <code>broadcastPeerProducer</code>, <code>broadcastPeerProducerClosed</code> each delegate to <code>broadcast</code> with the correct event name and payload shape.</p>
+    <p>Mock strategy: Create mocked <code>Response</code> objects with <code>write: vi.fn()</code> and <code>on: vi.fn()</code>. Use <code>SseService</code> directly — no other dependencies.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="consumer-route-tests">4. Consumer Route Integration Tests</h3>
+<ol>
+<li data-task-id="4.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 4.1 — Create consumers.test.ts (route integration)</strong>
+    <data data-files="apps/backend/src/consumers.test.ts"></data>
+    <p>Tests: (a) <code>GET /producers</code> returns 200 with empty array when no producers in lobby (mock <code>getProducersForLobby</code> returning []). (b) <code>GET /producers</code> returns 200 with populated array when producers exist (mock returning 2 entries). (c) <code>POST /recv-transport</code> returns 200 with <code>{ id, iceParameters, iceCandidates, dtlsParameters }</code>. (d) <code>POST /consume</code> returns 200 with <code>{ id, producerId, kind, rtpParameters }</code>. (e) <code>GET /producers</code> returns 401 without Authorization header. (f) <code>POST /recv-transport</code> returns 401 without Authorization header. (g) <code>POST /consume</code> returns 401 without Authorization header.</p>
+    <p>Mock strategy: Use <code>createApp()</code> with injected mocks following the pattern from <code>distiller-pipeline.test.ts</code> and <code>api.test.ts</code>. Mock <code>WebRtcService</code> to return fake transport/consumer objects. Mock <code>AuthService.verifyToken</code> to return a valid payload or throw, depending on test. Use Supertest for HTTP assertions.</p>
+  </div>
+</li>
+</ol>
+
+<h3 id="architecture-docs">5. Architecture Documentation Updates</h3>
+<ol>
+<li data-task-id="5.1">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 5.1 — Update system-overview.html</strong>
+    <data data-files="Docs/architecture/system-overview.html"></data>
+    <p>Three changes: (a) <strong>Section 2.1.1 (line 27)</strong> — Fix video resolution from <code>640x480</code> to <code>480x270</code> to match actual capture constraints in <code>MediaService.ts</code>. (b) <strong>Section 2.2 (Transport Layer)</strong> — Add a new paragraph describing the consumer-side routing: "Meeting streams are routed bidirectionally through the mediasoup SFU. When a participant produces audio or video, the WebRtcService emits a newproducer event. The PresenceService broadcasts a peer-producer SSE notification to all other clients. Each remote client creates a Consumer on its RecvTransport, pulling the stream through the SFU. Producer close, transport close, and participant disconnect trigger corresponding peer-producer-closed and peer-left cleanup events." (c) <strong>Section 2.3 (Backend)</strong> — Add PresenceService to the service list: bullet for "Presence Service" describing in-memory participant tracking, transport/user/producer mappings, SSE broadcast of peer lifecycle events.</p>
+  </div>
+</li>
+<li data-task-id="5.2">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 5.2 — Update audio-topology.html</strong>
+    <data data-files="Docs/epics/v1.0-local-canvas/phase-3/sprint-5-audio-worker/audio-topology.html"></data>
+    <p>Add a new section: <strong>Section 3 — "Remote Audio Playback (Consumer Path)"</strong>. Documents: (a) The <code>RecvTransport</code> created alongside the <code>SendTransport</code> in <code>MediaService.start()</code>. (b) Discovery via <code>peer-producer</code> SSE events. (c) Consumer creation via <code>POST /consume</code> → <code>recvTransport.consume()</code>. (d) Remote audio track routed to <code>AudioContext.destination</code> for speaker output (unmuted — this is playback, not self-monitoring). (e) Cleanup on <code>peer-producer-closed</code> or <code>peer-left</code>. Update the Mermaid diagram to include consumer-side nodes showing the full bidirectional flow: producer → SFU → consumer → destination.</p>
+  </div>
+</li>
+<li data-task-id="5.3">
+  <input checked type="checkbox">
+  <div>
+    <strong>Task 5.3 — Validate docs with toolchain</strong>
+    <data data-files=""></data>
+    <p>Run <code>node Docs/scripts/validate-docs.mjs</code> to confirm no broken links or missing sections in updated docs. Run <code>node Docs/scripts/generate-index.mjs</code> to regenerate phase-8 index with the new sprint 1.1 entry.</p>
+  </div>
+</li>
+</ol>
+
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+<li>
+  <input type="checkbox">
+  <span>All new test files pass: <code>webrtc.service.test.ts</code>, <code>presence.service.test.ts</code>, <code>sse.service.test.ts</code>, <code>consumers.test.ts</code></span>
+  <code>pnpm --filter @caroline/backend test --run</code>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Consumer routes return 401 without auth, return 200 with valid token and correct response shapes</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>PresenceService correctly excludes originator from <code>peer-producer</code> broadcasts (no self-notifications)</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>System overview doc correctly reflects 480x270 video, consumer routing, and PresenceService</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>Audio topology doc includes consumer-side remote playback path</span>
+</li>
+<li>
+  <input type="checkbox">
+  <span>No regressions: existing 42 backend tests + 47 (45 passing) web tests still pass</span>
+  <code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code>
+</li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 8</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1.1</span>
+</nav>
+
+</article>
+
+</body>
+</html>

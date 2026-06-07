@@ -6,6 +6,7 @@ export interface TranscriptionUtterance {
   text: string;
   confidence: number;
   participantId: string;
+  speaker: string;
   lobbyId: string;
   timestamp: number;
   isFinal: boolean;
@@ -55,6 +56,7 @@ export class AssemblyAIProvider {
         text: transcript.text,
         confidence: transcript.confidence || 1.0,
         participantId,
+        speaker: participantId,
         lobbyId,
         timestamp: Date.now(),
         isFinal: true

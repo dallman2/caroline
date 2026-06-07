@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useLobbyStore } from '../hooks/tldraw/useLobbyStore';
 import { useAmbientIngress } from '../hooks/useAmbientIngress';
@@ -11,10 +11,10 @@ import { Header } from '../components/Header';
 import { ParticipantsSidebar } from '../components/lobby/ParticipantsSidebar';
 import { CanvasArea } from '../components/lobby/CanvasArea';
 import { TranscriptSidebar } from '../components/lobby/TranscriptSidebar';
-import { GlobalMuteBanner } from '../components/lobby/GlobalMuteBanner';
 import { AgentDebugPanel } from '../components/agent/AgentDebugPanel';
+import { FloatingPanel, DockContextProvider } from '../components/ui/FloatingPanel';
+import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
 import type { Editor } from 'tldraw';
-import styles from './LobbyView.module.css';
 import 'tldraw/tldraw.css';
 
 export const LobbyView: React.FC = () => {
@@ -22,6 +22,7 @@ export const LobbyView: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const { setColorMode } = useTheme();
+  const { selectedVideoDeviceId, videoDevices, setSelectedVideoDeviceId } = useAudioDeviceContext();
   const lobbyId = id || 'default';
   const { store, status } = useLobbyStore(lobbyId);
   useAmbientIngress(lobbyId);
@@ -35,6 +36,7 @@ export const LobbyView: React.FC = () => {
     transcripts,
     isRecording,
     isMuted,
+    isVideoOn,
     loadingStatus,
     mode,
     setMode,
@@ -42,7 +44,9 @@ export const LobbyView: React.FC = () => {
     setLanguage,
     volume,
     videoStream,
+    remoteParticipants,
     toggleMute,
+    toggleVideo,
     setGlobalMuteState
   } = useTranscription(lobbyId, userId);
 
@@ -58,6 +62,14 @@ export const LobbyView: React.FC = () => {
   const isCurrentUserInitiated = muteStatus.initiatorId === userId;
   const hasCurrentUserConsented = muteStatus.consentedUserIds.includes(userId);
 
+  const handleGlobalMute = useCallback(() => {
+    if (globalMuted) {
+      requestUnmute();
+    } else {
+      initiateMute();
+    }
+  }, [globalMuted, requestUnmute, initiateMute]);
+
   useEffect(() => {
     setGlobalMuteState({
       state: muteStatus.muted
@@ -72,10 +84,64 @@ export const LobbyView: React.FC = () => {
   const automergeState = useState<Record<string, unknown>>({})[0];
   const distillerQueue = useState<string[]>([])[0];
   const lobbyMetrics = useState({ connections: 0, lastSync: 0 })[0];
+  const distillerActions = useState<Array<{ id: string; type: string; description: string; timestamp: number; patchId: string }>>([])[0];
+
+  const participantNames = useMemo(() => {
+    const map = new Map<string, string>();
+    if (user?.id && user?.displayName) {
+      map.set(user.id, user.displayName);
+    }
+    for (const [uid, p] of remoteParticipants) {
+      if (p.displayName) map.set(uid, p.displayName);
+      else if (!map.has(uid)) map.set(uid, uid.slice(0, 8));
+    }
+    return map;
+  }, [user, remoteParticipants]);
+
+  const participants = useMemo(() => {
+    const list: Array<{
+      userId: string;
+      displayName: string;
+      videoStream: MediaStream | null;
+      isLocal: boolean;
+      isAudioMuted: boolean;
+    }> = [];
+
+    // Local participant first
+    if (user) {
+      list.push({
+        userId: user.id,
+        displayName: user.displayName || 'You',
+        videoStream,
+        isLocal: true,
+        isAudioMuted: isMuted,
+      });
+    }
+
+    // Remote participants
+    for (const [uid, p] of remoteParticipants) {
+      list.push({
+        userId: uid,
+        displayName: participantNames.get(uid) || uid.slice(0, 8),
+        videoStream: p.videoStream,
+        isLocal: false,
+        isAudioMuted: false,
+      });
+    }
+
+    return list;
+  }, [user, videoStream, isMuted, remoteParticipants, participantNames]);
 
   const toggleSnip = useCallback(() => {
     setSnipMode((prev) => !prev);
   }, []);
+
+  const getPanelStates = useCallback(() => {
+    return [
+      { title: `Participants (${participants.length})`, dockSide: 'left' as const, collapsed: false, visible: true },
+      { title: 'Transcript', dockSide: 'right' as const, collapsed: false, visible: true },
+    ];
+  }, [participants.length]);
 
   useWebMCPTools({
     lobbyId,
@@ -91,6 +157,9 @@ export const LobbyView: React.FC = () => {
     onSetLanguage: (lang: string) => setLanguage(lang),
     onSetColorMode: (m: string) => setColorMode(m as 'dark-whiteboard' | 'light-whiteboard' | 'dark-blackboard' | 'light-blackboard'),
     onToggleSnip: () => { toggleSnip(); return !snipMode; },
+    onToggleVideo: () => { toggleVideo(); return !isVideoOn; },
+    panelStates: getPanelStates,
+    distillerActions: () => distillerActions,
     editor,
     automergeState: () => automergeState,
     distillerQueue: () => distillerQueue,
@@ -100,59 +169,76 @@ export const LobbyView: React.FC = () => {
 
   if (status === 'loading') {
     return (
-      <div className={styles.loading}>
-        <div className={styles.loadingText}>
-          INITIALIZING_WHITEBOARD_ASSETS...
+      <div className="h-screen flex items-center justify-center bg-bg">
+        <div className="font-mono text-sm tracking-widest uppercase opacity-50">
+          LOADING WHITEBOARD...
         </div>
       </div>
     );
   }
 
   return (
-    <div className={styles.layout}>
-      <Header boardId={id?.split('-')[0]} />
-      <GlobalMuteBanner
-        muted={globalMuted}
-        awaitingConsent={awaitingConsent}
-        initiatorId={muteStatus.initiatorId}
-        consentedCount={muteStatus.consentedUserIds.length}
-        pendingCount={muteStatus.pendingUserIds.length}
-        isCurrentUserInitiated={isCurrentUserInitiated}
-        hasCurrentUserConsented={hasCurrentUserConsented}
-        onRequestUnmute={requestUnmute}
-        onConsent={consent}
-      />
-      <div className={styles.shell}>
+    <DockContextProvider>
+      <div className="h-screen flex flex-col overflow-hidden">
+        <Header currentPage={id?.split('-')[0] ? `Board: ${id.split('-')[0]}` : undefined} />
+        <div className="relative flex-1 overflow-hidden">
+          <CanvasArea store={store} lobbyId={lobbyId} snipMode={snipMode} onToggleSnip={toggleSnip} onEditorMount={setEditor} />
+        </div>
+        {isDebug && (
+          <AgentDebugPanel
+            automergeState={automergeState}
+            distillerQueue={distillerQueue}
+            lobbyMetrics={lobbyMetrics}
+          />
+        )}
+      </div>
+      <FloatingPanel
+        title={`Participants (${participants.length})`}
+        defaultDockSide="left"
+      >
         <ParticipantsSidebar
-          user={user}
-          videoStream={videoStream}
+          participants={participants}
           globalMuted={globalMuted}
+          isMuted={isMuted}
+          onToggleMute={toggleMute}
+          isGloballyMuted={globalMuted}
+          onToggleGlobalMute={handleGlobalMute}
+          volume={volume}
+          language={language}
+          onLanguageChange={setLanguage}
+          isMuteLoading={loadingStatus?.status === 'initializing'}
+          isRecording={isRecording}
+          isVideoOn={isVideoOn}
+          onToggleVideo={toggleVideo}
+          cameraDeviceId={selectedVideoDeviceId}
+          availableCameras={videoDevices}
+          onCameraChange={setSelectedVideoDeviceId}
         />
-
-        <CanvasArea store={store} lobbyId={lobbyId} snipMode={snipMode} onToggleSnip={toggleSnip} onEditorMount={setEditor} />
-
+      </FloatingPanel>
+      <FloatingPanel
+        title="Transcript"
+        defaultDockSide="right"
+      >
         <TranscriptSidebar
           transcripts={transcripts}
-          isRecording={isRecording}
-          isMuted={isMuted}
-          globalMuted={globalMuted}
           loadingStatus={loadingStatus}
           mode={mode}
           onModeToggle={() => setMode(mode === 'per-mic' ? 'shared-mic' : 'per-mic')}
-          language={language}
-          onLanguageChange={setLanguage}
-          volume={volume}
-          onToggleMute={toggleMute}
           userId={user?.id}
+          participantNames={participantNames}
+          globalMuteStatus={{
+            muted: globalMuted,
+            awaitingConsent,
+            initiatorId: muteStatus.initiatorId,
+            consentedCount: muteStatus.consentedUserIds.length,
+            pendingCount: muteStatus.pendingUserIds.length,
+            isCurrentUserInitiated,
+            hasCurrentUserConsented,
+            onRequestUnmute: requestUnmute,
+            onConsent: consent,
+          }}
         />
-      </div>
-      {isDebug && (
-        <AgentDebugPanel
-          automergeState={automergeState}
-          distillerQueue={distillerQueue}
-          lobbyMetrics={lobbyMetrics}
-        />
-      )}
-    </div>
+      </FloatingPanel>
+    </DockContextProvider>
   );
 };

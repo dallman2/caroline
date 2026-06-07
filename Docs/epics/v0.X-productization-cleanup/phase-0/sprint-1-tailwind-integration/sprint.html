@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Tailwind CSS Integration — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="1" data-status="planned">
+
+<header>
+  <h1>Sprint 1: Tailwind CSS Integration</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: <a href="../sprint-0-unknown-elimination/sprint.html">Sprint 0: Unknown Type Elimination</a></span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Integrate Tailwind CSS v4 as a utility layer across the web app, replacing bare-string classNames and consolidating layout/spacing/typography to utility classes. CSS Modules are retained for complex component-specific styles (animations, pseudo-elements, gradient backgrounds). This eliminates the <code>.css</code> vs <code>.module.css</code> inconsistency and provides a scalable, composable styling foundation.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The web app currently uses a mix of two CSS approaches:</p>
+  <ul>
+    <li><strong>Global CSS</strong> — <code>Header.css</code> (168 lines) and <code>index.css</code> (196 lines) with bare-string <code>className="global-header"</code> references. No scoping, no composability.</li>
+    <li><strong>CSS Modules</strong> — 15 <code>.module.css</code> files (1,178 lines) with scoped <code>styles.xxx</code> references. Works well but requires verbose naming and lacks a utility layer.</li>
+  </ul>
+
+  <p>The inconsistency is concentrated: <code>Header.tsx</code> is the <strong>only component</strong> using global CSS (23 bare-string classNames). Everything else already uses CSS Modules. But even CSS Modules require ad-hoc layout/flex/grid/typography rules that could be replaced with composable utilities.</p>
+
+  <p><strong>Why Tailwind v4 specifically:</strong></p>
+  <ol>
+    <li>First-party <code>@tailwindcss/vite</code> plugin — zero PostCSS config needed for Vite 8</li>
+    <li><code>@theme</code> directive maps directly to CSS custom properties — seamless interop with the existing 4-theme design token system (dark/light × whiteboard/blackboard)</li>
+    <li>JIT compiler generates only used classes — no unused CSS in production bundles</li>
+    <li>Manual dark mode via <code>@custom-variant dark</code> — compatible with the app's existing theme toggle</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Install <code>tailwindcss</code> v4 + <code>@tailwindcss/vite</code>, configure Vite plugin</li>
+      <li>Map existing design tokens (15 colors, 3 font families, spacing scale, shadows, border radii) to Tailwind <code>@theme</code></li>
+      <li>Replace <code>Header.css</code> bare-string classNames with Tailwind utilities — delete the file</li>
+      <li>Replace layout/flex/grid/spacing/typography CSS across all 15 CSS Module components with Tailwind utilities</li>
+      <li>Retain CSS Modules for: animations/keyframes, pseudo-elements (<code>::before</code>, <code>::after</code>), gradient backgrounds, nested selectors, tldraw overrides</li>
+      <li>Configure manual dark mode via <code>@custom-variant dark</code> with <code>.dark</code> class</li>
+      <li>Smoke test all views (Dashboard, Login, Lobby) across all 4 themes</li>
+      <li>Verify Docker build — no config changes needed, Vite handles JIT</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Rewriting tldraw's internal CSS — third-party library, not ours to change</li>
+      <li>Replacing Material Icons classNames (<code>className="material-icons"</code>) — Google's library, not our CSS</li>
+      <li>Full visual regression testing suite — beyond smoke tests, deferred to a dedicated testing sprint</li>
+      <li>Adopting a Tailwind component library (Headless UI, Radix, etc.) — evaluation deferred</li>
+      <li>Removing the 4-theme CSS custom properties system — these stay as-is, Tailwind sits on top</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Install &amp; Configure Tailwind</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Install packages and configure Vite plugin</strong>
+        <data data-files="apps/web/package.json apps/web/vite.config.ts"></data>
+        <p>Run <code>pnpm --filter @caroline/web add tailwindcss @tailwindcss/vite</code>. Add <code>tailwindcss()</code> to the Vite plugins array. No PostCSS config file needed — the Vite plugin handles everything.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Create Tailwind entrypoint CSS with design token mapping</strong>
+        <data data-files="apps/web/src/tailwind.css apps/web/src/index.css"></data>
+        <p>Create <code>apps/web/src/tailwind.css</code> with <code>@import "tailwindcss"</code> and a <code>@theme</code> block mapping all design tokens:</p>
+        <ul>
+          <li><strong>Colors</strong>: <code>--color-aperture-white</code>, <code>--color-aperture-green</code>, <code>--color-aperture-rust</code>, <code>--color-aperture-cyan</code>, <code>--color-aperture-orange</code>, <code>--color-aperture-grime</code>, <code>--color-aperture-black</code>, <code>--color-primary</code>, <code>--color-primary-dark</code>, <code>--color-bg</code>, <code>--color-bg-inset</code>, <code>--color-bg-overlay</code>, <code>--color-text</code>, <code>--color-text-h</code>, <code>--color-border</code>, <code>--color-accent</code>, <code>--color-accent-secondary</code>, <code>--color-accent-brand</code>, <code>--color-canvas-bg</code>, <code>--color-shadow</code></li>
+          <li><strong>Fonts</strong>: <code>--font-sans</code> (Inter/system-ui), <code>--font-heading</code> (Space Grotesk), <code>--font-mono</code> (Space Mono)</li>
+          <li><strong>Spacing</strong>: use Tailwind default 4px scale (maps to existing <code>rem</code> values)</li>
+          <li><strong>Shadows</strong>: <code>--shadow-card</code> (maps to existing <code>var(--shadow)</code>)</li>
+          <li><strong>Animations</strong>: <code>--animate-pulse</code>, <code>--animate-slide-up</code>, <code>--animate-fade-in</code> with <code>@keyframes</code></li>
+        </ul>
+        <p>Use <code>@theme inline</code> for tokens that reference CSS variables (e.g., <code>--color-bg: var(--bg)</code>) to ensure utilities resolve correctly. Add <code>@custom-variant dark (&amp;:where(.dark, .dark *));</code> for manual dark mode. Import the existing <code>index.css</code> at the bottom so theme CSS variables remain available for CSS Modules.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Wire Tailwind into the app entrypoint</strong>
+        <data data-files="apps/web/src/main.tsx"></data>
+        <p>Import <code>./tailwind.css</code> in <code>main.tsx</code>, replacing the <code>index.css</code> import (since <code>tailwind.css</code> imports it). Verify the app compiles with no CSS-related build errors.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Convert Header.tsx — Eliminate the Last Global CSS</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Replace Header.css classNames with Tailwind utilities</strong>
+        <data data-files="apps/web/src/components/Header.tsx apps/web/src/components/Header.css"></data>
+        <p>Convert every bare-string <code>className</code> in <code>Header.tsx</code> to Tailwind utility classes. The header is a horizontal flex container with centered badge, left-aligned logo/nav, and right-aligned user status/controls:</p>
+        <ul>
+          <li><code>className="global-header"</code> → <code>className="flex items-center justify-between h-14 px-6 border-b border-border bg-bg flex-shrink-0 z-50"</code></li>
+          <li><code>className="header-logo"</code> → <code>className="flex items-baseline gap-2 no-underline text-text-h"</code></li>
+          <li><code>className="logo-text"</code> → <code>className="font-heading text-lg font-extrabold tracking-widest"</code></li>
+          <li><code>className="logo-version"</code> → <code>className="font-mono text-[10px] text-text opacity-50"</code></li>
+          <li><code>className="board-badge"</code> → <code>className="flex items-center gap-2 px-3 py-1 bg-bg-inset border border-border rounded-sm font-mono text-[11px]"</code></li>
+          <li>And so on for all remaining classes (user-status, status-indicator, control-btn, etc.)</li>
+        </ul>
+        <p>Delete <code>Header.css</code> and remove the <code>import './Header.css'</code> line. Verify the header renders identically.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Convert Layout/Sizing/Typography Across All Components</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Convert remaining CSS Modules to hybrid Tailwind + CSS Modules</strong>
+        <data data-files="apps/web/src/components/ui/Button.module.css apps/web/src/components/ui/Dialog.module.css apps/web/src/components/ui/ThemeToggle.module.css apps/web/src/components/ui/StatusDot.module.css apps/web/src/components/lobby/TranscriptSidebar.module.css apps/web/src/components/lobby/ParticipantsSidebar.module.css apps/web/src/components/lobby/GlobalMuteBanner.module.css apps/web/src/components/lobby/CanvasArea.module.css apps/web/src/components/lobby/SnippingTool.module.css apps/web/src/components/dashboard/LobbyCard.module.css apps/web/src/components/settings/SettingsDialog.module.css apps/web/src/components/agent/AgentDebugPanel.module.css apps/web/src/views/DashboardView.module.css apps/web/src/views/LoginView.module.css apps/web/src/views/LobbyView.module.css"></data>
+        <p>For each of the 15 CSS Module files and their corresponding TSX components, replace classes that are pure layout/sizing/spacing/typography with Tailwind utilities applied directly in JSX via <code>className</code>. Keep CSS Module classes only for:</p>
+        <ul>
+          <li>Animations and <code>@keyframes</code> (pulse, slideUp, fadeIn)</li>
+          <li>Pseudo-elements (<code>::before</code>, <code>::after</code> — e.g., Dialog accent bar)</li>
+          <li>Complex grid patterns (e.g., <code>grid-template-columns: repeat(auto-fill, minmax(18.75rem, 1fr))</code>)</li>
+          <li>Nested selectors (e.g., <code>.content input</code>, <code>.content input:focus</code>)</li>
+          <li>Gradient backgrounds with browser prefixes (LoginView hero text)</li>
+          <li>tldraw canvas overrides</li>
+        </ul>
+        <p>Conversion order (simplest first, each builds confidence):</p>
+        <ol>
+          <li><strong>StatusDot</strong> (15 lines) — flex, sizing, border-radius → Tailwind</li>
+          <li><strong>CanvasArea</strong> (25 lines) — layout container → Tailwind</li>
+          <li><strong>LobbyView</strong> (28 lines) — loading state layout → Tailwind</li>
+          <li><strong>ThemeToggle</strong> (47 lines) — layout, typography → Tailwind</li>
+          <li><strong>GlobalMuteBanner</strong> (51 lines) — flex layout, padding, gaps → Tailwind</li>
+          <li><strong>SettingsDialog</strong> (51 lines) — layout, form spacing → Tailwind</li>
+          <li><strong>LobbyCard</strong> (75 lines) — grid, flex, gaps, typography → Tailwind</li>
+          <li><strong>DashboardView</strong> (76 lines) — grid, padding, spacing → Tailwind</li>
+          <li><strong>Button</strong> (76 lines) — everything except <code>@keyframes pulse</code> → Tailwind</li>
+          <li><strong>SnippingTool</strong> (84 lines) — layout, overlay, z-index → Tailwind</li>
+          <li><strong>AgentDebugPanel</strong> (107 lines) — layout, grid, typography → Tailwind</li>
+          <li><strong>ParticipantsSidebar</strong> (112 lines) — flex, gaps, typography, video container → Tailwind</li>
+          <li><strong>Dialog</strong> (113 lines) — everything except <code>@keyframes</code>, <code>::before</code>, and nested input selectors → Tailwind</li>
+          <li><strong>LoginView</strong> (121 lines) — layout, centering, typography → Tailwind</li>
+          <li><strong>TranscriptSidebar</strong> (197 lines) — flex, gaps, typography, layout → Tailwind; keep pseudo-elements in module</li>
+        </ol>
+        <p>Mix syntax: use <code>className={cx(styles.animationClass, "flex gap-4 p-6")}</code> pattern (or <code>className={`${styles.animationClass} flex gap-4 p-6`}</code>) in TSX when a component needs both CSS Module classes (for animations/pseudo-elements) and Tailwind utilities.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Clean Up &amp; Verify</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Remove unused CSS and stale imports</strong>
+        <data data-files="apps/web/src/components/Header.css apps/web/src/main.tsx"></data>
+        <p>Delete <code>Header.css</code>. Remove unused CSS Module classes after Tailwind conversion. Remove <code>@import '../../index.css'</code> from CSS Modules that no longer need direct variable access (Tailwind handles design tokens). Verify no dead CSS remains by inspecting the built bundle.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Visual smoke test across all themes</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx apps/web/src/views/LoginView.tsx apps/web/src/views/LobbyView.tsx"></data>
+        <p>Manually verify all three views render correctly in all 4 theme variants (dark-whiteboard, light-whiteboard, dark-blackboard, light-blackboard). Check: Dashboard lobby cards, Login page gradient hero text, Lobby canvas + participants sidebar + transcript sidebar + mute banner. Verify settings dialog opens/closes correctly. Verify mode toggle button styling.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Verification &amp; Regression Guard</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Full lint + typecheck + test pass</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test</code>. All must pass with zero violations and zero regressions. Verify CSS bundle size is not larger than pre-Tailwind (expect reduction from JIT). Run <code>pnpm build</code> to confirm Docker-compatible web build succeeds.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Utility CSS framework</td><td>Tailwind CSS v4.3</td></tr>
+      <tr><td>Build plugin</td><td><code>@tailwindcss/vite</code> (first-party)</td></tr>
+      <tr><td>Component CSS</td><td>CSS Modules (<code>.module.css</code>) — retained for complex styles</td></tr>
+      <tr><td>Design tokens</td><td>Tailwind <code>@theme</code> + existing CSS custom properties</td></tr>
+      <tr><td>Dark mode</td><td><code>@custom-variant dark</code> with manual <code>.dark</code> class</td></tr>
+      <tr><td>Build tool</td><td>Vite 8 (zero PostCSS config needed)</td></tr>
+      <tr><td>Testing</td><td>Vitest + React Testing Library (web), Playwright (e2e)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>ESLint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript compiles with no errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <span>All 47 web tests pass with no regressions</span>
+      <code>pnpm --filter @caroline/web test</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>Header.css</code> is deleted; zero bare-string <code>className=</code> remain in production code (excluding <code>material-icons</code>)</span>
+      <code>rg "className=\"[a-z]" --include='*.tsx' apps/web/src</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Design tokens are accessible via Tailwind utilities (e.g., <code>bg-aperture-cyan</code>, <code>text-text-h</code>, <code>font-heading</code>)</span>
+      <code>inspect</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 4 theme variants render correctly (visual smoke test)</span>
+      <code>manual</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CSS bundle size is not larger than pre-Tailwind baseline</span>
+      <code>compare built CSS sizes</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full build succeeds (deploy safety gate)</span>
+      <code>pnpm build</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Tailwind CSS Integration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

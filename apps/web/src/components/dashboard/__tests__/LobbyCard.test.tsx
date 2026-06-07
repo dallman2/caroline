@@ -12,13 +12,13 @@ describe('LobbyCard', () => {
   it('renders lobby name and formatted ID', () => {
     render(<LobbyCard lobby={mockLobby} onJoin={vi.fn()} onDeleteRequest={vi.fn()} />);
     expect(screen.getByText('Test Lobby')).toBeDefined();
-    expect(screen.getByText('TEST')).toBeDefined();
+    expect(screen.getByText('test')).toBeDefined();
   });
 
   it('calls onJoin when clicked', () => {
     const onJoin = vi.fn();
     render(<LobbyCard lobby={mockLobby} onJoin={onJoin} onDeleteRequest={vi.fn()} />);
-    screen.getByText('JOIN_SESSION').click();
+    screen.getByText('JOIN SESSION').click();
     expect(onJoin).toHaveBeenCalledWith('test-id-123');
   });
 

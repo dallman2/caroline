@@ -1,6 +1,5 @@
 import React from 'react';
 import { Button } from '../ui/Button';
-import styles from './GlobalMuteBanner.module.css';
 
 interface GlobalMuteBannerProps {
   muted: boolean;
@@ -30,23 +29,23 @@ export const GlobalMuteBanner: React.FC<GlobalMuteBannerProps> = ({
   const total = consentedCount + pendingCount;
 
   return (
-    <div className={`${styles.banner} ${awaitingConsent ? styles.awaitingConsent : styles.muted}`}>
-      <div className={styles.content}>
-        <span className={styles.icon}>
-          {awaitingConsent ? '⟳' : '⚠'}
+    <div className={`flex items-center justify-between px-4 py-2 font-mono text-[11px] tracking-wider border-b border-border z-[55] relative ${awaitingConsent ? 'bg-aperture-orange/10 text-aperture-orange' : 'bg-aperture-rust/15 text-aperture-rust'}`}>
+      <div className="flex items-center gap-3">
+        <span className="text-sm">
+          {awaitingConsent ? '\u27f3' : '\u26a0'}
         </span>
-        <div className={styles.text}>
+        <div className="flex flex-col gap-0.5">
           {awaitingConsent ? (
             <>
-              <span className={styles.title}>RESUME REQUESTED</span>
-              <span className={styles.subtitle}>
-                {consentedCount}/{total} CONSENTED
+              <span className="font-semibold">Resume Requested</span>
+              <span className="text-[9px] opacity-70">
+                {consentedCount}/{total} Consented
               </span>
             </>
           ) : (
             <>
-              <span className={styles.title}>OFF THE RECORD</span>
-              <span className={styles.subtitle}>
+              <span className="font-semibold">Paused</span>
+              <span className="text-[9px] opacity-70">
                 Transcription paused by user {initiatorId.slice(0, 8)}
               </span>
             </>
@@ -54,7 +53,7 @@ export const GlobalMuteBanner: React.FC<GlobalMuteBannerProps> = ({
         </div>
       </div>
 
-      <div className={styles.actions}>
+      <div className="flex items-center gap-2">
         {awaitingConsent ? (
           !hasCurrentUserConsented && (
             <Button variant="primary" onClick={onConsent}>
@@ -64,7 +63,7 @@ export const GlobalMuteBanner: React.FC<GlobalMuteBannerProps> = ({
         ) : (
           !isCurrentUserInitiated && (
             <Button variant="outline" onClick={onRequestUnmute}>
-              REQUEST UNMUTE
+              Request Unmute
             </Button>
           )
         )}

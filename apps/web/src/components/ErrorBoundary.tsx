@@ -55,10 +55,10 @@ export class ErrorBoundary extends Component<Props, State> {
             margin: '0 0 24px 0',
             letterSpacing: '0.1em'
           }}>
-            SYSTEM_CRITICAL_FAILURE
+            Something went wrong
           </h2>
           <p style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '16px' }}>
-            {this.state.error?.message.toUpperCase()}
+            {this.state.error?.message}
           </p>
           <div style={{ 
             fontSize: '11px', 
@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<Props, State> {
             lineHeight: '1.6'
           }}>
             The facility has encountered an irrecoverable logic anomaly. <br/>
-            Correlation ID: {Math.random().toString(36).substring(7).toUpperCase()}
+            Correlation ID: {Math.random().toString(36).substring(7)}
           </div>
           
           <details style={{ 
@@ -79,7 +79,7 @@ export class ErrorBoundary extends Component<Props, State> {
             border: '1px solid var(--border)',
             marginBottom: '32px'
           }}>
-            <summary style={{ cursor: 'pointer', marginBottom: '8px' }}>VIEW_STACK_TRACE</summary>
+            <summary style={{ cursor: 'pointer', marginBottom: '8px' }}>View Details</summary>
             {this.state.error?.stack}
           </details>
 
@@ -98,7 +98,7 @@ export class ErrorBoundary extends Component<Props, State> {
               letterSpacing: '1px'
             }}
           >
-            REBOOT_INTERFACE
+            Reload
           </button>
         </div>
       );

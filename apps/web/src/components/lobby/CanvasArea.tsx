@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Tldraw, type TLStore, type Editor } from 'tldraw';
 import { useTheme } from '../../hooks/useTheme';
 import { SnippingTool } from './SnippingTool';
-import styles from './CanvasArea.module.css';
 
 interface CanvasAreaProps {
   store: TLStore;
@@ -28,7 +27,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId, snipMode
   }, [onToggleSnip]);
 
   return (
-    <main className={styles.canvasArea}>
+    <main className="w-full h-full relative overflow-hidden">
       <Tldraw 
         autoFocus 
         store={store}
@@ -46,7 +45,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId, snipMode
       )}
       {editor && (
         <button
-          className={styles.snipBtn}
+          className="absolute top-4 right-4 z-10 px-3 py-1.5 bg-bg-inset border border-border rounded-sm font-mono text-[11px] text-text cursor-pointer transition-colors hover:bg-bg hover:text-text-h"
           onClick={onToggleSnip}
           title={snipMode ? 'Cancel snip (Esc)' : 'Snip canvas region (Ctrl+Shift+S)'}
         >

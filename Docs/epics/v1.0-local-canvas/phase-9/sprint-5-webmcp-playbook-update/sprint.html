@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: WebMCP Playbook Update — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="5" data-status="completed">
+
+<header>
+  <h1>Sprint 5: WebMCP Playbook Update</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 5</span>
+    <span>Depends on: Sprints 9.0–9.3 (UI overhaul deliverables)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Update the WebMCP playbook ecosystem to reflect Phase 9’s UI overhaul. Add tool coverage for new Phase 9 features (video controls, panel dock state), close pre-existing tool definition gaps surfaced by the overhaul, fix stale selectors and auto-discovery bugs in the E2E suite, and wire the distiller actions tool to live data so the golden path is fully testable through WebMCP.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Phase 9 (Sprints 0–4) delivered a sweeping UI overhaul: a Floating Panel SDK, full-width canvas with dockable sidebars, header unification, dashboard cleanup, and media/video controls revamp. The WebMCP tool ecosystem (canonical tool definitions in <code>@caroline/shared</code>, Vitest playbook suites, the golden-path live playbook, runtime tool registrations via <code>useWebMCPTools</code> and <code>useDashboardWebMCPTools</code>, declarative form auto-discovery in <code>webmcp.ts</code>, and the Playwright E2E smoke) was not updated to match.</p>
+  <p>An audit of the playbook against the Phase 9 sprint plans revealed six gaps ranging from critical (no <code>toggle_video</code> tool exists despite <code>VideoControls</code> being a major Sprint 9.3 deliverable) to low (case-sensitive E2E text selectors, <code>authenticate</code> button vs form mismatch). This sprint closes all six gaps so that an external AI agent can fully exercise the post-overhaul Caroline UI through WebMCP’s tool protocol.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Add <code>toggle_video</code> tool</strong> — new entry in <code>TOOL_DEFINITIONS</code> (external), registration in <code>useWebMCPTools</code> wired to <code>MediaService.captureVideo()</code>/<code>stopVideo()</code>, steps added to <code>mute-controls.playbook.ts</code>.</li>
+      <li><strong>Add <code>configure_devices</code> to <code>TOOL_DEFINITIONS</code></strong> — canonical definition (external) with <code>audio_device</code> and <code>video_device</code> properties. Update <code>settings-debug.playbook.ts</code> to use <code>td('configure_devices')</code> instead of inline schema.</li>
+      <li><strong>Add <code>get_panel_state</code> tool</strong> — query which floating panels are docked (left/right/floating), collapsed, and visible. Registered via <code>useWebMCPTools</code> reading state from <code>DockContext</code>. Allows agent to confirm the transcript panel is visible before polling for transcript entries.</li>
+      <li><strong>Wire <code>get_caroline_actions</code> to real distiller data</strong> — replace the hardcoded <code>{ actions: [] }</code> stub in <code>useWebMCPTools</code> with live distiller actions from the lobby state store. This makes the distiller step of the golden path testable.</li>
+      <li><strong>Fix <code>authenticate</code> auto-discovery</strong> — wrap the Google and GitHub login buttons in a <code>&lt;form data-toolname="authenticate"&gt;</code> in <code>LoginView.tsx</code> so the webmcp polyfill’s declarative form scanner can auto-discover it.</li>
+      <li><strong>Harden E2E text selectors</strong> — replace <code>text=Caroline</code> with a data-attribute wait in <code>webmcp-e2e.spec.ts</code>. The header now renders all-caps “CAROLINE” and Playwright’s <code>text=</code> is case-sensitive.</li>
+      <li><strong>Update Vitest playbook suites</strong> — add new tool schemas to the existing validation loop. Rename <code>mute-controls.playbook.ts</code> to <code>media-controls.playbook.ts</code> to reflect expanded scope.</li>
+      <li><strong>Update golden path playbook</strong> — add optional <code>toggle_video</code> and <code>get_panel_state</code> steps to <code>golden-path.playbook.ts</code> so the full Phase 9 pipeline is exercisable.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Programmatic panel drag/dock/undock via WebMCP (agent-controlled panel rearrangement is not a Phase 9 goal).</li>
+      <li>Persisting panel state via WebMCP (localStorage persistence is deferred).</li>
+      <li>New WebMCP tools for ThemeToggle, SettingsDialog, or logout (these remain user-triggered UI).</li>
+      <li>Refactoring the webmcp polyfill to scan non-form elements (the form wrapper for <code>authenticate</code> is simpler and sufficient).</li>
+      <li>Mobile / responsive playbook variants.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Shared</strong>: <code>@caroline/shared</code> — <code>TOOL_DEFINITIONS</code> registry (<code>packages/shared/src/agent/tools.ts</code>)</li>
+    <li><strong>Web</strong>: React 19, <code>useWebMCPTools</code> hook, <code>useDashboardWebMCPTools</code> hook, <code>webmcp.ts</code> polyfill, <code>DockContext</code> (Sprint 9.0), <code>MediaService</code> (video methods from Sprint 9.3)</li>
+    <li><strong>Testing</strong>: Vitest (playbook suites), Playwright (E2E), existing mock infrastructure in <code>apps/web/src/test/setup.ts</code></li>
+    <li><strong>Components affected</strong>: <code>LoginView.tsx</code> (form wrapper), <code>golden-path.playbook.ts</code> (new steps)</li>
+    <li><strong>No new dependencies</strong></li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. toggle_video Tool (Critical)</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Add toggle_video to TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add a new <code>toggle_video</code> entry to the <code>TOOL_DEFINITIONS</code> map. Mark as <code>external: true</code>. Input schema: empty object (no params). Output schema: <code>{ active: boolean }</code> (returns new video state after toggle). Description: “Toggle the video camera on or off.”</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Register toggle_video in useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add a new <code>onToggleVideo</code> callback to the <code>WebMCPToolsOptions</code> interface. In the <code>toggle_video</code> tool executor, call the callback and return <code>{ active: newState }</code>. Wire the callback in <code>LobbyView.tsx</code> to call <code>MediaService.captureVideo()</code> if off, or <code>MediaService.stopVideo()</code> if on. Store video-on state in a <code>useState</code> in LobbyView lifted from the <code>VideoControls</code> component.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3 — Add toggle_video step to media controls playbook</strong>
+        <data data-files="apps/web/src/test/playbooks/mute-controls.playbook.ts"></data>
+        <p>Rename <code>mute-controls.playbook.ts</code> to <code>media-controls.playbook.ts</code>. Add a <code>toggle_video</code> tool registration (using <code>td('toggle_video')</code>) and steps: (a) toggle video on, expect <code>{ active: true }</code>; (b) toggle video off, expect <code>{ active: false }</code>. Update the playbook name to “Media Controls” and description to “Exercise all media state transitions: mute, global mute, request unmute, consent, and video toggle.”</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4 — Add toggle_video step to golden path playbook</strong>
+        <data data-files="apps/web/src/test/playbooks/golden-path.playbook.ts"></data>
+        <p>Insert an optional <code>toggle_video</code> step before <code>play_test_audio</code> in the golden path: “Toggle video on to verify camera pipeline” with <code>expect: { active: true }</code>. Follow with “Toggle video off” with <code>expect: { active: false }</code>. Keep the step optional — if no camera is available, the agent should skip (the playbook runner handles missing tools gracefully).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. configure_devices Tool Definition (Important)</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Add configure_devices to TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add a canonical <code>configure_devices</code> entry. Mark as <code>external: true</code>. Input schema: optional <code>audio_device</code> (string, audio input device ID) and optional <code>video_device</code> (string, video input device ID). Output schema: <code>{ audio: string, video: string }</code> (confirmed device IDs). Description: “Select audio and video input devices for the facility.” This mirrors the existing declarative form in <code>SettingsDialog.tsx</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Update settings-debug playbook to use td()</strong>
+        <data data-files="apps/web/src/test/playbooks/settings-debug.playbook.ts"></data>
+        <p>Replace the inline <code>configure_devices</code> tool definition (lines 17–29) with a reference to <code>td('configure_devices')</code>. Update the <code>execute</code> function signature to match the new canonical schema (<code>audio_device</code> / <code>video_device</code> instead of the old inline property names if they differ). The playbook runner’s schema validation step will now verify this tool against the shared definition.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3 — Validate SettingsDialog form matches definition</strong>
+        <data data-files="apps/web/src/components/settings/SettingsDialog.tsx"></data>
+        <p>Verify the existing declarative form in <code>SettingsDialog.tsx</code> (lines 23–84) has <code>name="audio_device"</code> and <code>name="video_device"</code> field names that match the new <code>TOOL_DEFINITIONS</code> property names. Update if needed. The polyfill’s <code>inferSchemaFromForm()</code> will auto-discover these fields.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. get_panel_state Tool (Medium)</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — Add get_panel_state to TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add a <code>get_panel_state</code> entry. Mark as <code>external: true</code>. Input schema: empty object. Output schema: <code>{ panels: Array&lt;{ title: string, dockSide: 'left' | 'right' | null, collapsed: boolean, visible: boolean }&gt; }</code>. Description: “Query the current dock state and visibility of all floating panels.”</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2 — Register get_panel_state in useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add <code>panelStates: () =&gt; Array&lt;{ title: string; dockSide: string | null; collapsed: boolean; visible: boolean }&gt;</code> to the <code>WebMCPToolsOptions</code> interface. In <code>LobbyView.tsx</code>, read active panel states from the <code>DockContext</code> (which manages registered panels, dock positions, and collapse state). Pass a <code>getPanelStates</code> callback that queries the context and returns the current array. Register the tool with <code>external: true</code> (not debug-only — useful for agent orientation).</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3 — Add get_panel_state to lobby-lifecycle playbook</strong>
+        <data data-files="apps/web/src/test/playbooks/lobby-lifecycle.playbook.ts"></data>
+        <p>Add a <code>get_panel_state</code> tool registration (using <code>td('get_panel_state')</code>) and a step after lobby creation: query panel state and expect at least the participants panel and transcript panel to appear in the response. Mock <code>DockContext</code> in the test executor.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4 — Add get_panel_state step to golden path</strong>
+        <data data-files="apps/web/src/test/playbooks/golden-path.playbook.ts"></data>
+        <p>Insert a <code>get_panel_state</code> step after <code>create_lobby</code> in the golden path: “Verify floating panels are present and visible.” Expect at least a participants panel docked left and a transcript panel docked right. This gives the agent layout awareness before interacting with other tools.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. get_caroline_actions Live Data (Medium)</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — Wire get_caroline_actions to real distiller data</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Replace the hardcoded <code>{ actions: [] }</code> stub (line 314) with a callback that reads distiller actions from the lobby state store. Add a <code>distillerActions: () =&gt; Array&lt;{ id: string; type: string; description: string; timestamp: number; patchId: string }&gt;</code> callback to <code>WebMCPToolsOptions</code>. In <code>LobbyView.tsx</code>, derive actions from the lobby store (if distiller actions are tracked in the Automerge doc state). If no store integration exists yet, add a <code>carolineActions</code> state variable populated via SSE events from the distiller pipeline. The tool should return the most recent actions (default to last 20, configurable via optional <code>limit</code> param).</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2 — Update transcription playbook expectations</strong>
+        <data data-files="apps/web/src/test/playbooks/transcription.playbook.ts"></data>
+        <p>The <code>get_caroline_actions</code> step currently expects a hardcoded mock response (<code>actions: [{ id: 'act-1', ... }]</code>, lines 30–35). Update the mock to match the shape of real distiller actions (or keep the mock but verify that the schema passes validation against <code>TOOL_DEFINITIONS</code>). The mock serves as a contract test for the expected output shape.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Fix authenticate Auto-Discovery (Low)</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1 — Wrap authenticate buttons in a form</strong>
+        <data data-files="apps/web/src/views/LoginView.tsx"></data>
+        <p>The webmcp polyfill (<code>apps/web/src/lib/webmcp.ts</code>) only auto-discovers <code>form[data-toolname]</code> elements, but the <code>authenticate</code> tool uses <code>data-toolname</code> on a <code>&lt;button&gt;</code> (which renders as a raw <code>&lt;button&gt;</code> per <code>Button.tsx</code>). Wrap each OAuth provider button in a <code>&lt;form data-toolname="authenticate" data-tooldescription="Authenticate with Caroline via OAuth"&gt;</code> element. Add a hidden <code>&lt;input name="authprovider"&gt;</code> pre-filled with the provider name so the polyfill can infer the input schema. The form’s <code>onSubmit</code> should call <code>handleLogin(provider)</code> and prevent default. Remove the <code>data-toolname</code> attribute from the <code>&lt;Button&gt;</code> to avoid duplicate registration.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2 — Consolidate to a single authenticate form</strong>
+        <data data-files="apps/web/src/views/LoginView.tsx"></data>
+        <p>Rather than two forms (one per provider), use a single <code>&lt;form&gt;</code> wrapper around both buttons. The <code>authprovider</code> hidden input’s value is set by the button that triggers submit. Alternatively, use <code>formAction</code> variants. The goal is a single <code>authenticate</code> tool in the registry with an <code>authprovider</code> parameter (matching what the golden path and auth-session playbooks already send).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Harden E2E Selectors (Low)</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1 — Replace text=Caroline with data attribute wait</strong>
+        <data data-files="apps/web/e2e/webmcp-e2e.spec.ts"></data>
+        <p>The e2e tests use <code>page.waitForSelector('text=Caroline', { timeout: 15000 })</code> as an app-loaded signal. After Sprint 9.2, the <code>Header</code> renders “CAROLINE” (all-caps) in the logo, and Playwright’s <code>text=</code> selector is case-sensitive. Replace with a more robust check: wait for the <code>#root</code> element to have children, or wait for <code>document.modelContext</code> to be defined. Alternatively, add a <code>data-app-ready</code> attribute to the app shell and wait on that. Remove all <code>waitForTimeout(2000)</code> fixed delays and replace with state-based waits.</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2 — Verify E2E suite passes against post-overhaul UI</strong>
+        <data data-files="apps/web/e2e/webmcp-e2e.spec.ts"></data>
+        <p>Run <code>pnpm --filter @caroline/web test:e2e</code> against a deployed dev stack post-Phase 9. Verify all 5 tests pass: (a) polyfill is active, (b) authenticate tool is auto-discovered (after Task 5.1 fix), (c) authenticate triggers OAuth redirect, (d) custom tool registration works, (e) tool list contains authenticate on login page. Fix any failures.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>toggle_video</code> exists in <code>TOOL_DEFINITIONS</code> (external) and is registered by <code>useWebMCPTools</code> in lobby context</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Calling <code>toggle_video</code> via WebMCP invokes <code>MediaService.captureVideo()</code> or <code>MediaService.stopVideo()</code> and returns correct <code>{ active: boolean }</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>configure_devices</code> has a canonical entry in <code>TOOL_DEFINITIONS</code> with <code>audio_device</code> and <code>video_device</code> properties; <code>settings-debug.playbook.ts</code> uses <code>td('configure_devices')</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>get_panel_state</code> tool returns current dock side, collapse state, and visibility for all floating panels</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>get_caroline_actions</code> returns real distiller actions (not hardcoded empty array) when actions have been applied to the lobby</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>authenticate</code> tool is auto-discovered by the declarative form scanner (wrapped in a <code>&lt;form&gt;</code> in <code>LoginView.tsx</code>)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No <code>data-toolname</code> attribute on non-form elements; all declarative tools use <code>&lt;form data-toolname="..."&gt;</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Golden path playbook includes <code>get_panel_state</code> and <code>toggle_video</code> steps (optional, skippable if unavailable)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>mute-controls.playbook.ts</code> renamed to <code>media-controls.playbook.ts</code> with video toggle steps</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 6 Vitest playbook suites pass: <code>pnpm --filter @caroline/web test --run</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 5 Playwright E2E tests pass against a deployed dev stack: <code>pnpm --filter @caroline/web test:e2e</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5: WebMCP Playbook Update</span>
+</nav>
+
+</article>
+
+</body>
+</html>

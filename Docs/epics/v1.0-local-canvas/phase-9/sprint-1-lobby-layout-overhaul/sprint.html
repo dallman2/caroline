@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Lobby Layout Overhaul — Phase 9 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="9" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Lobby Layout Overhaul</h1>
+  <div class="meta">
+    <span>Phase: 9</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 9.0 (Floating Panel SDK)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the fixed 3-column lobby layout (<code>ParticipantsSidebar</code> | <code>CanvasArea</code> | <code>TranscriptSidebar</code>) with a full-width whiteboard canvas and floating, draggable, dockable sidebars using the <code>FloatingPanel</code> SDK from Sprint 9.0. The participants sidebar defaults to docked-left, the transcript sidebar defaults to docked-right, and both can be collapsed to give the whiteboard full screen focus.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The current <code>LobbyView</code> (<code>apps/web/src/views/LobbyView.tsx</code>) uses a 3-column flex layout: fixed-width left sidebar (16.25rem), flexible center canvas, and fixed-width right sidebar (20rem / w-80). This is functional but wastes horizontal space — the whiteboard is the primary interaction surface, and the sidebars should be supplemental overlays. The objective is to give the whiteboard the entire viewport width below the header, with participants and transcripts as floating panels that the user can reposition, dock, or collapse as needed. The internal structure of <code>ParticipantsSidebar</code> and <code>TranscriptSidebar</code> stays unchanged in this sprint — only their container/layout changes.</p>
+  <p>Note: video and transcript content remain separate panels. The user can dock both to the same side (they stack vertically) or float them independently. Collapsing both panels gives the whiteboard full-screen focus.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>LobbyView layout restructure</strong> — remove the 3-column <code>flex</code> layout. <code>CanvasArea</code> becomes <code>absolute inset-0</code> (full viewport below the header). The header and GlobalMuteBanner remain fixed at the top. The sidebar components move into the floating layer via portal.</li>
+      <li><strong>ParticipantsSidebar → FloatingPanel</strong> — wrap <code>ParticipantsSidebar</code> in a <code>FloatingPanel</code> with <code>title="Participants N"</code> and <code>defaultDockSide="left"</code>. When docked left, the panel spans full available height (below header). Participant tiles and video elements adapt to the panel's width (no hardcoded <code>w-[16.25rem]</code>).</li>
+      <li><strong>TranscriptSidebar → FloatingPanel</strong> — wrap <code>TranscriptSidebar</code> in a <code>FloatingPanel</code> with <code>title="Transcript"</code> and <code>defaultDockSide="right"</code>. When docked right, the panel spans full available height. Transcript entries scroll within the panel's content area.</li>
+      <li><strong>Dock zone stacking</strong> — if the user drags both panels to the same dock side, they stack vertically via the <code>DockContext</code> from Sprint 9.0. Each panel gets roughly half the dock zone height (or proportional to content needs).</li>
+      <li><strong>Collapse for whiteboard focus</strong> — both panels have a collapse toggle (built into <code>FloatingPanel</code>). When both are collapsed, the whiteboard has zero obstructions.</li>
+      <li><strong>CanvasArea cleanup</strong> — remove the redundant container flex/styling now that it fills the viewport natively. The tldraw <code>&lt;Tldraw /&gt;</code> component should use the <code>100%</code> width/height of its parent with no padding or margin.</li>
+      <li><strong>GlobalMuteBanner</strong> — keep it as a fixed banner below the header for now (moves to the transcript panel in Sprint 9.3).</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Changing the internal structure of <code>ParticipantsSidebar</code> or <code>TranscriptSidebar</code> (that's Sprint 9.3).</li>
+      <li>Moving mute/volume/language controls out of TranscriptSidebar footer (Sprint 9.3).</li>
+      <li>Adding video on/off controls (Sprint 9.3).</li>
+      <li>Responsive / mobile layout.</li>
+      <li>Persisting panel positions across sessions.</li>
+      <li>Keyboard shortcuts for dock/undock/collapse.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <ul>
+    <li><strong>Frontend</strong>: React 19, <code>FloatingPanel</code> component (from Sprint 9.0), <code>createPortal</code>.</li>
+    <li><strong>Components affected</strong>: <code>LobbyView.tsx</code>, <code>ParticipantsSidebar.tsx</code>, <code>TranscriptSidebar.tsx</code>, <code>CanvasArea.tsx</code>.</li>
+    <li><strong>State</strong>: existing hooks unchanged (<code>useLobbyStore</code>, <code>useTranscription</code>, <code>useMute</code>, <code>useAuth</code>). Panel dock state managed by <code>FloatingPanel</code> internally.</li>
+    <li><strong>No new dependencies</strong>.</li>
+  </ul>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. LobbyView Restructure</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1 — Remove 3-column flex layout from LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Strip the <code>flex-1 flex overflow-hidden</code> row and the two <code>&lt;aside&gt;</code> placements. Replace with a single <code>position: relative</code> container that fills the viewport below the header (<code>h-[calc(100vh-3.5rem)]</code>). <code>CanvasArea</code> becomes an absolute child filling this container (<code>absolute inset-0</code>). Remove the direct rendering of <code>ParticipantsSidebar</code> and <code>TranscriptSidebar</code> from the JSX — they will be rendered inside <code>FloatingPanel</code> wrappers via portal.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2 — Render sidebars inside FloatingPanels</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Wrap <code>&lt;ParticipantsSidebar /&gt;</code> in <code>&lt;FloatingPanel title="Participants {count}" defaultDockSide="left"&gt;</code>. Wrap <code>&lt;TranscriptSidebar /&gt;</code> in <code>&lt;FloatingPanel title="Transcript" defaultDockSide="right"&gt;</code>. Both <code>FloatingPanel</code> instances render via portal into a shared floating layer div. Pass all existing props through to the sidebar components unchanged. The participant count in the title updates reactively from the <code>participants</code> array derived in LobbyView.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Sidebar Component Adaptation</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1 — Remove hardcoded widths from sidebars</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx apps/web/src/components/lobby/TranscriptSidebar.tsx"></data>
+        <p>Strip the hardcoded width classes: <code>w-[16.25rem]</code> from <code>ParticipantsSidebar</code> and <code>w-80</code> from <code>TranscriptSidebar</code>. Replace with <code>w-full</code> — the <code>FloatingPanel</code> wrapper now controls overall panel dimensions. Keep internal flex layouts and scroll behavior intact. Ensure video tiles use <code>width: 100%</code> and <code>aspect-ratio: 4/3</code> so they scale with the panel width.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2 — Constrain sidebar height to panel content area</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx apps/web/src/components/lobby/TranscriptSidebar.tsx"></data>
+        <p>Both sidebars currently use <code>h-full</code> — this is correct when wrapped in <code>FloatingPanel</code> because the panel's content area provides the height constraint. Verify that <code>overflow-y: auto</code> is on the scrollable content div (not the root aside element) so the panel header and footer remain fixed while the participant list / transcript entries scroll.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3 — Update CanvasArea to fill viewport</strong>
+        <data data-files="apps/web/src/components/lobby/CanvasArea.tsx"></data>
+        <p>Remove any padding, margin, or size constraints on <code>CanvasArea</code>. It should use <code>w-full h-full</code> (or <code>absolute inset-0</code>) within its parent container. The tldraw component already fills its parent — verify it renders edge-to-edge with no gaps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Floating Layer Integration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1 — Add floating layer container to index.html</strong>
+        <data data-files="apps/web/index.html"></data>
+        <p>Add <code>&lt;div id="caroline-floating-layer"&gt;&lt;/div&gt;</code> to the root HTML (after the <code>#root</code> div). This div hosts all <code>FloatingPanel</code> portals. It should be <code>position: fixed; inset: 0; pointer-events: none; z-index: 50</code> — panels inside it use <code>pointer-events: auto</code> so clicks pass through the layer to the whiteboard when no panel is present.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2 — Wire DockContext provider in LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Wrap the lobby content in <code>&lt;DockContext.Provider&gt;</code> from Sprint 9.0 so that both <code>FloatingPanel</code> instances can coordinate dock-zone stacking. The provider needs the header height offset (3.5rem) and the viewport dimensions to calculate dock zone bounds.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Edge Cases &amp; Polish</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1 — Header and banner z-index above floating layer</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx apps/web/src/components/Header.tsx apps/web/src/components/lobby/GlobalMuteBanner.tsx"></data>
+        <p>Ensure the <code>Header</code> and <code>GlobalMuteBanner</code> have <code>z-index: 60</code> (above the floating layer's z-index: 50). Floating panels should slide under the header when dragged to the top of the viewport.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2 — Verify whiteboard interaction is unobstructed</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Test that tldraw canvas interactions (drawing, selecting, panning) work correctly when floating panels are present. The floating layer has <code>pointer-events: none</code> on the container and <code>pointer-events: auto</code> on panels, so clicks on the whiteboard pass through the empty space of the floating layer. Test specifically: drawing a line that passes behind a panel (the line should stop at the panel boundary, not draw underneath it).</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3 — Smoke test for LobbyView with floating panels</strong>
+        <data data-files="apps/web/src/views/LobbyView.test.tsx"></data>
+        <p>Update the existing LobbyView smoke test (or create one) that verifies: (a) CanvasArea renders full-width below header, (b) ParticipantsSidebar renders inside a FloatingPanel, (c) TranscriptSidebar renders inside a FloatingPanel, (d) dock zones accept panels, (e) collapse/expand works. Mock all hooks (<code>useLobbyStore</code>, <code>useTranscription</code>, <code>useAuth</code>, <code>useMute</code>).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Whiteboard canvas fills entire viewport width below the header (no side columns)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Participants sidebar renders as a floating panel, default-docked left</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Transcript sidebar renders as a floating panel, default-docked right</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Both panels can be dragged freely around the screen (desktop pointer)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Dragging a panel near the left/right edge snaps it to dock; dragging out undocks it</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>When both panels are docked on the same side, they stack vertically and split available height</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Collapse button on each panel shrinks it to compact bar; expand restores full panel</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Participant video tiles scale correctly within the floating panel's width</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Transcript entries scroll within the floating panel's content area</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Whiteboard drawing interactions work around and between floating panels (no pointer-event blocking)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm --filter @caroline/web test --run</code> passes (LobbyView smoke test)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck &amp;&amp; pnpm lint</code> passes with zero errors</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 9</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Lobby Layout Overhaul</span>
+</nav>
+
+</article>
+
+</body>
+</html>

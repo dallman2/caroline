@@ -61,19 +61,37 @@ export function useLobbyStore(lobbyId: string) {
       const recordsToPut: TLRecord[] = [];
       for (const [, record] of Object.entries(rawRecords)) {
         let processed: ShapeRecord | null = record;
-        if (!validation.valid) {
-          for (const err of validation.errors) {
-            const maybeRepaired = repairShape(processed, err);
-            if (maybeRepaired !== null) {
-              processed = maybeRepaired as ShapeRecord;
-            } else if (err.shapeId === processed.id) {
-              processed = null;
-              break;
-            }
+        for (const err of validation.errors) {
+          if (processed === null) break;
+          const maybeRepaired = repairShape(processed, err);
+          if (maybeRepaired !== null) {
+            processed = maybeRepaired as ShapeRecord;
+          } else if (err.shapeId === processed.id) {
+            processed = null;
+            break;
+          }
+        }
+        for (const warn of validation.warnings) {
+          if (processed === null) break;
+          if (warn.shapeId !== processed.id) continue;
+          const maybeRepaired = repairShape(processed, warn);
+          if (maybeRepaired !== null) {
+            processed = maybeRepaired as ShapeRecord;
           }
         }
         if (processed !== null) {
-          recordsToPut.push(structuredClone(processed) as unknown as TLRecord);
+          // Strip Automerge-internal props that tldraw rejects
+          const cleaned = structuredClone(processed) as Record<string, unknown>;
+          if (cleaned.props && typeof cleaned.props === 'object') {
+            const p = cleaned.props as Record<string, unknown>;
+            if (cleaned.type === 'text') {
+              delete p.labelColor;
+            }
+            if ('textAlign' in p && !p.textAlign) {
+              p.textAlign = 'middle';
+            }
+          }
+          recordsToPut.push(cleaned as unknown as TLRecord);
         }
       }
 
@@ -95,11 +113,13 @@ export function useLobbyStore(lobbyId: string) {
            doc.whiteboard = { records: {}, meta: { lobbyId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } };
         }
         
-        // Handle additions and updates
+        // Handle additions and updates — skip internal tldraw record types
         Object.values(event.changes.added).forEach((record) => {
+          if (record.id === 'document:document' || record.id === 'page:page') return;
           doc.whiteboard.records[record.id] = structuredClone(record) as unknown as ShapeRecord;
         });
         Object.values(event.changes.updated).forEach(([, to]) => {
+          if (to.id === 'document:document' || to.id === 'page:page') return;
           doc.whiteboard.records[to.id] = structuredClone(to) as unknown as ShapeRecord;
         });
         // Handle removals

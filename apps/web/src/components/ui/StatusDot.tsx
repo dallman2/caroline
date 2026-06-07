@@ -1,5 +1,4 @@
 import React from 'react';
-import styles from './StatusDot.module.css';
 
 interface StatusDotProps {
   status: 'active' | 'offline';
@@ -7,6 +6,9 @@ interface StatusDotProps {
 
 export const StatusDot: React.FC<StatusDotProps> = ({ status }) => {
   return (
-    <div className={`${styles.statusDot} ${styles[status]}`} />
+    <div className={status === 'active'
+      ? 'w-1.5 h-1.5 rounded-full bg-aperture-green shadow-[0_0_8px_var(--aperture-green)]'
+      : 'w-1.5 h-1.5 rounded-full bg-text opacity-40'
+    } />
   );
 };

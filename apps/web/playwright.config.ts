@@ -55,6 +55,13 @@ export default defineConfig({
         }
       },
     },
+    {
+      name: 'webmcp-playbook',
+      testMatch: 'webmcp-playbook-runner.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+    },
   ],
 
   /* Run your local dev server before starting the tests */

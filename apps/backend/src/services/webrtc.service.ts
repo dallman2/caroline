@@ -96,7 +96,10 @@ export class WebRtcService extends EventEmitter {
     transport.on('@close', () => {
       this.transports.delete(transport.id);
       logger.info('Transport closed', { extra: { transportId: transport.id, userId, lobbyId } });
+      this.emit('transportclosed', { transportId: transport.id, userId, lobbyId });
     });
+
+    this.emit('transportcreated', { transportId: transport.id, userId, lobbyId });
 
     return transport;
   }
@@ -127,12 +130,54 @@ export class WebRtcService extends EventEmitter {
     producer.on('@close', () => {
       this.producers.delete(producer.id);
       logger.info('Producer closed', { extra: { producerId: producer.id, kind } });
+      this.emit('producerclosed', { producerId: producer.id, lobbyId, kind });
     });
 
     // Notify listeners about the new producer (e.g., the TranscriptionService)
     this.emit('newproducer', { producer, lobbyId });
 
     return producer;
+  }
+
+  getProducersForLobby(lobbyId: string): Array<{ id: string; kind: string; userId?: string; appData: Record<string, unknown> }> {
+    const results: Array<{ id: string; kind: string; userId?: string; appData: Record<string, unknown> }> = [];
+    for (const producer of this.producers.values()) {
+      const appData = producer.appData as Record<string, unknown>;
+      if (appData['lobbyId'] === lobbyId) {
+        results.push({
+          id: producer.id,
+          kind: producer.kind,
+          userId: appData['userId'] as string | undefined,
+          appData,
+        });
+      }
+    }
+    return results;
+  }
+
+  getProducer(producerId: string): mediasoup.types.Producer | undefined {
+    return this.producers.get(producerId);
+  }
+
+  async consume(
+    transportId: string,
+    producerId: string,
+    rtpCapabilities: mediasoup.types.RtpCapabilities
+  ): Promise<mediasoup.types.Consumer> {
+    const transport = this.transports.get(transportId);
+    if (!transport) throw new Error(`Transport ${transportId} not found`);
+
+    const consumer = await transport.consume({ producerId, rtpCapabilities });
+
+    consumer.on('transportclose', () => {
+      consumer.close();
+    });
+
+    consumer.on('@close', () => {
+      logger.info('Consumer closed', { extra: { consumerId: consumer.id, producerId } });
+    });
+
+    return consumer;
   }
 
   async getRouterRtpCapabilities(lobbyId: string): Promise<mediasoup.types.RtpCapabilities> {

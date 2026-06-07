@@ -15,11 +15,13 @@
     "@automerge/automerge": "^3.2.6",
     "@caroline/shared": "workspace:*",
     "@huggingface/transformers": "^4.2.0",
+    "@tailwindcss/vite": "^4.3.0",
     "axios": "^1.8.1",
     "mediasoup-client": "^3.20.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.3.0",
+    "tailwindcss": "^4.3.0",
     "tldraw": "^3.12.2"
   },
   "devDependencies": {

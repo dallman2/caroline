@@ -4,7 +4,7 @@ const lobbies: Array<{ id: string; name: string }> = [];
 
 definePlaybook({
   name: 'Lobby Lifecycle',
-  description: 'Create, join, query state, and delete a lobby through its full lifecycle',
+  description: 'Create, join, query state, query panel layout, and delete a lobby through its full lifecycle',
   tools: [
     {
       name: 'create_lobby',
@@ -39,6 +39,17 @@ definePlaybook({
       },
     },
     {
+      name: 'get_panel_state',
+      description: td('get_panel_state').description,
+      inputSchema: td('get_panel_state').inputSchema,
+      execute: () => ({
+        panels: [
+          { title: 'Participants (1)', dockSide: 'left', collapsed: false, visible: true },
+          { title: 'Transcript', dockSide: 'right', collapsed: false, visible: true },
+        ],
+      }),
+    },
+    {
       name: 'delete_lobby',
       description: td('delete_lobby').description,
       inputSchema: td('delete_lobby').inputSchema,
@@ -64,6 +75,11 @@ definePlaybook({
       tool: 'get_lobby_state',
       description: 'Query lobby state after creation',
       expectContains: { name: 'Test Whiteboard', muted: false },
+    },
+    {
+      tool: 'get_panel_state',
+      description: 'Query floating panel dock state',
+      expectContains: { panels: [{ title: 'Participants (1)', dockSide: 'left' }, { title: 'Transcript', dockSide: 'right' }] },
     },
     {
       tool: 'join_lobby',

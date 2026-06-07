@@ -20,8 +20,10 @@ export function createTranscriptRouter(
         return res.status(401).end();
     }
 
+    let userId: string | undefined;
     try {
-        authService.verifyToken(token);
+      const payload = authService.verifyToken(token);
+      userId = payload.sub;
     } catch {
         logger.warn('SSE connection attempt with invalid token', { extra: { lobbyId } });
         return res.status(401).end();
@@ -43,7 +45,7 @@ export function createTranscriptRouter(
       logger.error('Failed to replay transcript history', { error: error as Error, lobbyId });
     }
 
-    sseService.addClient(lobbyId, res);
+    sseService.addClient(lobbyId, res, userId);
 
     // Keep connection alive
     const keepAlive = setInterval(() => {
