@@ -15,9 +15,11 @@ export const DOC_TYPES = {
   PHASE_INDEX: 'phase-index',
   EPIC_INDEX: 'epic-index',
   ROOT_INDEX: 'root-index',
+  PLAYBOOK: 'playbook',
+  PLAYBOOK_INDEX: 'playbook-index',
 };
 
-export const STATUS_VALUES = ['active', 'completed', 'planned', 'blocked', 'backlog'];
+export const STATUS_VALUES = ['active', 'completed', 'planned', 'blocked', 'backlog', 'draft'];
 
 // Required data-* attributes on the root <article> element for each doc type
 export const REQUIRED_ATTRS = {
@@ -32,6 +34,8 @@ export const REQUIRED_ATTRS = {
   'phase-index': ['data-doc-type', 'data-epic', 'data-phase', 'data-status'],
   'epic-index': ['data-doc-type', 'data-epic'],
   'root-index': ['data-doc-type'],
+  'playbook': ['data-doc-type', 'data-playbook-name', 'data-status'],
+  'playbook-index': ['data-doc-type', 'data-status'],
 };
 
 // Required <section id="..."> elements for each doc type
@@ -47,6 +51,8 @@ export const REQUIRED_SECTIONS = {
   'phase-index': ['sprints'],
   'epic-index': [],
   'root-index': [],
+  'playbook': ['objective', 'steps'],
+  'playbook-index': [],
 };
 
 /**

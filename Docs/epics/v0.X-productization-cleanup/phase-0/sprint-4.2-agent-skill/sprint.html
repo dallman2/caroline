@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.2: Agent Skill for Playbook Execution — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.2" data-status="completed">
+
+<header>
+  <h1>Sprint 4.2: Agent Skill for Playbook Execution</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.2</span>
+    <span>Depends on: Sprint 4.1 (Intent-Based HTML Playbook Documents)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create an OpenCode skill — <code>.opencode/skills/playbook-runner/SKILL.md</code> — that teaches OpenCode how to read an intent-based HTML playbook document, connect to a live browser page running Caroline, discover available WebMCP tools, map each intent step to the appropriate tool call using LLM reasoning, execute it, validate the result, and report pass/fail. This is the "agent" that replaces the deleted hardcoded Playwright specs.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The deleted Playwright specs hardcoded both WHAT to do and HOW to do it — a fixed sequence of tool names and params. The intent-based HTML playbooks from Sprint 4.1 describe only WHAT to do. This skill fills the gap: it teaches OpenCode HOW to be the agent that maps intent to action.</p>
+
+  <p>OpenCode does not have native browser automation tools. Instead of using Playwright as a bridge (which would replicate the deleted architectural sin), this sprint creates a <strong>zero-dependency CDP bridge</strong> — <code>apps/web/e2e/cdp-bridge.mjs</code> — that communicates with Chrome via raw DevTools Protocol over WebSocket. The user starts Chrome with <code>--remote-debugging-port=9222</code>, and OpenCode runs bridge commands (<code>get-tools</code>, <code>execute &lt;name&gt; &lt;params&gt;</code>, <code>navigate &lt;url&gt;</code>, <code>set-auth &lt;token&gt;</code>, etc.) via Bash. No Playwright, no Puppeteer, no browser automation framework. Just CDP.</p>
+
+  <p><strong>Key architectural distinction:</strong> In the old system, the Playwright spec knew which tool to call (<code>executeTool(page, 'toggle_video', {})</code>). In the new system, the playbook says "Turn on the video camera" and the LLM (via the skill) discovers <code>toggle_video</code> in the tool registry, reads its schema, and maps the intent to <code>{ active: true }</code>. The agentic reasoning lives in the LLM, not in procedural code.</p>
+
+  <p><strong>Why an OpenCode skill and not a script:</strong> A script would hardcode the mapping from intent to tool. Only an LLM can perform the semantic mapping "Turn on the video camera" → <code>toggle_video</code> with <code>{ active: true }</code> by reading the tool description and inputSchema. The skill is an LLM prompt that teaches OpenCode the protocol — reading the playbook, discovering tools, reasoning about mapping, executing, and validating.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create <code>.opencode/skills/playbook-runner/SKILL.md</code> with YAML frontmatter and detailed workflow instructions</li>
+      <li>Create <code>apps/web/e2e/cdp-bridge.mjs</code> — zero-dependency CDP bridge (Node.js 22+ built-in WebSocket + fetch)</li>
+      <li>Skill teaches the complete execution protocol: read playbook → connect browser → discover tools → map intent → execute → validate → report</li>
+      <li>Include the <strong>intent-to-tool mapping protocol</strong>: how OpenCode should use its LLM to match natural-language intent against discovered tool names, descriptions, and input schemas</li>
+      <li>Include <strong>Playwright bridge patterns</strong>: code templates for <code>page.evaluate()</code> calls to <code>document.modelContext</code>, variable substitution, error handling</li>
+      <li>Include <strong>validation protocol</strong>: how to interpret <code>data-expect</code> (exact match) vs <code>data-expect-contains</code> (partial match) vs <code>data-poll</code> (retry loop)</li>
+      <li>Include <strong>authentication workflow</strong>: bypass OAuth via JWT token injection (since the agent cannot follow OAuth redirects through Google/GitHub)</li>
+      <li>Include the <strong>multi-participant protocol</strong>: opening two isolated browser contexts, sequential participant execution, cross-validation from User A's context</li>
+      <li>Register the skill in <code>opencode.json</code> under <code>skills.paths</code> (already configured for <code>.opencode/skills</code>)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Building a standalone playbook runner executable — OpenCode is the runner</li>
+      <li>Native CDP integration — Playwright is the bridge; no changes to OpenCode's tool set</li>
+      <li>CI/CD automation scripts — playbook execution is manual/agent-driven</li>
+      <li>Headless execution (no browser window) — the agent expects a visible browser for debugging</li>
+      <li>Performance benchmarking of tool calls — focused on correctness, not speed</li>
+      <li>Modifying the WebMCP polyfill or tool schemas — skill reads existing infrastructure</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Skill File Creation</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create .opencode/skills/playbook-runner/SKILL.md</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Create the skill file with YAML frontmatter:</p>
+        <pre>---
+name: playbook-runner
+description: Use when the user asks to run a WebMCP playbook against a
+  deployed Caroline instance — reads intent-based HTML playbooks from
+  Docs/playbooks/, discovers WebMCP tools on the live page via Playwright,
+  maps intents to tool calls, executes, and validates results.
+---</pre>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Core Protocol Documentation</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Document playbook reading protocol</strong>
+        <p>The skill must teach OpenCode how to parse an HTML playbook: extract <code>data-playbook-name</code>, read prerequisite variables (<code>data-var</code>), enumerate steps by <code>data-step-id</code>, read <code>data-intent</code> text, and collect <code>data-expect</code> / <code>data-expect-contains</code> / <code>data-poll</code> validation rules.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Document browser connection protocol</strong>
+        <p>Teach OpenCode to write a Playwright script that launches/connects to a browser, navigates to the target URL, and verifies <code>document.modelContext</code> is available. Include the JWT token injection pattern for bypassing OAuth: write a test token to localStorage before page navigation.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Document tool discovery protocol</strong>
+        <p>Teach OpenCode to call <code>page.evaluate(() =&gt; document.modelContext.getTools())</code> and return the list of <code>{ name, description, inputSchema }</code> objects. These become the context for intent-to-tool mapping.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Intent-to-Tool Mapping Protocol</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Document the mapping reasoning loop</strong>
+        <p>For each step, OpenCode should:</p>
+        <ol>
+          <li>Read the <code>data-intent</code> text (e.g., "Create a new lobby named Golden Path Test")</li>
+          <li>Review the list of available tools with their names, descriptions, and input schemas</li>
+          <li>Select the tool whose description + inputSchema properties best match the intent</li>
+          <li>Extract parameter values from the intent text (e.g., name → "Golden Path Test")</li>
+          <li>If ambiguous, list top candidates with rationale before choosing</li>
+          <li>Construct the <code>params</code> object matching the tool's <code>inputSchema</code></li>
+        </ol>
+        <p>Include concrete examples: intent "Turn on the video camera" → <code>toggle_video</code>, intent "Make the app use dark mode" → <code>set_color_mode { mode: "dark" }</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Execution &amp; Validation Protocol</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Document tool execution</strong>
+        <p>Teach OpenCode to execute the selected tool via <code>page.evaluate(async () =&gt; { const mc = document.modelContext; const tool = mc.getTools().find(t =&gt; t.name === 'NAME'); return tool.execute(PARAMS); })</code>. Include error handling: tool not found, execute throws, network failure.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Document result validation</strong>
+        <p>Teach OpenCode how to validate results:
+          <br><code>data-expect</code> → exact <code>toEqual</code> match
+          <br><code>data-expect-contains</code> → partial <code>deepContains</code> match (recursive subset check)
+          <br><code>data-poll</code> → retry loop at <code>intervalMs</code> until <code>timeoutMs</code> or condition met
+        </p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Document result reporting</strong>
+        <p>For each step, OpenCode should report: step number, intent text, selected tool, params used, raw result, validation outcome (PASS/FAIL), and failure reason if applicable. After all steps: summary table with pass/fail counts.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Multi-Participant Protocol</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Document multi-participant execution</strong>
+        <p>For the multi-participant playbook, teach OpenCode to:
+          <br>1. Open two isolated browser contexts
+          <br>2. Authenticate each participant separately (different JWT tokens)
+          <br>3. Execute participant steps in sequence (A creates lobby, runs steps; B joins, runs steps)
+          <br>4. Run cross-validation from User A's context (poll transcript and canvas from A's page)
+          <br>5. Report results with per-participant pass/fail</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Skill Registration</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Verify skill auto-discovery</strong>
+        <p>Confirm <code>opencode.json</code> already has <code>"skills": { "paths": [".opencode/skills"] }</code> — no changes needed. The new skill directory will be auto-discovered.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Skill format</td><td>Markdown with YAML frontmatter (OpenCode skill convention)</td></tr>
+      <tr><td>Browser bridge</td><td><code>apps/web/e2e/cdp-bridge.mjs</code> — raw Chrome DevTools Protocol over WebSocket (zero deps, Node.js 22+ built-in <code>WebSocket</code> + <code>fetch</code>)</td></tr>
+      <tr><td>WebMCP API</td><td><code>document.modelContext.getTools()</code>, <code>.registerTool()</code>, <code>.execute()</code></td></tr>
+      <tr><td>Auth bypass</td><td>JWT token injection via <code>localStorage.setItem('caroline_token', ...)</code></td></tr>
+      <tr><td>Playbook format</td><td>Intent-based HTML (from Sprint 4.1)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>SKILL.md exists at .opencode/skills/playbook-runner/SKILL.md</span>
+      <code>ls .opencode/skills/playbook-runner/SKILL.md</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Skill has valid YAML frontmatter with name and description</span>
+      <code>head -10 .opencode/skills/playbook-runner/SKILL.md</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Skill documents all 6 protocols: read, connect, discover, map, execute, validate</span>
+      <code>Manual review: search for sections covering each protocol</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Skill includes concrete CDP bridge command examples</span>
+      <code>rg 'cdp-bridge' .opencode/skills/playbook-runner/SKILL.md | head -5</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Skill is auto-discovered by OpenCode (appears in available skills)</span>
+      <code>Verify skill appears in system prompt's &lt;available_skills&gt; on next session</code>
+    </li>
+  </ul>
+</section>
+
+<section id="execution-model">
+  <h2>Execution Model (Reference)</h2>
+  <p>When a user says "run the golden path playbook against localhost:5050," the agent (via this skill) executes:</p>
+  <ol>
+    <li><strong>Read:</strong> Parse <code>Docs/playbooks/golden-path.playbook.html</code>. Extract variables, tool schemas, and numbered intent steps.</li>
+    <li><strong>Connect:</strong> Use <code>cdp-bridge.mjs</code> to navigate Chrome (via <code>--remote-debugging-port=9222</code>) to the app URL. Wait for <code>document.modelContext</code> polyfill via <code>wait-ready</code>.</li>
+    <li><strong>Auth:</strong> Generate a JWT with <code>sub</code> + <code>email</code>. Inject via <code>localStorage.setItem('caroline_token', token)</code>. Reload page. Verify on dashboard.</li>
+    <li><strong>For each step:</strong>
+      <ol type="a">
+        <li>Call <code>getTools()</code> → receive <code>[{ name, description, inputSchema }, ...]</code></li>
+        <li>Map intent text → best-matching tool (LLM reasoning over descriptions + schemas)</li>
+        <li>Construct <code>params</code> from intent text + schema properties</li>
+        <li>Call <code>tool.execute(params)</code></li>
+        <li>Validate result against <code>data-expect</code> / <code>data-expect-contains</code></li>
+        <li>If <code>data-poll</code>: retry at interval until condition met or timeout</li>
+        <li>Report PASS with tool+params+result, or FAIL with reason</li>
+      </ol>
+    </li>
+    <li><strong>Report:</strong> Summary table of all steps with pass/fail counts.</li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.2: Agent Skill for Playbook Execution</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Media Controls</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="media-controls" data-status="draft">
+
+<header>
+  <h1>Media Controls Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: toggle_mute, global_mute, consent_mute, request_unmute, toggle_video, get_video_state</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Exercise all media control state transitions: mute/unmute cycle, global mute with consent flow, video camera toggle, and video pipeline state queries.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>App running at <code data-var="BASE_URL">http://localhost:5050</code></li>
+    <li>Agent is authenticated and inside a lobby</li>
+    <li>Microphone and camera permissions granted (or faked)</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="toggle_mute">{
+  "name": "toggle_mute",
+  "description": "Toggle the local audio mute state",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="global_mute">{
+  "name": "global_mute",
+  "description": "Initiate a global mute for the lobby (pause transcription for all)",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="consent_mute">{
+  "name": "consent_mute",
+  "description": "Consent to resume after a global mute was requested",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="request_unmute">{
+  "name": "request_unmute",
+  "description": "Request the initiator to lift a global mute",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="toggle_video">{
+  "name": "toggle_video",
+  "description": "Toggle the video camera on or off",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_video_state">{
+  "name": "get_video_state",
+  "description": "Query video pipeline state: local camera status and remote peer video tracks",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Toggle the local microphone mute on</p>
+      <data data-expect>{"muted": true}</data>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Toggle the local microphone mute off</p>
+      <data data-expect>{"muted": false}</data>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Initiate a lobby-wide global mute</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="4">
+      <p data-intent>Request the global mute initiator to lift the mute</p>
+      <p class="note">This sends a request but may not immediately lift the mute without initiator consent.</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="5">
+      <p data-intent>Consent to resume transcription after the global mute</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="6">
+      <p data-intent>Turn on the video camera</p>
+      <data data-expect>{"active": true}</data>
+    </li>
+    <li data-step-id="7">
+      <p data-intent>Query the video pipeline state to confirm camera is active</p>
+      <data data-expect-contains>{"localCameraActive": true}</data>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Media Controls</span>
+</nav>
+
+</article>
+
+</body>
+</html>

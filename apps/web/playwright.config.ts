@@ -35,13 +35,6 @@ export default defineConfig({
   /* Configure projects for major browsers */
   projects: [
     {
-      name: 'webmcp-e2e',
-      testMatch: 'webmcp-e2e.spec.ts',
-      use: {
-        ...devices['Desktop Chrome'],
-      },
-    },
-    {
       name: 'audio-e2e',
       testMatch: 'audio-pipeline.spec.ts',
       use: {
@@ -53,13 +46,6 @@ export default defineConfig({
             `--use-file-for-fake-audio-capture=${path.resolve(__dirname, 'src/services/transcription/test-assets/test-audio.wav')}`,
           ]
         }
-      },
-    },
-    {
-      name: 'webmcp-playbook',
-      testMatch: 'webmcp-playbook-runner.spec.ts',
-      use: {
-        ...devices['Desktop Chrome'],
       },
     },
   ],

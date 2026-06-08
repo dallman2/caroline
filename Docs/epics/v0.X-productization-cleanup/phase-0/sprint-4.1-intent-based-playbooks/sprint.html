@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.1: Intent-Based HTML Playbook Documents — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.1" data-status="completed">
+
+<header>
+  <h1>Sprint 4.1: Intent-Based HTML Playbook Documents</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.1</span>
+    <span>Depends on: Sprint 4 (Eliminate Hardcoded E2E)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the deleted procedural TypeScript playbook data files with a suite of intent-based HTML playbook documents. Each document describes <strong>WHAT</strong> an agent should accomplish at each step — not which tool to call or with what parameters. The agent discovers available WebMCP tools dynamically and maps intent descriptions to tool calls using its LLM reasoning. Embedded tool schemas from <code>@caroline/shared</code> provide authoritative reference.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The deleted <code>LivePlaybookStep</code> format hardcoded tool names and params — it was procedural, not intent-based. It told an agent HOW to execute each step. The entire point of WebMCP is that the agent discovers tools on the page and decides how to satisfy an intent.</p>
+
+  <p>An intent-based playbook says "Create a new lobby named X." The agent calls <code>document.modelContext.getTools()</code>, finds <code>create_lobby</code> with its JSON Schema, and maps the intent to <code>{ name: "X" }</code>. This is genuinely agentic — the playbook describes the destination, not the path.</p>
+
+  <p>Each HTML playbook follows the Docs/ conventions (<code>data-*</code> attributes for machine readability) and lives under <code>Docs/playbooks/</code>. Steps use <code>data-intent</code> for natural-language task descriptions and <code>data-expect</code> / <code>data-expect-contains</code> for validation rules. Embedded tool schemas (from <code>@caroline/shared</code> <code>TOOL_DEFINITIONS</code>) give the agent offline schema reference, though live discovery via <code>getTools()</code> is preferred.</p>
+
+  <p><strong>Design principle:</strong> The playbook is pure data. No execution logic, no imports, no TypeScript. It is read by the agent (OpenCode via the skill from Sprint 4.2) and translated into WebMCP tool calls dynamically.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Define the intent-based HTML playbook schema: <code>data-doc-type="playbook"</code>, <code>data-playbook-name</code>, <code>data-intent</code>, <code>data-expect</code>, <code>data-expect-contains</code>, <code>data-poll</code>, <code>data-var</code></li>
+      <li>Create <code>Docs/playbooks/</code> directory and <code>Docs/playbooks/index.html</code></li>
+      <li>Create 8 playbook HTML documents covering all feature domains</li>
+      <li>Embed authoritative tool schemas from <code>@caroline/shared</code> <code>TOOL_DEFINITIONS</code> in each playbook (JSON Schema blocks)</li>
+      <li>Register playbooks in doc indexes via <code>generate-index.mjs</code></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Agent execution logic — the playbook is data only; the agent skill (Sprint 4.2) handles execution</li>
+      <li>Live validation of playbook steps against a running app — deferred to Sprint 4.3</li>
+      <li>Modifying <code>TOOL_DEFINITIONS</code> in <code>@caroline/shared</code> — schemas are embedded as-is</li>
+      <li>New WebMCP tools — all required tools exist (28 in <code>TOOL_DEFINITIONS</code>)</li>
+      <li>Programmatic playbook runner — the agent is the runner; Caroline provides no self-executing playbook engine</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Schema Design — HTML Playbook Format</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Define HTML playbook schema</strong>
+        <p>Design the playbook HTML structure with these data attributes:</p>
+        <ul>
+          <li><code>&lt;article data-doc-type="playbook" data-playbook-name="golden-path" data-status="draft"&gt;</code> — root element</li>
+          <li><code>&lt;section id="tools"&gt;</code> — embedded tool schemas in <code>&lt;pre data-tool-schema="tool_name"&gt;</code> blocks (JSON Schema copied from <code>TOOL_DEFINITIONS[name].inputSchema</code>)</li>
+          <li><code>&lt;section id="steps"&gt; &lt;ol&gt;</code> — sequential intent steps</li>
+          <li><code>&lt;li data-step-id="N"&gt;</code> — each step</li>
+          <li><code>&lt;p data-intent&gt;</code> — natural-language description of WHAT to accomplish</li>
+          <li><code>&lt;data data-expect&gt;</code> — exact expected result (JSON, agent asserts <code>toEqual</code>)</li>
+          <li><code>&lt;data data-expect-contains&gt;</code> — partial match (JSON, agent asserts <code>deepContains</code>)</li>
+          <li><code>&lt;data data-poll='{"intervalMs": 2000, "timeoutMs": 60000}'&gt;</code> — polling config for async steps</li>
+          <li><code>&lt;code data-var="BASE_URL"&gt;http://localhost:5050&lt;/code&gt;</code> — variable for agent substitution</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Playbook Documents — Auth &amp; Session</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Auth &amp; Session playbook</strong>
+        <data data-files="Docs/playbooks/auth-session.playbook.html"></data>
+        <p>Tools referenced: <code>authenticate</code>, <code>terminate_session</code>. Covers: OAuth login (Google/GitHub), session termination, redirect to login. 3 steps: login → verify on dashboard → logout.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Playbook Documents — Lobby Lifecycle</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Lobby Lifecycle playbook</strong>
+        <data data-files="Docs/playbooks/lobby-lifecycle.playbook.html"></data>
+        <p>Tools referenced: <code>create_lobby</code>, <code>join_lobby</code>, <code>get_lobby_state</code>, <code>delete_lobby</code>. Covers: full lobby CRUD — create, query state, join, delete, verify empty. 6 steps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Playbook Documents — Canvas Operations</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Canvas Operations playbook</strong>
+        <data data-files="Docs/playbooks/canvas-ops.playbook.html"></data>
+        <p>Tools referenced: <code>get_canvas_shapes</code>, <code>get_shape_detail</code>, <code>promote_region</code>, <code>delete_shape</code>, <code>toggle_snip_mode</code>. Covers: shape list queries, detail lookups, region promotion, shape deletion, snip mode toggle. 6 steps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Playbook Documents — Media Controls</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Media Controls playbook</strong>
+        <data data-files="Docs/playbooks/media-controls.playbook.html"></data>
+        <p>Tools referenced: <code>toggle_mute</code>, <code>global_mute</code>, <code>consent_mute</code>, <code>request_unmute</code>, <code>toggle_video</code>, <code>get_video_state</code>. Covers: mute/unmute cycle, global mute with consent flow, video toggle, video state query. 7 steps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Playbook Documents — Transcription</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Transcription playbook</strong>
+        <data data-files="Docs/playbooks/transcription.playbook.html"></data>
+        <p>Tools referenced: <code>set_transcription_mode</code>, <code>set_transcription_language</code>, <code>get_transcript</code>, <code>play_test_audio</code>. Covers: mode switch (shared-mic → per-mic), language change, audio injection, transcript polling. 5 steps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>7. Playbook Documents — Settings &amp; Debug</h3>
+  <ol>
+    <li data-task-id="7.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.1: Settings &amp; Debug playbook</strong>
+        <data data-files="Docs/playbooks/settings-debug.playbook.html"></data>
+        <p>Tools referenced: <code>configure_devices</code>, <code>set_color_mode</code>, <code>get_debug_state</code>, <code>get_automerge_state</code>, <code>get_distiller_queue</code>, <code>get_lobby_metrics</code>. Covers: device config, theme switching, debug/automerge/metrics state queries. 6 steps.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>8. Playbook Documents — Golden Path</h3>
+  <ol>
+    <li data-task-id="8.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 8.1: Golden Path playbook</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
+        <p>The capstone integration playbook. Full pipeline: authenticate → create lobby → verify panels → toggle video → play test audio → poll transcript for "hello world" → poll canvas for distiller-created shape. 7 steps with polling on transcription and canvas steps. This is the playbook an agent executes to validate the entire stack end-to-end.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>9. Playbook Documents — Multi-Participant</h3>
+  <ol>
+    <li data-task-id="9.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 9.1: Multi-Participant playbook</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Two-participant cross-validation: User A creates lobby + speaks → User B joins + speaks → verify transcript shows both speakers with attribution → verify canvas shows shapes from both. Uses sequential audio execution for unambiguous diarization.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>10. Index &amp; Validation</h3>
+  <ol>
+    <li data-task-id="10.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 10.1: Create Docs/playbooks/index.html</strong>
+        <data data-files="Docs/playbooks/index.html"></data>
+        <p>Create the playbook index page (data-doc-type="playbook-index") listing all 8 playbooks with status, description, and links. Follow Docs/ conventions.</p>
+      </div>
+    </li>
+    <li data-task-id="10.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 10.2: Run doc toolchain</strong>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code> to register playbooks in the Docs/ index navigation. Run <code>node Docs/scripts/validate-docs.mjs</code> to validate HTML structure and data attributes.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Playbook format</td><td>Semantic HTML5 with <code>data-*</code> attributes</td></tr>
+      <tr><td>Tool schemas</td><td>JSON Schema (from <code>@caroline/shared</code> <code>TOOL_DEFINITIONS</code>)</td></tr>
+      <tr><td>Doc toolchain</td><td><code>Docs/scripts/</code> (generate-index, validate-docs)</td></tr>
+      <tr><td>Agent consumer</td><td>OpenCode via playbook-runner skill (Sprint 4.2)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>All 8 playbook HTML files exist in Docs/playbooks/</span>
+      <code>ls Docs/playbooks/*.playbook.html | wc -l</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Each playbook has valid data-doc-type="playbook" and data-playbook-name</span>
+      <code>node Docs/scripts/validate-docs.mjs --verbose</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Embedded tool schemas match @caroline/shared TOOL_DEFINITIONS</span>
+      <code>Manual review: each <pre data-tool-schema="X"> matches TOOL_DEFINITIONS[X].inputSchema</pre></code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Doc indexes include playbooks section</span>
+      <code>rg 'playbooks' Docs/index.html</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>No TypeScript import errors from deleted files</span>
+      <code>pnpm typecheck</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.1: Intent-Based HTML Playbook Documents</span>
+</nav>
+
+</article>
+
+</body>
+</html>

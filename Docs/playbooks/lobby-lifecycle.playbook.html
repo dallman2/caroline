@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Lobby Lifecycle</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="lobby-lifecycle" data-status="draft">
+
+<header>
+  <h1>Lobby Lifecycle Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: create_lobby, join_lobby, get_lobby_state, get_panel_state, delete_lobby</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Exercise the full lobby CRUD lifecycle: create a lobby, query its state, join an existing lobby, verify panel layout, and delete a lobby. Validates the lobby management tools and their output schemas.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>App running at <code data-var="BASE_URL">http://localhost:5050</code></li>
+    <li>Agent is authenticated and on the dashboard</li>
+    <li>Dashboard WebMCP tools registered (<code>create_lobby</code>, <code>join_lobby</code>, <code>delete_lobby</code>)</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="create_lobby">{
+  "name": "create_lobby",
+  "description": "Create a new whiteboard lobby with the given name",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "description": "Whiteboard name" }
+    },
+    "required": ["name"]
+  }
+}</pre>
+
+  <pre data-tool-schema="join_lobby">{
+  "name": "join_lobby",
+  "description": "Join an existing lobby by ID",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "lobbyId": { "type": "string", "description": "Lobby ID to join" }
+    },
+    "required": ["lobbyId"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_lobby_state">{
+  "name": "get_lobby_state",
+  "description": "Query the current lobby state including participant count and mute status",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_panel_state">{
+  "name": "get_panel_state",
+  "description": "Query the current dock state and visibility of all floating panels",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="delete_lobby">{
+  "name": "delete_lobby",
+  "description": "Delete a lobby by ID",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "lobbyId": { "type": "string", "description": "Lobby ID to delete" }
+    },
+    "required": ["lobbyId"]
+  }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Create a new whiteboard lobby named "Test Whiteboard"</p>
+      <data data-expect-contains>{"name": "Test Whiteboard", "participantCount": 1}</data>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Query the current lobby state after creation</p>
+      <data data-expect-contains>{"name": "Test Whiteboard", "muted": false}</data>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Query the floating panel dock state to verify participants and transcript panels are present</p>
+      <data data-expect-contains>{"panels": [{"title": "Participants (1)", "dockSide": "left"}, {"title": "Transcript", "dockSide": "right"}]}</data>
+    </li>
+    <li data-step-id="4">
+      <p data-intent>Navigate back to the dashboard and join the lobby by its ID</p>
+      <p class="note">Save the lobby ID from step 1. Join should increment the participant count.</p>
+    </li>
+    <li data-step-id="5">
+      <p data-intent>Delete the lobby by its ID</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="6">
+      <p data-intent>Query lobby state after deletion — should return empty/default state</p>
+      <data data-expect>{"id": "", "name": "", "participantCount": 0, "muted": false}</data>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Lobby Lifecycle</span>
+</nav>
+
+</article>
+
+</body>
+</html>

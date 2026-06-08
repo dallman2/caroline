@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Auth &amp; Session</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="auth-session" data-status="draft">
+
+<header>
+  <h1>Auth &amp; Session Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: authenticate, terminate_session</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Verify OAuth login (Google) and session termination. The agent authenticates, confirms presence on the dashboard, then logs out and verifies redirection to the login page.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>App running at <code data-var="BASE_URL">http://localhost:5050</code></li>
+    <li>WebMCP polyfill active on page load</li>
+    <li>Declarative <code>authenticate</code> form present on login page</li>
+    <li>JWT auth bypass available: generate token with <code>sub</code> and <code>email</code>, set <code>caroline_token</code> in localStorage</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="authenticate">{
+  "name": "authenticate",
+  "description": "Authenticate using an OAuth provider. Navigates to the provider's consent screen.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "authprovider": {
+        "type": "string",
+        "enum": ["google", "github"],
+        "description": "OAuth provider to authenticate with"
+      }
+    },
+    "required": ["authprovider"]
+  }
+}</pre>
+
+  <pre data-tool-schema="terminate_session">{
+  "name": "terminate_session",
+  "description": "Log out and terminate the current session",
+  "inputSchema": { "type": "object", "properties": {} },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "message": { "type": "string" }
+    }
+  }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Navigate to the application and authenticate using Google OAuth</p>
+      <p class="note">Agent note: OAuth redirect cannot be followed programmatically. Use JWT bypass instead: generate a token with <code>sub</code> and <code>email</code>, set <code>localStorage.setItem('caroline_token', token)</code>, then navigate to the app. Verify the page URL does not contain <code>/login</code>.</p>
+      <data data-expect-contains>{"url_not_contains": "/login"}</data>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Verify the user is on the dashboard and the create_lobby tool is available</p>
+      <p class="note">This confirms the agent has dashboard-level tool context, not login-page context.</p>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Log out and terminate the current session</p>
+      <p class="note">After logout, the agent should be redirected to the login page.</p>
+      <data data-expect>{"url_contains": "/login"}</data>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Auth &amp; Session</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Transcription</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="transcription" data-status="draft">
+
+<header>
+  <h1>Transcription Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: set_transcription_mode, set_transcription_language, get_transcript, play_test_audio, get_caroline_actions</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Validate the transcription pipeline: configure diarization mode and language, inject test audio, poll for transcript entries, and verify distiller actions were applied to the canvas.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>Full stack running: backend (:4050), web (:5050), audio-worker (:4060), distiller (worker loop)</li>
+    <li>Agent is authenticated and inside a lobby</li>
+    <li>Microphone access active (fake or real)</li>
+    <li>Test WAV file available at <code>/test-assets/golden-path.wav</code></li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="set_transcription_mode">{
+  "name": "set_transcription_mode",
+  "description": "Set the transcription diarization mode",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "mode": { "type": "string", "enum": ["per-mic", "shared-mic"], "description": "Diarization mode" }
+    },
+    "required": ["mode"]
+  }
+}</pre>
+
+  <pre data-tool-schema="set_transcription_language">{
+  "name": "set_transcription_language",
+  "description": "Set the speech recognition language",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "language": { "type": "string", "description": "ISO 639-1 language code" }
+    },
+    "required": ["language"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_transcript">{
+  "name": "get_transcript",
+  "description": "Read the current transcript entries with speaker attribution and timestamps",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "limit": { "type": "number", "description": "Maximum number of entries to return" }
+    }
+  }
+}</pre>
+
+  <pre data-tool-schema="play_test_audio">{
+  "name": "play_test_audio",
+  "description": "Play a test audio file (WAV) through the browser AudioContext for pipeline validation",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "description": "URL to the WAV audio file to play" }
+    },
+    "required": ["url"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_caroline_actions">{
+  "name": "get_caroline_actions",
+  "description": "List all distiller actions that have been applied to the canvas",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "limit": { "type": "number", "description": "Maximum number of actions to return" }
+    }
+  }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Set transcription to per-microphone diarization mode</p>
+      <data data-expect>{"mode": "per-mic"}</data>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Change the speech recognition language to Spanish</p>
+      <data data-expect>{"language": "es"}</data>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Switch transcription back to shared-microphone mode and English</p>
+      <p class="note">Reset to defaults before testing audio injection.</p>
+    </li>
+    <li data-step-id="4">
+      <p data-intent>Play the golden path test WAV through AudioContext so the microphone captures it</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="5">
+      <p data-intent>Poll the transcript for entries containing spoken content</p>
+      <p class="note">This may take significant time as audio flows through microphone → AssemblyAI → Redis → SSE. Poll at increasing intervals.</p>
+      <data data-poll='{"intervalMs": 2000, "timeoutMs": 60000}'></data>
+    </li>
+    <li data-step-id="6">
+      <p data-intent>List distiller actions applied to the canvas from the transcription</p>
+      <p class="note">The distiller should have created at least one action from the spoken content.</p>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Transcription</span>
+</nav>
+
+</article>
+
+</body>
+</html>

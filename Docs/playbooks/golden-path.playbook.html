@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Golden Path</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="golden-path" data-status="draft">
+
+<header>
+  <h1>Golden Path Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: authenticate, create_lobby, get_panel_state, toggle_video, play_test_audio, get_transcript, get_canvas_shapes</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>End-to-end validation of the full Caroline pipeline: authenticate → create a lobby → verify floating panels → enable video → inject test audio → poll for transcription → poll for distiller-created canvas shapes. This is the capstone integration test that exercises every layer of the stack.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Pipeline Under Test</h2>
+  <p>This playbook validates the complete data flow:</p>
+  <pre>microphone → AssemblyAI transcription → Redis stream → distiller polls → LLM returns create_shape → backend applies to Automerge → SSE broadcast → canvas renders shape</pre>
+  <p>The agent verifies each stage: transcription text appeared, a shape landed on the canvas via the distiller pipeline. A passing golden path run means the entire system is operational.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li><strong>Full stack deployed:</strong> backend (:4050), web (:5050), audio-worker (:4060), distiller (worker loop)</li>
+    <li><strong>Dev infrastructure:</strong> Postgres (5432), Redis (6379) running via <code>docker compose -f docker-compose.dev.yml up -d</code></li>
+    <li><strong>Test audio:</strong> <code>apps/web/public/test-assets/golden-path.wav</code> exists</li>
+    <li><strong>Chrome with permissions:</strong> microphone and camera access granted</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="authenticate">{
+  "name": "authenticate",
+  "description": "Authenticate using an OAuth provider",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "authprovider": { "type": "string", "enum": ["google", "github"] }
+    },
+    "required": ["authprovider"]
+  }
+}</pre>
+
+  <pre data-tool-schema="create_lobby">{
+  "name": "create_lobby",
+  "description": "Create a new whiteboard lobby with the given name",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "name": { "type": "string", "description": "Whiteboard name" } },
+    "required": ["name"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_panel_state">{
+  "name": "get_panel_state",
+  "description": "Query the current dock state and visibility of all floating panels",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="toggle_video">{
+  "name": "toggle_video",
+  "description": "Toggle the video camera on or off",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="play_test_audio">{
+  "name": "play_test_audio",
+  "description": "Play a test audio file (WAV) through the browser AudioContext",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "url": { "type": "string", "description": "URL to WAV audio file" } },
+    "required": ["url"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_transcript">{
+  "name": "get_transcript",
+  "description": "Read the current transcript entries with speaker attribution and timestamps",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "limit": { "type": "number", "description": "Maximum entries" } }
+  }
+}</pre>
+
+  <pre data-tool-schema="get_canvas_shapes">{
+  "name": "get_canvas_shapes",
+  "description": "List all shapes currently on the whiteboard canvas",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Authenticate using Google OAuth</p>
+      <p class="note">Agent note: Use JWT bypass. Generate a token with <code>sub</code> and <code>email</code>, set <code>localStorage.setItem('caroline_token', token)</code>, then navigate to the app. Verify the page URL no longer contains <code>/login</code>.</p>
+      <data data-expect-contains>{"url_not_contains": "/login"}</data>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Create a new whiteboard lobby named "Golden Path Test"</p>
+      <p class="note">After creation, the agent should be redirected to the lobby URL. Capture the lobby ID from the result.</p>
+      <data data-expect-contains>{"name": "Golden Path Test"}</data>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Verify the floating panels are present: Participants panel on the left, Transcript panel on the right</p>
+      <data data-expect-contains>{"panels": [{"title": "Participants (1)", "dockSide": "left"}, {"title": "Transcript", "dockSide": "right"}]}</data>
+    </li>
+    <li data-step-id="4">
+      <p data-intent>Turn on the video camera to verify the camera pipeline</p>
+      <data data-expect>{"active": true}</data>
+    </li>
+    <li data-step-id="5">
+      <p data-intent>Play the golden path test WAV through AudioContext so the microphone captures it for transcription</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="6">
+      <p data-intent>Poll the transcript for entries containing the spoken text from the test audio</p>
+      <p class="note">Audio flows through: mic → AssemblyAI → Redis → SSE. This takes 5-15 seconds in practice. Poll at 2-second intervals for up to 60 seconds.</p>
+      <data data-poll='{"intervalMs": 2000, "timeoutMs": 60000}'></data>
+    </li>
+    <li data-step-id="7">
+      <p data-intent>Poll the canvas shapes for a distiller-created shape containing the transcribed text</p>
+      <p class="note">The distiller polls Redis every 15 seconds, calls the LLM, and pushes a create_shape patch. This can take 30-120 seconds total. Poll at 3-second intervals.</p>
+      <data data-poll='{"intervalMs": 3000, "timeoutMs": 120000}'></data>
+    </li>
+  </ol>
+</section>
+
+<section id="execution-model">
+  <h2>Execution Model</h2>
+  <ol>
+    <li>Agent reads this playbook, extracts variables and steps</li>
+    <li>Agent connects to browser via Playwright, navigates to <code data-var="BASE_URL">http://localhost:5050</code></li>
+    <li>Agent calls <code>document.modelContext.getTools()</code> to discover available tools</li>
+    <li>For each step, agent maps the intent description to the best-matching tool using LLM reasoning over tool names, descriptions, and input schemas</li>
+    <li>Agent calls <code>tool.execute(params)</code> and validates the result against <code>data-expect</code> / <code>data-expect-contains</code></li>
+    <li>For steps with <code>data-poll</code>, agent re-executes at <code>intervalMs</code> until condition is met or <code>timeoutMs</code> elapses</li>
+    <li>Agent reports pass/fail per step with tool name, params, raw result, and validation outcome</li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Golden Path</span>
+</nav>
+
+</article>
+
+</body>
+</html>

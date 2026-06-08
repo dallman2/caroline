@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbooks — WebMCP Agent-Driven Test Documents</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook-index" data-status="active">
+
+<header>
+  <h1>WebMCP Playbooks</h1>
+  <div class="meta">
+    <span>Type: playbook-index</span>
+    <span>Status: active</span>
+  </div>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>Intent-based playbook documents for agent-driven end-to-end testing via WebMCP. Each playbook describes <strong>WHAT</strong> an agent should accomplish at each step — not which tool to call or with what parameters. The agent discovers available WebMCP tools on the live page and maps intent descriptions to tool calls dynamically.</p>
+  <p>These replace the deleted hardcoded Playwright E2E specs. Execution is via the OpenCode <code>playbook-runner</code> skill (see Sprint 4.2).</p>
+</section>
+
+<section id="playbooks">
+  <h2>Playbook Inventory</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Playbook</th>
+        <th>Domain</th>
+        <th>Steps</th>
+        <th>Tools</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a href="golden-path.playbook.html">Golden Path</a></td>
+        <td>Full pipeline integration</td>
+        <td>7</td>
+        <td>authenticate, create_lobby, get_panel_state, toggle_video, play_test_audio, get_transcript, get_canvas_shapes</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="multi-participant.playbook.html">Multi-Participant</a></td>
+        <td>2-user collaboration</td>
+        <td>13</td>
+        <td>authenticate, create_lobby, join_lobby, get_panel_state, toggle_video, play_test_audio, get_transcript, get_canvas_shapes</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="auth-session.playbook.html">Auth &amp; Session</a></td>
+        <td>Authentication</td>
+        <td>3</td>
+        <td>authenticate, terminate_session</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="lobby-lifecycle.playbook.html">Lobby Lifecycle</a></td>
+        <td>Lobby CRUD</td>
+        <td>6</td>
+        <td>create_lobby, join_lobby, get_lobby_state, get_panel_state, delete_lobby</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="canvas-ops.playbook.html">Canvas Operations</a></td>
+        <td>Canvas read/write</td>
+        <td>6</td>
+        <td>get_canvas_shapes, get_shape_detail, promote_region, delete_shape, toggle_snip_mode</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="media-controls.playbook.html">Media Controls</a></td>
+        <td>Audio/video controls</td>
+        <td>7</td>
+        <td>toggle_mute, global_mute, consent_mute, request_unmute, toggle_video, get_video_state</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="transcription.playbook.html">Transcription</a></td>
+        <td>Transcription pipeline</td>
+        <td>6</td>
+        <td>set_transcription_mode, set_transcription_language, get_transcript, play_test_audio, get_caroline_actions</td>
+        <td>draft</td>
+      </tr>
+      <tr>
+        <td><a href="settings-debug.playbook.html">Settings &amp; Debug</a></td>
+        <td>Configuration &amp; debug</td>
+        <td>6</td>
+        <td>configure_devices, set_color_mode, get_debug_state, get_automerge_state, get_distiller_queue, get_lobby_metrics</td>
+        <td>draft</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Playbooks</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -343,6 +343,9 @@ importers:
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
+      '@types/jsonwebtoken':
+        specifier: ^9.0.10
+        version: 9.0.10
       '@types/node':
         specifier: ^24.12.2
         version: 24.12.2
@@ -364,6 +367,9 @@ importers:
       jsdom:
         specifier: ^29.1.0
         version: 29.1.0(@noble/hashes@1.8.0)
+      jsonwebtoken:
+        specifier: ^9.0.3
+        version: 9.0.3
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
