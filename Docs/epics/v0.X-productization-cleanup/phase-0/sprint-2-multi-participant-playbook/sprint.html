@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Multi-Participant Playbook Definition — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Multi-Participant Playbook Definition</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 0 (Unknown Type Elimination)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create the live playbook type and data definition for automated multi-participant testing via the WebMCP agent control system. This is the capstone validation test for the multi-participant lobby infrastructure built in Phase 8 (Multi-Participant Signaling), exercising two participants simultaneously in a lobby: both speak, both see each other's video, both utterances appear in the transcript with correct speaker attribution, and both utterances produce whiteboard items via the distiller pipeline.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Phase 8 (Multi-Participant Signaling) built the full infrastructure for multi-participant lobbies: consumer-side transport for receiving remote audio/video streams, SSE-based peer join/leave/producer events, transcript diarization with speaker attribution, and ParticipantsSidebar with remote video tiles. However, no automated integration test exercises the complete multi-participant flow end-to-end.</p>
+
+  <p>The existing Golden Path playbook (<code>golden-path.playbook.ts</code>) tests a single-participant pipeline (auth → create lobby → audio → transcription → distiller → canvas). This sprint extends the WebMCP playbook system with a <strong>multi-participant</strong> variant that exercises two participants in the same lobby:</p>
+
+  <ol>
+    <li>User A creates a lobby, enables video, speaks test audio ("hello world")</li>
+    <li>User B joins A's lobby, enables video, speaks test audio ("hello world")</li>
+    <li>Cross-validation: transcript shows both speakers' utterances with correct attribution</li>
+    <li>Cross-validation: canvas shows shapes from both participants' utterances</li>
+  </ol>
+
+  <p>This playbook is designed for <strong>agent-driven execution</strong> (OpenCode via CDP + WebMCP), not Playwright. The agent opens two isolated browser contexts, authenticates each participant separately, and coordinates the sequential flow.</p>
+
+  <p><strong>Why live playbook (not Playwright):</strong> Playwright interacts with the page via programmatic DOM access, not like a human. WebMCP agents use the same tool-calling interface that an end-user's AI assistant would use, making the test a genuine validation of the human interaction surface.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Define <code>MultiParticipantPlaybookDefinition</code> type in <code>apps/web/src/lib/live-playbook.ts</code>: participants array (name, email, userId, steps), cross-validation (description, context, steps)</li>
+      <li>Create <code>apps/web/src/test/playbooks/multi-participant.playbook.ts</code> with the full 2-participant playbook definition</li>
+      <li>Participant A steps: authenticate → create_lobby → verify panel state (participants=1) → toggle video → play test audio</li>
+      <li>Participant B steps: authenticate → join_lobby → verify panel state (participants=2) → toggle video → play test audio</li>
+      <li>Cross-validation steps (from User A's context): poll transcript for both speakers' utterances → poll canvas for both participants' shapes → verify panel state shows participants=2</li>
+      <li>Sequential audio execution (A speaks first, then B) to ensure unambiguous speaker attribution</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Playwright E2E runner for multi-participant — this is agent-driven via WebMCP, not programmatic</li>
+      <li>New WebMCP tools — all required tools already exist (create_lobby, join_lobby, toggle_video, play_test_audio, get_transcript, get_canvas_shapes, get_panel_state)</li>
+      <li>Parallel audio (both speaking simultaneously) — sequential execution only, easier diarization verification</li>
+      <li>Mute/disconnect/rejoin scenarios — deferred to future playbook expansion sprints</li>
+      <li>More than 2 participants — 2-participant is the minimum viable multi-participant test</li>
+      <li>Live execution against Docker — deferred to Sprint 3 (verification &amp; iteration)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Type Definition</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add MultiParticipantPlaybookDefinition type to live-playbook.ts</strong>
+        <data data-files="apps/web/src/lib/live-playbook.ts"></data>
+        <p>Define three new interfaces alongside the existing <code>LivePlaybookDefinition</code>:</p>
+        <ul>
+          <li><code>ParticipantSteps</code> — contains <code>name</code>, <code>email</code>, <code>userId</code>, and <code>steps: LivePlaybookStep[]</code></li>
+          <li><code>MultiParticipantPlaybookDefinition</code> — contains <code>name</code>, <code>description</code>, <code>participants: ParticipantSteps[]</code>, and <code>crossValidation: { description, context, steps }</code></li>
+        </ul>
+        <p>Kept separate from <code>LivePlaybookDefinition</code> (not extended) since multi-participant has a fundamentally different structure: parallel participants with identity metadata and explicit cross-validation steps, vs. a linear single-user step sequence.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Playbook Data File</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create multi-participant.playbook.ts</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Create the live playbook definition file with two participants:</p>
+        <ul>
+          <li><strong>User A</strong> (<code>user-a@caroline.dev</code>, <code>aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa</code>):
+            <ol>
+              <li><code>authenticate</code> — Google OAuth</li>
+              <li><code>create_lobby</code> — name "Multi-Participant Test", captures lobbyId</li>
+              <li><code>get_panel_state</code> — verify "Participants (1)" panel</li>
+              <li><code>toggle_video</code> — verify camera active</li>
+              <li><code>play_test_audio</code> — play golden-path.wav, verify success</li>
+            </ol>
+          </li>
+          <li><strong>User B</strong> (<code>user-b@caroline.dev</code>, <code>bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb</code>):
+            <ol>
+              <li><code>authenticate</code> — Google OAuth</li>
+              <li><code>join_lobby</code> — lobbyId populated by agent from User A's create_lobby result</li>
+              <li><code>get_panel_state</code> — verify "Participants (2)" panel</li>
+              <li><code>toggle_video</code> — verify camera active</li>
+              <li><code>play_test_audio</code> — play golden-path.wav, verify success</li>
+            </ol>
+          </li>
+        </ul>
+        <p><strong>Cross-validation</strong> (run from User A's browser context):</p>
+        <ol>
+          <li><code>get_transcript</code> (poll 2s interval, 60s timeout) — expect entries with speaker "User A" (text "hello world") then speaker "User B" (text "hello world")</li>
+          <li><code>get_canvas_shapes</code> (poll 3s interval, 120s timeout) — expect shapes from both participants</li>
+          <li><code>get_panel_state</code> — verify "Participants (2)" still present</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification &amp; Regression Guard</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Full lint + typecheck + test pass</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test</code>. All must pass with zero violations and zero regressions. The new types and playbook file must not introduce type errors.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Type definitions</td><td>TypeScript interfaces in <code>apps/web/src/lib/live-playbook.ts</code></td></tr>
+      <tr><td>Playbook data</td><td>Static exported const in <code>apps/web/src/test/playbooks/</code></td></tr>
+      <tr><td>WebMCP tools</td><td>Existing tools: <code>create_lobby</code>, <code>join_lobby</code>, <code>toggle_video</code>, <code>play_test_audio</code>, <code>get_transcript</code>, <code>get_canvas_shapes</code>, <code>get_panel_state</code> (all from <code>@caroline/shared</code>)</td></tr>
+      <tr><td>Execution target</td><td>Agent-driven via CDP + WebMCP (not Playwright)</td></tr>
+      <tr><td>Test audio</td><td><code>/test-assets/golden-path.wav</code> — spoken "hello world" at 24kHz 16-bit PCM</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript compiles with no errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>ESLint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All tests pass with no regressions</span>
+      <code>pnpm test</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>MultiParticipantPlaybookDefinition</code> type is exported from <code>live-playbook.ts</code></span>
+      <code>node -e "require('./apps/web/src/lib/live-playbook.ts')" 2&gt;/dev/null || echo "TypeScript file — check via typecheck"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>multi-participant.playbook.ts</code> exports a typed <code>multiParticipantPlaybook</code> const</span>
+      <code>grep "export const multiParticipantPlaybook" apps/web/src/test/playbooks/multi-participant.playbook.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 7 required WebMCP tools referenced in the playbook exist in <code>TOOL_DEFINITIONS</code></span>
+      <code>grep -E "tool: '(create_lobby|join_lobby|toggle_video|play_test_audio|get_transcript|get_canvas_shapes|get_panel_state|authenticate)'" apps/web/src/test/playbooks/multi-participant.playbook.ts | wc -l</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Multi-Participant Playbook Definition</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -48,7 +48,7 @@ function ParticipantTile({ p, globalMuted }: { p: Participant; globalMuted: bool
   const hasVideo = p.videoStream !== null;
 
   return (
-    <div className={`flex flex-col items-stretch gap-2 p-3 bg-bg border border-border rounded-sm ${p.isLocal ? 'ring-1 ring-accent/20' : ''}`}>
+    <div className={`flex flex-col items-stretch gap-2 p-3 bg-bg border border-border rounded-sm ${p.isLocal ? 'ring-1 ring-accent/20' : ''}`} data-participant-id={p.userId}>
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-text-h">{p.displayName}</span>
         {p.isLocal && <span className="text-[9px] font-mono text-text uppercase tracking-wider">You</span>}

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3.1: OAuth Dual-Auth Path — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="3.1" data-status="completed">
+
+<header>
+  <h1>Sprint 3.1: OAuth Dual-Auth Path</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 3.1</span>
+    <span>Depends on: <a href="../sprint-3-multi-participant-verification/sprint.html">Sprint 3: Multi-Participant Verification</a></span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Add real OAuth authentication support (Google + GitHub cross-provider) to the multi-participant playbook alongside existing JWT token injection. The agent can choose either auth method based on available credentials without deprecating either path.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 3 built the playbook with JWT token injection — synthetic tokens signed with JWT_SECRET, set in localStorage before navigating. This covers all post-auth code paths identically to OAuth but does not exercise the OAuth callback routes, <code>findOrCreateFromProfile</code>, or session creation flow.</p>
+
+  <p>Adding OAuth support enables a more thorough test that validates the auth subsystem alongside the multi-participant pipeline. Using different providers per participant (Google + GitHub) also validates cross-provider compatibility in the same lobby.</p>
+
+  <p><strong>Why both paths (not deprecating JWT):</strong> JWT injection is portable and requires no external accounts — works anywhere with the same JWT_SECRET. OAuth requires pre-authenticated browser profiles and real accounts but exercises more code paths. The agent picks based on what's available.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Extend <code>MultiParticipantPlaybookAuth.method</code> → <code>methods: Array&lt;'jwt' | 'oauth'&gt;</code> with sub-configs for each method</li>
+      <li>Add <code>authprovider?: 'google' | 'github'</code> and optional <code>preAuthSteps</code> to <code>ParticipantSteps</code></li>
+      <li>Update playbook with OAuth config: User A (Google), User B (GitHub), each with <code>preAuthSteps</code> containing the <code>authenticate</code> tool call</li>
+      <li>Document OAuth flow: pre-authenticated browser profiles, authenticate tool triggers redirect that completes via existing session</li>
+      <li>JWT path unchanged — agent skips <code>preAuthSteps</code> for JWT mode</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Automated OAuth credential management — agent manages browser profiles/credentials externally</li>
+      <li>SSO provider rotation or failover testing</li>
+      <li>OAuth token refresh or expiry simulation</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Type Extensions</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Extend MultiParticipantPlaybookAuth and ParticipantSteps types</strong>
+        <data data-files="apps/web/src/lib/live-playbook.ts"></data>
+        <p>Replace <code>method: 'jwt'</code> with <code>methods: Array&lt;'jwt' | 'oauth'&gt;</code>. Add optional <code>jwt</code> and <code>oauth</code> sub-configs with method-specific instructions. Add <code>authprovider</code> and <code>preAuthSteps</code> to <code>ParticipantSteps</code> — preAuthSteps are executed before steps when using OAuth, skipped for JWT.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Playbook Update</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add OAuth config and per-participant authprovider to playbook</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Add <code>oauth</code> config alongside <code>jwt</code>: documents cross-provider flow (Google + GitHub), instructions for pre-authenticated browser profiles. User A gets <code>authprovider: 'google'</code>, User B gets <code>authprovider: 'github'</code>. Both get <code>preAuthSteps</code> with the <code>authenticate</code> tool call — agent executes before main steps when OAuth mode is selected.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Type definitions</td><td>TypeScript interfaces in <code>live-playbook.ts</code></td></tr>
+      <tr><td>Auth methods</td><td>JWT (jose/jsonwebtoken), Google OAuth, GitHub OAuth</td></tr>
+      <tr><td>Agent execution</td><td>CDP + WebMCP (pre-authenticated browser profiles for OAuth)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>TypeScript compiles with no errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>All 129 web tests pass with no regressions</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span><code>MultiParticipantPlaybookAuth.methods</code> accepts both 'jwt' and 'oauth'</span>
+      <code>grep "methods: Array" apps/web/src/lib/live-playbook.ts</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Playbook has both JWT and OAuth configs, User A (Google) + User B (GitHub)</span>
+      <code>grep -A2 authprovider apps/web/src/test/playbooks/multi-participant.playbook.ts</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.1: OAuth Dual-Auth Path</span>
+</nav>
+
+</article>
+
+</body>
+</html>

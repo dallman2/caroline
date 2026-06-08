@@ -87,7 +87,7 @@ describe('WebMCP verification checklist', () => {
         'delete_shape', 'get_transcript', 'get_caroline_actions',
         'request_unmute', 'set_transcription_mode', 'set_transcription_language',
         'set_color_mode', 'configure_devices', 'terminate_session', 'delete_lobby',
-        'toggle_snip_mode', 'toggle_video', 'play_test_audio',
+        'toggle_snip_mode', 'toggle_video', 'play_test_audio', 'get_video_state',
       ];
       const expectedInternal = [
         'get_debug_state', 'get_automerge_state', 'get_distiller_queue', 'get_lobby_metrics',
@@ -100,7 +100,7 @@ describe('WebMCP verification checklist', () => {
         expect(toolNames, `missing tool: ${name}`).toContain(name);
       }
 
-      expect(toolNames.length).toBe(27);
+      expect(toolNames.length).toBe(28);
     });
 
     it('external tools are correctly flagged', async () => {
@@ -109,7 +109,7 @@ describe('WebMCP verification checklist', () => {
       const external = getExternalTools();
       const internal = getInternalTools();
 
-      expect(external.length).toBe(23);
+      expect(external.length).toBe(24);
       expect(internal.length).toBe(4);
 
       external.forEach((t) => expect(t.external).toBe(true));

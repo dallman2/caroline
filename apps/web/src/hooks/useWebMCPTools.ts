@@ -38,6 +38,10 @@ interface WebMCPToolsOptions {
   distillerQueue: () => Array<string>;
   lobbyMetrics: () => { connections: number; lastSync: number };
   isDebug: boolean;
+  videoState: () => {
+    localCameraActive: boolean;
+    remotePeers: Array<{ userId: string; hasVideoTrack: boolean }>;
+  };
 }
 
 function def(name: string): ToolDefinition {
@@ -69,6 +73,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     distillerQueue,
     lobbyMetrics,
     isDebug,
+    videoState,
   } = options;
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
@@ -237,11 +242,28 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             const records = Array.from(tldrawStore.allRecords());
             const shapes = records
               .filter((r) => r.typeName === 'shape')
-              .map((r) => ({
-                id: r.id,
-                type: r.typeName,
-                props: r.props || {},
-              }));
+              .map((r) => {
+                const props = (r.props || {}) as Record<string, unknown>;
+                let text: string | undefined;
+                if (typeof props.text === 'string') {
+                  text = props.text;
+                } else if (props.richText) {
+                  const rt = props.richText as Record<string, unknown>;
+                  const content = rt.content as Array<Record<string, unknown>> | undefined;
+                  const paragraph = content?.[0];
+                  const paragraphContent = paragraph?.content as Array<Record<string, unknown>> | undefined;
+                  const firstText = paragraphContent?.[0];
+                  if (typeof firstText?.text === 'string') {
+                    text = firstText.text;
+                  }
+                }
+                return {
+                  id: r.id,
+                  type: r.typeName,
+                  props: r.props || {},
+                  ...(text ? { text } : {}),
+                };
+              });
             return { shapes };
           }
           return { shapes: [] };
@@ -385,6 +407,22 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
       });
     }
 
+    {
+      const d = def('get_video_state');
+      tools.push({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+        execute: () => {
+          const state = videoState();
+          return {
+            localCameraActive: state.localCameraActive,
+            remotePeers: state.remotePeers,
+          };
+        },
+      });
+    }
+
     if (isDebug) {
       {
         const d = def('get_automerge_state');
@@ -454,7 +492,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     onToggleMute, onInitiateGlobalMute, onRequestUnmute, onConsent,
     onSetMode, onSetLanguage, onSetColorMode, onToggleSnip, onToggleVideo,
     panelStates, distillerActions,
-    editor, automergeState, distillerQueue, lobbyMetrics, isDebug,
+    editor, automergeState, distillerQueue, lobbyMetrics, isDebug, videoState,
   ]);
 
   useEffect(() => {

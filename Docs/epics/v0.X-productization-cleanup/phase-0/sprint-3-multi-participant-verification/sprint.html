@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Multi-Participant Verification — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="3" data-status="completed">
+
+<header>
+  <h1>Sprint 3: Multi-Participant Verification</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: <a href="../sprint-2-multi-participant-playbook/sprint.html">Sprint 2: Multi-Participant Playbook Definition</a></span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Execute the multi-participant WebMCP playbook against a live Docker deployment, verify all steps pass, and iterate on the playbook definition based on real execution results. This sprint validates that the playbook accurately reflects the system's behavior and that the agent can successfully drive a full 2-participant pipeline end-to-end.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 2 created the playbook data definition and type — this is the theoretical specification of the multi-participant test flow. Actual execution against a live stack will uncover:</p>
+
+  <ol>
+    <li><strong>Missing tool output fields</strong> — the playbook may assert fields that tools don't actually return at runtime</li>
+    <li><strong>Timing issues</strong> — poll intervals and timeouts calibrated for golden path single-participant may need adjustment for multi-participant (distiller queue contention, transcription buffer size)</li>
+    <li><strong>Speaker attribution format</strong> — the <code>speaker</code> field in transcript entries may not match the expected "User A" / "User B" display names</li>
+    <li><strong>Agent coordination edge cases</strong> — the agent handling two browser contexts may encounter race conditions or tool registration timing issues</li>
+  </ol>
+
+  <p>This sprint is <strong>execution-focused</strong>: no new types or tools, just live testing and iterative refinement of the playbook data file created in Sprint 2.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Deploy the full application stack via Docker Compose (backend, web, distiller, audio worker, Postgres, Redis)</li>
+      <li>Execute the multi-participant playbook via agent against the live deployment</li>
+      <li>Verify Participant A can create a lobby, toggle video, and play test audio successfully</li>
+      <li>Verify Participant B can join the lobby (using lobbyId from A's result), toggle video, and play test audio successfully</li>
+      <li>Verify cross-validation: transcript shows both speakers' utterances with correct attribution</li>
+      <li>Verify cross-validation: canvas shows distiller-produced shapes from both participants' utterances</li>
+      <li>Verify cross-validation: panel state reflects 2 participants</li>
+      <li>Iterate on the playbook definition — update poll intervals, expected field values, and step descriptions based on real behavior</li>
+      <li>Document any discoveries (e.g., "transcript speaker field uses displayName, not email")</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Writing a Playwright E2E runner — verification is agent-driven, not programmatic</li>
+      <li>Adding new WebMCP tools — all required tools already exist</li>
+      <li>Fixing bugs in the backend/frontend discovered during execution — bugs are reported and deferred to appropriate phase/epic sprints</li>
+      <li>Performance or load testing — functional validation only</li>
+      <li>Google OAuth with real accounts — JWT token injection is the expected agent authentication path</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Deploy &amp; Verify Stack</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Deploy full application stack via Docker Compose</strong>
+        <data data-files=".env docker-compose.yml docker-compose.obs.yml"></data>
+        <p>Deploy observability stack first (<code>docker compose -f docker-compose.obs.yml up -d</code>), then application stack (<code>docker compose up -d --build</code>). Verify health: <code>http://localhost:4050/health</code> returns 200, web accessible at <code>http://localhost:5050</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Confirm WebMCP tools are discoverable on the live deployment</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts apps/web/src/hooks/useDashboardWebMCPTools.ts apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Verify that <code>document.modelContext.getTools()</code> returns the expected dashboard tools (create_lobby, join_lobby) on the dashboard page, and lobby tools (get_transcript, get_canvas_shapes, toggle_video, play_test_audio) after lobby creation. Confirm tool schemas match <code>@caroline/shared</code> definitions.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Execute Playbook — Participant A</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Authenticate as User A and create lobby</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Open browser context A. Authenticate as User A (JWT token injection via localStorage <code>caroline_token</code> with <code>{ sub: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', email: 'user-a@caroline.dev' }</code>). Execute <code>authenticate</code> tool. Execute <code>create_lobby</code> with name "Multi-Participant Test". Capture the returned <code>id</code> (lobbyId) for User B's join step.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Validate panel state and toggle video for User A</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Execute <code>get_panel_state</code> — verify panels array contains "Participants (1)" on the left. Execute <code>toggle_video</code> — verify returns <code>{ active: true }</code>. If camera access dialog appears, agent grants permission.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Play test audio for User A</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts apps/web/public/test-assets/golden-path.wav"></data>
+        <p>Execute <code>play_test_audio</code> with url <code>/test-assets/golden-path.wav</code>. Wait for audio playback to complete (~3 seconds). Verify tool returns <code>{ success: true }</code>. The microphone should capture this audio and send it through the transcription pipeline.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Execute Playbook — Participant B</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Authenticate as User B and join lobby</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Open browser context B (isolated storage/cookies). Authenticate as User B (JWT with <code>{ sub: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', email: 'user-b@caroline.dev' }</code>). Execute <code>join_lobby</code> with the <code>lobbyId</code> captured from User A's <code>create_lobby</code> result. Verify User B navigates to the lobby URL.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Validate panel state and toggle video for User B</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Wait for lobby tools to register in User B's context. Execute <code>get_panel_state</code> — verify panels array contains "Participants (2)" on the left (should now show 2 participants). Execute <code>toggle_video</code> — verify returns <code>{ active: true }</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Play test audio for User B</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts apps/web/public/test-assets/golden-path.wav"></data>
+        <p>Execute <code>play_test_audio</code> with url <code>/test-assets/golden-path.wav</code>. Wait for playback. Verify tool returns <code>{ success: true }</code>. User B's audio enters the transcription pipeline.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Cross-Validation — Verify Both Participants' Content</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Verify transcript contains both speakers' utterances</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts apps/backend/src/services/transcription.service.ts"></data>
+        <p>From User A's browser context, execute <code>get_transcript</code> with polling (2s interval, 60s timeout). Wait until <code>entries</code> array contains at least one utterance with <code>speaker</code> matching User A's display name and text containing "hello world", followed by at least one utterance with <code>speaker</code> matching User B's display name and text containing "hello world". Confirm speaker attribution is correct (sequential, A first then B).</p>
+        <p><strong>Note:</strong> The <code>speaker</code> field format (displayName vs email vs userId) must be observed from actual output and the playbook updated accordingly.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Verify canvas contains distiller shapes from both participants</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts apps/distiller/src/index.ts"></data>
+        <p>From User A's browser context, execute <code>get_canvas_shapes</code> with polling (3s interval, 120s timeout). Wait until <code>shapes</code> array contains at least two shapes with <code>props.text</code> containing "hello world" — one from each participant's utterance. The distiller pipeline must process both transcript entries and produce shapes on the canvas.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Verify panel state still shows 2 participants</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Execute <code>get_panel_state</code> one final time — verify "Participants (2)" panel is still present, confirming neither participant has disconnected or dropped.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Iterate &amp; Update Playbook</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Update playbook based on real execution results</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Based on execution results, update the playbook definition:</p>
+        <ul>
+          <li>Correct <code>expectContains</code> field values to match actual tool outputs (speaker format, text casing, shape structure)</li>
+          <li>Adjust poll <code>intervalMs</code> and <code>timeoutMs</code> based on observed latency (transcription delay, distiller processing time)</li>
+          <li>Update step <code>description</code> fields with any discovered nuances (e.g., "speaker field uses displayName, not userId")</li>
+          <li>Add any missing <code>expect</code> or <code>expectContains</code> assertions that real execution revealed as necessary</li>
+        </ul>
+        <p>Re-run typecheck after updates to confirm no type errors introduced.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Document discoveries</strong>
+        <data data-files="Docs/epics/v0.X-productization-cleanup/phase-0/sprint-3-multi-participant-verification/sprint.html"></data>
+        <p>Log any findings in this sprint plan's verification section:</p>
+        <ul>
+          <li>Speaker field format (displayName vs email vs userId)</li>
+          <li>Actual transcription latency for test audio (~3 seconds of speech)</li>
+          <li>Distiller processing time for multi-participant transcript batches</li>
+          <li>Any bugs or unexpected behavior encountered</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Deployment</td><td>Docker Compose (full stack: backend, web, distiller, audio worker, Postgres, Redis)</td></tr>
+      <tr><td>Agent execution</td><td>OpenCode via Chrome DevTools Protocol (CDP) + WebMCP polyfill</td></tr>
+      <tr><td>Authentication</td><td>JWT token injection via <code>localStorage.caroline_token</code> (bypasses OAuth UI)</td></tr>
+      <tr><td>Tools exercised</td><td><code>authenticate</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>get_panel_state</code>, <code>toggle_video</code>, <code>play_test_audio</code>, <code>get_transcript</code>, <code>get_canvas_shapes</code></td></tr>
+      <tr><td>Transcript</td><td>AssemblyAI (audio worker) → Redis streams → backend SSE → web</td></tr>
+      <tr><td>Distiller</td><td>BYOK LLM worker with embedding-based novelty pre-filter</td></tr>
+      <tr><td>Canvas</td><td>tldraw via Automerge CRDT</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Full application stack deploys successfully and health check passes</span>
+      <code>curl http://localhost:4050/health</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>User A can create a lobby, toggle video, and play test audio — all tools return expected results</span>
+      <code>agent executes Steps 2.1–2.3</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>User B can join User A's lobby, toggle video, and play test audio — all tools return expected results</span>
+      <code>agent executes Steps 3.1–3.3</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Transcript contains utterances from both speakers with correct speaker attribution</span>
+      <code>get_transcript → entries[] with speaker: "User A" and speaker: "User B"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Canvas contains distiller-produced shapes from both participants' utterances</span>
+      <code>get_canvas_shapes → shapes[] with multiple items containing "hello world"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Panel state correctly reports 2 participants throughout the session</span>
+      <code>get_panel_state → panels[] includes title: "Participants (2)"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Playbook file updated to match real tool output formats</span>
+      <code>git diff apps/web/src/test/playbooks/multi-participant.playbook.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript compiles with no errors after playbook updates</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>ESLint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Multi-Participant Verification</span>
+</nav>
+
+</article>
+
+</body>
+</html>
