@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Multi-Participant</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="multi-participant" data-status="draft">
+
+<header>
+  <h1>Multi-Participant Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: authenticate, create_lobby, join_lobby, get_panel_state, toggle_video, play_test_audio, get_transcript, get_canvas_shapes</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Validate multi-participant collaboration: two users in the same lobby — User A creates the lobby and speaks, User B joins and speaks. Cross-validate that the transcript shows both speakers with correct attribution and the canvas receives shapes from both participants' utterances.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>This playbook exercises the full multi-participant infrastructure built in Phase 8: consumer-side transport for remote audio/video streams, SSE-based peer join/leave/producer events, transcript diarization with speaker attribution, and ParticipantsSidebar with remote video tiles.</p>
+  <p>The agent opens two isolated browser contexts, authenticates each participant with separate JWT tokens, and coordinates sequential execution to ensure unambiguous speaker attribution. User A always acts first (creates lobby, speaks), then User B joins and speaks. Cross-validation runs from User A's context.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li><strong>Full stack deployed:</strong> backend (:4050), web (:5050), audio-worker (:4060), distiller (worker loop)</li>
+    <li><strong>Dev infrastructure:</strong> Postgres (5432), Redis (6379)</li>
+    <li><strong>Two separate browser contexts:</strong> isolated incognito-like windows with separate localStorage</li>
+    <li><strong>Two distinct JWT tokens:</strong> User A (sub: aaa, email: a@test) and User B (sub: bbb, email: b@test)</li>
+    <li><strong>Test audio:</strong> <code>apps/web/public/test-assets/golden-path.wav</code> exists</li>
+    <li><strong>Both browsers:</strong> microphone and camera permissions granted</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="authenticate">{
+  "name": "authenticate",
+  "description": "Authenticate using an OAuth provider",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "authprovider": { "type": "string", "enum": ["google", "github"] } },
+    "required": ["authprovider"]
+  }
+}</pre>
+
+  <pre data-tool-schema="create_lobby">{
+  "name": "create_lobby",
+  "description": "Create a new whiteboard lobby with the given name",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "name": { "type": "string", "description": "Whiteboard name" } },
+    "required": ["name"]
+  }
+}</pre>
+
+  <pre data-tool-schema="join_lobby">{
+  "name": "join_lobby",
+  "description": "Join an existing lobby by ID",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "lobbyId": { "type": "string", "description": "Lobby ID to join" } },
+    "required": ["lobbyId"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_panel_state">{
+  "name": "get_panel_state",
+  "description": "Query the current dock state and visibility of all floating panels",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="toggle_video">{
+  "name": "toggle_video",
+  "description": "Toggle the video camera on or off",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="play_test_audio">{
+  "name": "play_test_audio",
+  "description": "Play a test audio file (WAV) through the browser AudioContext",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "url": { "type": "string", "description": "URL to WAV audio file" } },
+    "required": ["url"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_transcript">{
+  "name": "get_transcript",
+  "description": "Read the current transcript entries with speaker attribution and timestamps",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "limit": { "type": "number", "description": "Maximum entries" } }
+  }
+}</pre>
+
+  <pre data-tool-schema="get_canvas_shapes">{
+  "name": "get_canvas_shapes",
+  "description": "List all shapes currently on the whiteboard canvas",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+</section>
+
+<section id="participants">
+  <h2>Participants</h2>
+
+  <section id="participant-a">
+    <h3>Participant A (Lobby Creator)</h3>
+    <p><strong>JWT payload:</strong> <code>sub: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa</code>, <code>email: user-a@caroline.dev</code></p>
+    <p><strong>Role:</strong> Creates the lobby, enables video, speaks first. Remains in lobby throughout for cross-validation.</p>
+  </section>
+
+  <section id="participant-b">
+    <h3>Participant B (Joiner)</h3>
+    <p><strong>JWT payload:</strong> <code>sub: bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb</code>, <code>email: user-b@caroline.dev</code></p>
+    <p><strong>Role:</strong> Joins User A's lobby, enables video, speaks second. Cross-validation runs from User A's context.</p>
+  </section>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+
+  <h3>Participant A — Setup</h3>
+  <ol>
+    <li data-step-id="A1" data-participant="A">
+      <p data-intent>Authenticate as User A using JWT bypass</p>
+      <p class="note">Generate JWT with User A's sub and email. Set in localStorage. Navigate to app.</p>
+      <data data-expect-contains>{"url_not_contains": "/login"}</data>
+    </li>
+    <li data-step-id="A2" data-participant="A">
+      <p data-intent>Create a new lobby named "Multi-Participant Test"</p>
+      <p class="note">Capture the lobby ID — User B needs it to join.</p>
+      <data data-expect-contains>{"name": "Multi-Participant Test", "participantCount": 1}</data>
+    </li>
+    <li data-step-id="A3" data-participant="A">
+      <p data-intent>Verify panel state shows 1 participant</p>
+      <data data-expect-contains>{"panels": [{"title": "Participants (1)", "dockSide": "left"}]}</data>
+    </li>
+    <li data-step-id="A4" data-participant="A">
+      <p data-intent>Turn on the video camera</p>
+      <data data-expect>{"active": true}</data>
+    </li>
+    <li data-step-id="A5" data-participant="A">
+      <p data-intent>Play the test WAV through AudioContext (User A speaks first)</p>
+      <p class="note">Use sequential audio execution: A speaks first, B speaks after. This ensures unambiguous speaker attribution.</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+  </ol>
+
+  <h3>Participant B — Join &amp; Speak</h3>
+  <ol>
+    <li data-step-id="B1" data-participant="B">
+      <p data-intent>Authenticate as User B using JWT bypass in a separate browser context</p>
+      <p class="note">Open new incognito context. Set User B's token in localStorage. Navigate to app.</p>
+      <data data-expect-contains>{"url_not_contains": "/login"}</data>
+    </li>
+    <li data-step-id="B2" data-participant="B">
+      <p data-intent>Join User A's lobby using the captured lobby ID</p>
+      <p class="note">Use the lobby ID from step A2. Wait for lobby tools to register before proceeding.</p>
+    </li>
+    <li data-step-id="B3" data-participant="B">
+      <p data-intent>Verify panel state shows 2 participants</p>
+      <data data-expect-contains>{"panels": [{"title": "Participants (2)", "dockSide": "left"}]}</data>
+    </li>
+    <li data-step-id="B4" data-participant="B">
+      <p data-intent>Turn on the video camera</p>
+      <data data-expect>{"active": true}</data>
+    </li>
+    <li data-step-id="B5" data-participant="B">
+      <p data-intent>Play the test WAV through AudioContext (User B speaks second)</p>
+      <p class="note">Wait for User A's audio to fully process before User B speaks.</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+  </ol>
+
+  <h3>Cross-Validation (from User A's context)</h3>
+  <ol>
+    <li data-step-id="X1" data-participant="cross">
+      <p data-intent>Poll the transcript for entries with speaker attribution for both User A and User B</p>
+      <p class="note">Verify the transcript contains entries from both speakers with correct user attribution.</p>
+      <data data-poll='{"intervalMs": 2000, "timeoutMs": 90000}'></data>
+    </li>
+    <li data-step-id="X2" data-participant="cross">
+      <p data-intent>Poll the canvas shapes for distiller-created shapes from both participants' utterances</p>
+      <p class="note">The distiller should have processed both audio inputs and created shapes from both.</p>
+      <data data-poll='{"intervalMs": 3000, "timeoutMs": 180000}'></data>
+    </li>
+    <li data-step-id="X3" data-participant="cross">
+      <p data-intent>Verify the participants panel still shows 2 participants</p>
+      <data data-expect-contains>{"panels": [{"title": "Participants (2)"}]}</data>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Multi-Participant</span>
+</nav>
+
+</article>
+
+</body>
+</html>

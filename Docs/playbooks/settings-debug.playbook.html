@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: Settings &amp; Debug</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="settings-debug" data-status="draft">
+
+<header>
+  <h1>Settings &amp; Debug Playbook</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: draft</span>
+    <span>Tools: configure_devices, set_color_mode, get_debug_state, get_automerge_state, get_distiller_queue, get_lobby_metrics</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Validate settings configuration and debug state inspection: select input devices, switch color themes, and query internal debug state (Automerge doc, distiller queue, lobby metrics).</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>App running at <code data-var="BASE_URL">http://localhost:5050</code></li>
+    <li>Agent is authenticated and inside a lobby</li>
+    <li>Debug tools are available (append <code>?debug=1</code> to URL to enable internal tools)</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="configure_devices">{
+  "name": "configure_devices",
+  "description": "Select audio and video input devices for the facility",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "audio_device": { "type": "string", "description": "Audio input device ID" },
+      "video_device": { "type": "string", "description": "Video input device ID" }
+    }
+  }
+}</pre>
+
+  <pre data-tool-schema="set_color_mode">{
+  "name": "set_color_mode",
+  "description": "Set the application color theme",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": ["dark-whiteboard", "light-whiteboard", "dark-blackboard", "light-blackboard"],
+        "description": "Color mode"
+      }
+    },
+    "required": ["mode"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_debug_state">{
+  "name": "get_debug_state",
+  "description": "Inspect internal state for debugging: Automerge doc size, distiller queue, connections",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_automerge_state">{
+  "name": "get_automerge_state",
+  "description": "Dump the raw Automerge document state for debugging",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_distiller_queue">{
+  "name": "get_distiller_queue",
+  "description": "Inspect the distiller job queue for debugging",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_lobby_metrics">{
+  "name": "get_lobby_metrics",
+  "description": "Retrieve lobby-level performance metrics for debugging",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Configure audio and video input devices</p>
+      <p class="note">Select the default devices. This validates the device configuration form works.</p>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Switch the app to dark blackboard color mode</p>
+      <data data-expect>{"mode": "dark-blackboard"}</data>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Switch the app to light whiteboard color mode</p>
+      <data data-expect>{"mode": "light-whiteboard"}</data>
+    </li>
+    <li data-step-id="4">
+      <p data-intent>Query the internal debug state (Automerge doc size, connections)</p>
+      <p class="note">Requires <code>?debug=1</code> URL param. Returns internal metrics.</p>
+    </li>
+    <li data-step-id="5">
+      <p data-intent>Dump the raw Automerge document state</p>
+      <data data-expect-contains>{"doc": {}}</data>
+    </li>
+    <li data-step-id="6">
+      <p data-intent>Inspect the distiller job queue and lobby performance metrics</p>
+      <p class="note">Validates that debug-only tools are accessible when in debug mode.</p>
+    </li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Settings &amp; Debug</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Eliminate Hardcoded E2E — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4" data-status="completed">
+
+<header>
+  <h1>Sprint 4: Eliminate Hardcoded E2E</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Sprint 3.2 (Video Validation)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Delete the two hardcoded Playwright E2E spec files that masquerade as agentic test runners — <code>webmcp-e2e.spec.ts</code> and <code>webmcp-playbook-runner.spec.ts</code> — along with the dead TypeScript live-playbook type definitions and data files that no runner consumes. Retain the legitimate audio-pipeline spec and trim the Playwright config to a single project.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The WebMCP subsystem currently has three layers conflated under the "playbook" label:</p>
+  <ol>
+    <li><strong>Vitest playbook suites</strong> (6 files in <code>apps/web/src/test/playbooks/</code>): Valid unit tests that exercise tool schemas against shared definitions via mock execute functions in jsdom. These are correct and stay.</li>
+    <li><strong>Playwright E2E specs</strong> (3 files in <code>apps/web/e2e/</code>): Two of these — <code>webmcp-e2e.spec.ts</code> and <code>webmcp-playbook-runner.spec.ts</code> — hardcode procedural step sequences and call <code>page.evaluate(() =&gt; document.modelContext.getTools().find(...).execute(params))</code>. This is identical to calling any other global function via Playwright — it provides zero agentic reasoning. The third file — <code>audio-pipeline.spec.ts</code> — is legitimate Playwright E2E using Chrome's fake-media-stream flags.</li>
+    <li><strong>Live playbook TypeScript types/data</strong> (<code>apps/web/src/lib/live-playbook.ts</code>, <code>golden-path.playbook.ts</code>, <code>multi-participant.playbook.ts</code>): These define procedural step structures (<code>LivePlaybookStep</code> with hardcoded tool names and params). They are exported but <em>never imported by any runner</em> — dead code. The Playwright spec ignores them entirely and uses its own inline hardcoded <code>STEPS</code> array.</li>
+  </ol>
+
+  <p>This sprint removes the fake-agentic layer (Playwright specs + dead TS types) to clear the ground for Sprint 4.1, which replaces them with genuine intent-based HTML playbook documents consumed by an LLM agent via the OpenCode skill built in Sprint 4.2.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Delete <code>apps/web/e2e/webmcp-e2e.spec.ts</code> — 5 smoke tests covering polyfill activation, declarative form discovery, OAuth redirect, runtime tool registration, and login-page tool list</li>
+      <li>Delete <code>apps/web/e2e/webmcp-playbook-runner.spec.ts</code> — hardcoded golden path (JWT bypass → create_lobby → 5 sequential tool calls)</li>
+      <li>Delete <code>apps/web/src/lib/live-playbook.ts</code> — dead type definitions (<code>LivePlaybookStep</code>, <code>LivePlaybookDefinition</code>, <code>MultiParticipantPlaybookDefinition</code>) that encode procedural tool-name+params blueprints</li>
+      <li>Delete <code>apps/web/src/test/playbooks/golden-path.playbook.ts</code> — exported <code>goldenPathPlaybook</code> but never imported by anything</li>
+      <li>Delete <code>apps/web/src/test/playbooks/multi-participant.playbook.ts</code> — exported but never imported</li>
+      <li>Update <code>apps/web/playwright.config.ts</code>: remove <code>webmcp-e2e</code> and <code>webmcp-playbook</code> projects, keep <code>audio-e2e</code> only</li>
+      <li>Verify <code>pnpm test:e2e</code> still works (runs audio-pipeline only)</li>
+      <li>Verify <code>pnpm test</code> still works (6 Vitest playbook suites unchanged)</li>
+      <li>Verify <code>pnpm typecheck</code> passes (no imports reference deleted files)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Creating replacement playbook documents — deferred to Sprint 4.1</li>
+      <li>Building the agent skill — deferred to Sprint 4.2</li>
+      <li>Removing <code>@playwright/test</code> devDependency — still needed for <code>audio-pipeline.spec.ts</code></li>
+      <li>Modifying the 6 Vitest playbook suites — they are correct as-is</li>
+      <li>Modifying <code>apps/web/src/lib/webmcp.ts</code> polyfill — no changes needed</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Delete Fake-Agentic E2E Specs</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Delete webmcp-e2e.spec.ts</strong>
+        <data data-files="apps/web/e2e/webmcp-e2e.spec.ts"></data>
+        <p>Remove the 93-line Playwright spec that validates polyfill activation, declarative form discovery, OAuth redirect, runtime tool registration, and login-page tool list. These are smoke tests for infrastructure, not behavioral tests, and are replaced by the agent-driven playbook in Sprint 4.1.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Delete webmcp-playbook-runner.spec.ts</strong>
+        <data data-files="apps/web/e2e/webmcp-playbook-runner.spec.ts"></data>
+        <p>Remove the 240-line Playwright spec that hardcodes a golden path (JWT generation → localStorage token injection → create_lobby → 5 sequential tool calls via <code>page.evaluate()</code>). This is the primary fake-agentic file — it uses its own inline <code>STEPS</code> array rather than reading from any playbook definition.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Delete Dead Live-Playbook TypeScript Artifacts</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Delete live-playbook.ts</strong>
+        <data data-files="apps/web/src/lib/live-playbook.ts"></data>
+        <p>Remove the 77-line type definition file. The <code>LivePlaybookStep</code>, <code>LivePlaybookDefinition</code>, <code>MultiParticipantPlaybookDefinition</code>, and <code>ParticipantSteps</code> interfaces encode procedural tool-name+params blueprints. They were designed for an external agent to consume, but no agent or runner ever imported them. The intent-based HTML playbook format in Sprint 4.1 replaces this type system with human-readable <code>data-intent</code> annotations.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Delete golden-path.playbook.ts</strong>
+        <data data-files="apps/web/src/test/playbooks/golden-path.playbook.ts"></data>
+        <p>Remove the 46-line data file. Exports <code>goldenPathPlaybook: LivePlaybookDefinition</code> but is never imported by any file in the codebase. Replaced by <code>Docs/playbooks/golden-path.playbook.html</code> in Sprint 4.1.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Delete multi-participant.playbook.ts</strong>
+        <data data-files="apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Remove the 129-line data file. Exports a <code>MultiParticipantPlaybookDefinition</code> but is never imported. Replaced by <code>Docs/playbooks/multi-participant.playbook.html</code> in Sprint 4.1.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Trim Playwright Configuration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Update playwright.config.ts</strong>
+        <data data-files="apps/web/playwright.config.ts"></data>
+        <p>Remove the <code>webmcp-e2e</code> and <code>webmcp-playbook</code> project entries from the <code>projects</code> array. Keep only <code>audio-e2e</code>. The config currently has 3 projects (lines 37-64); reduce to 1. Remove the <code>webmcp-e2e</code> entry (lines 37-43: name + testMatch + use with Desktop Chrome) and <code>webmcp-playbook</code> entry (lines 58-64: name + testMatch + use with Desktop Chrome).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Verify test:e2e still runs</strong>
+        <p>Run <code>pnpm --filter @caroline/web test:e2e</code>. Confirm it executes the audio-pipeline spec only, with no errors from missing project configs or deleted files.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Verify unit tests still pass</strong>
+        <p>Run <code>pnpm --filter @caroline/web test --run</code>. Confirm all 6 Vitest playbook suites pass unchanged.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Verify typecheck passes</strong>
+        <p>Run <code>pnpm typecheck</code>. Confirm no broken imports from deleted files.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>E2E framework</td><td>Playwright (retained for audio-pipeline only)</td></tr>
+      <tr><td>Unit test framework</td><td>Vitest (unchanged)</td></tr>
+      <tr><td>Type system</td><td>TypeScript (no new types needed)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>apps/web/e2e/ contains only audio-pipeline.spec.ts</span>
+      <code>ls apps/web/e2e/</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>live-playbook.ts deleted</span>
+      <code>ls apps/web/src/lib/live-playbook.ts 2&gt;&amp;1 | grep 'No such'</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>golden-path.playbook.ts and multi-participant.playbook.ts deleted</span>
+      <code>ls apps/web/src/test/playbooks/golden-path.playbook.ts apps/web/src/test/playbooks/multi-participant.playbook.ts 2&gt;&amp;1 | grep 'No such'</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>playwright.config.ts has only audio-e2e project</span>
+      <code>rg 'webmcp' apps/web/playwright.config.ts; [ $? -eq 1 ] &amp;&amp; echo 'PASS'</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>pnpm --filter @caroline/web test:e2e runs audio-pipeline only</span>
+      <code>pnpm --filter @caroline/web test:e2e --list 2&gt;&amp;1 | head -20</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: Eliminate Hardcoded E2E</span>
+</nav>
+
+</article>
+
+</body>
+</html>
