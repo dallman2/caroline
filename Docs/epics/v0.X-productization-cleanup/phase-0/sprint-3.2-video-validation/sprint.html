@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3.2: Video Pipeline Validation — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="3.2" data-status="completed">
+
+<header>
+  <h1>Sprint 3.2: Video Pipeline Validation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 3.2</span>
+    <span>Depends on: <a href="../sprint-3-multi-participant-verification/sprint.html">Sprint 3: Multi-Participant Verification</a></span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Add video pipeline validation to the multi-participant playbook via a new <code>get_video_state</code> WebMCP tool and DOM-level checks. Verify the full video pipeline: camera capture → VP8 encode → WebRTC transport → SSE signaling → consumer decode → video tile display.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The playbook previously only verified video via <code>toggle_video → { active: true }</code>, which confirms the toggle function was called but not that the camera actually started, the video stream reached the remote peer, or the video tile rendered in the UI.</p>
+
+  <p>This sprint adds two layers of video validation:</p>
+  <ol>
+    <li><strong>Tool-based</strong> — <code>get_video_state</code> reports local camera status and whether each remote peer's video track has been received. Exposes state from the <code>MediaService</code> and <code>remoteParticipants</code> map.</li>
+    <li><strong>DOM-based</strong> — <code>domChecks</code> verify <code>&lt;video&gt;</code> elements exist in the ParticipantsSidebar, confirming visual rendering.</li>
+  </ol>
+
+  <p><strong>What is validated at each stage:</strong></p>
+  <table>
+    <thead><tr><th>Stage</th><th>How verified</th></tr></thead>
+    <tbody>
+      <tr><td>Camera capture</td><td>localCameraActive: true (MediaStream exists, video track active)</td></tr>
+      <tr><td>VP8 encode + WebRTC send</td><td>Implicit — if consumer gets track, producer sent it</td></tr>
+      <tr><td>SSE signaling</td><td>Implicit — remote peer appears in remoteParticipants map</td></tr>
+      <tr><td>Consumer transport</td><td>Implicit — recvTransport was created for this peer</td></tr>
+      <tr><td>Consumer decode</td><td>hasVideoTrack: true (remote MediaStream delivered)</td></tr>
+      <tr><td>Tile display</td><td>DOM check: &lt;video&gt; element found in participants panel</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>get_video_state</code> to <code>TOOL_DEFINITIONS</code> in <code>@caroline/shared</code></li>
+      <li>Add <code>videoState</code> callback to <code>WebMCPToolsOptions</code> in <code>useWebMCPTools</code></li>
+      <li>Implement <code>get_video_state</code> tool: returns <code>localCameraActive</code> and <code>remotePeers[{ userId, hasVideoTrack }]</code></li>
+      <li>Wire callback from <code>LobbyView</code> using <code>videoStream</code> (local) and <code>remoteParticipants</code> map</li>
+      <li>Add <code>data-participant-id</code> to participant tiles in <code>ParticipantsSidebar</code> for DOM testability</li>
+      <li>Add <code>data-panel-name</code> prop to <code>FloatingPanel</code> for panel-scoped selectors</li>
+      <li>Add <code>LivePlaybookDOMCheck</code> type and <code>domChecks</code> array to cross-validation</li>
+      <li>Update playbook: cross-validation includes <code>get_video_state</code> step + DOM check for 2 video elements</li>
+      <li>Update verification-checklist test for new tool count (28 total, 24 external)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Frame rate or resolution validation — functional check only, not quality</li>
+      <li>Video codec negotiation (VP8 vs VP9 vs H264) — assumes VP8</li>
+      <li>ICE connectivity or TURN relay testing — assumes direct media path on localhost</li>
+      <li>Audio pipeline validation — already covered by transcript + muting steps</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. New Tool: get_video_state</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add get_video_state to TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add schema: input (no params), output (localCameraActive: boolean, remotePeers: [{ userId: string, hasVideoTrack: boolean }]). Mark as external: true. Total tools: 28 (24 external, 4 internal).</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add videoState callback to WebMCPToolsOptions</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add <code>videoState: () => { localCameraActive: boolean; remotePeers: Array&lt;{ userId: string; hasVideoTrack: boolean }&gt; }</code> to the options interface.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Implement get_video_state in useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Register tool calling <code>videoState()</code> callback, returning localCameraActive and remotePeers. Add <code>videoState</code> to useCallback dependencies.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Wiring from LobbyView</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Provide videoState callback from LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Construct callback from local state: <code>localCameraActive: videoStream !== null</code>. Remote peers from <code>remoteParticipants</code> map: <code>hasVideoTrack: p.videoStream !== null</code>. Pass as <code>videoState</code> prop to <code>useWebMCPTools</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. DOM Testability</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add data-participant-id to participant tiles</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx"></data>
+        <p>Add <code>data-participant-id={p.userId}</code> to the ParticipantTile wrapper div. Enables DOM selectors targeting specific participants' video elements.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Add data-panel-name to FloatingPanel</strong>
+        <data data-files="apps/web/src/components/ui/FloatingPanel/FloatingPanel.tsx apps/web/src/views/LobbyView.tsx"></data>
+        <p>Add optional <code>panelName</code> prop to FloatingPanel, rendered as <code>data-panel-name</code> attribute. Pass <code>panelName="participants"</code> from LobbyView for the participants panel. Enables panel-scoped DOM selectors.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Playbook + Type Updates</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add domChecks type and update playbook</strong>
+        <data data-files="apps/web/src/lib/live-playbook.ts apps/web/src/test/playbooks/multi-participant.playbook.ts"></data>
+        <p>Add <code>LivePlaybookDOMCheck</code> interface (description, selector, expectContains). Add optional <code>domChecks</code> array to cross-validation. Update playbook: cross-validation includes <code>get_video_state</code> step verifying local camera + remote video track, plus DOM check for 2 <code>&lt;video&gt;</code> elements in participants panel.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Update tool count assertions and run full test suite</strong>
+        <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
+        <p>Update expected tool counts (28 total, 24 external). Run <code>pnpm typecheck</code> and <code>pnpm --filter @caroline/web test --run</code> — all 129 tests pass with zero regressions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Tool definitions</td><td>TOOL_DEFINITIONS in <code>@caroline/shared</code></td></tr>
+      <tr><td>Tool implementation</td><td>useWebMCPTools hook + useCallback callback</td></tr>
+      <tr><td>Video state source</td><td>MediaService.isVideoActive + remoteParticipants Map (from useTranscription)</td></tr>
+      <tr><td>DOM selectors</td><td>data-participant-id, data-panel-name attributes</td></tr>
+      <tr><td>Video codec</td><td>VP8 via mediasoup (640x480 → 480x270)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>TypeScript compiles with no errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>All 129 web tests pass with no regressions</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>28 tools in TOOL_DEFINITIONS (24 external, 4 internal)</span>
+      <code>grep "external:" packages/shared/src/agent/tools.ts | head -30</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>get_video_state is registered in useWebMCPTools and returns correct shape</span>
+      <code>grep -A10 get_video_state apps/web/src/hooks/useWebMCPTools.ts</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>ParticipantsSidebar tiles have data-participant-id attributes</span>
+      <code>grep "data-participant-id" apps/web/src/components/lobby/ParticipantsSidebar.tsx</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>FloatingPanel supports data-panel-name for DOM testability</span>
+      <code>grep "panelName" apps/web/src/components/ui/FloatingPanel/FloatingPanel.tsx</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Playbook cross-validation includes get_video_state and domChecks</span>
+      <code>grep -c "get_video_state\|domChecks" apps/web/src/test/playbooks/multi-participant.playbook.ts</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Doc toolchain passes validation</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3.2: Video Pipeline Validation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -11,6 +11,8 @@ interface FloatingPanelProps {
   defaultDockSide?: DockSide | null;
   children: React.ReactNode;
   collapsedTitle?: string;
+  /** Optional data-panel-name attribute for DOM-based test selectors. */
+  panelName?: string;
 }
 
 const getOrCreatePortalElement = (): HTMLDivElement => {
@@ -28,6 +30,7 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
   defaultDockSide = null,
   children,
   collapsedTitle,
+  panelName,
 }) => {
   const id = useId();
   const dock = useDockContext();
@@ -122,6 +125,7 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
       onPointerDown={bringToFront}
       role="region"
       aria-label={title}
+      {...(panelName ? { 'data-panel-name': panelName } : {})}
     >
       <div className={styles.handle} {...handleProps}>
         <div className={styles.grip}>

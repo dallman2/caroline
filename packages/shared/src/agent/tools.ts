@@ -474,6 +474,32 @@ export const TOOL_DEFINITIONS: Record<string, ToolDefinition> = {
     external: true,
   },
 
+  get_video_state: {
+    name: 'get_video_state',
+    description: 'Query video pipeline state: local camera status and remote peer video tracks',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        localCameraActive: { type: 'boolean' },
+        remotePeers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              userId: { type: 'string' },
+              hasVideoTrack: { type: 'boolean' },
+            },
+          },
+        },
+      },
+    },
+    external: true,
+  },
+
   get_debug_state: {
     name: 'get_debug_state',
     description: 'Inspect internal state for debugging: Automerge doc size, distiller queue, connections',

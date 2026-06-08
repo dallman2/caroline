@@ -40,7 +40,7 @@ export const goldenPathPlaybook: LivePlaybookDefinition = {
       tool: 'get_canvas_shapes',
       description: 'Poll until the distiller creates a shape with "hello world" text on the canvas',
       poll: { intervalMs: 3000, timeoutMs: 120000 },
-      expectContains: { shapes: [{ props: { text: 'hello world' } }] },
+      expectContains: { shapes: [{ text: 'hello world' }] },
     },
   ],
 };

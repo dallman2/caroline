@@ -165,6 +165,13 @@ export const LobbyView: React.FC = () => {
     distillerQueue: () => distillerQueue,
     lobbyMetrics: () => lobbyMetrics,
     isDebug,
+    videoState: useCallback(() => ({
+      localCameraActive: videoStream !== null,
+      remotePeers: Array.from(remoteParticipants.entries()).map(([uid, p]) => ({
+        userId: uid,
+        hasVideoTrack: p.videoStream !== null,
+      })),
+    }), [videoStream, remoteParticipants]),
   });
 
   if (status === 'loading') {
@@ -195,6 +202,7 @@ export const LobbyView: React.FC = () => {
       <FloatingPanel
         title={`Participants (${participants.length})`}
         defaultDockSide="left"
+        panelName="participants"
       >
         <ParticipantsSidebar
           participants={participants}
