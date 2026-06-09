@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v0.X — WebMCP Architecture Compliance</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v0.X-webmcp-architecture-compliance" data-status="active">
+
+<header>
+  <h1>Epic Overview: v0.X — WebMCP Architecture Compliance</h1>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+
+  <p>Remediate Caroline's WebMCP integration to comply with the authoritative <a href="../../artifacts/webmcp_guide.md">WebMCP System Architecture &amp; Implementation Guide</a>. The current implementation violates all three layers and all four anti-patterns of the WebMCP specification. This epic replaces the custom CDP-bridge-based architecture with the correct three-layer model: a <code>navigator.modelContext</code>-instrumented frontend (Layer A), the externally-provided MCP-B extension bridge as a blind pipe (Layer B), and a standard MCP <code>tools/list</code> + <code>tools/call</code>-speaking agentic harness (Layer C).</p>
+
+  <p>This is not a feature epic — it is an architectural correction. The work is bounded: delete anti-patterns, fix the namespace, realign the harness protocol. Once complete, the system will be spec-compliant and ready for MCP-B integration.</p>
+</section>
+
+<section id="background">
+  <h2>Background: What Went Wrong</h2>
+
+  <p>The original Sprint 0 WebMCP instrumentation (v1.0-local-canvas Phase 7) was built before the authoritative architecture guide existed. In the absence of a spec, the team built a working but non-compliant system:</p>
+
+  <ul>
+    <li><strong>Wrong namespace:</strong> Polyfill attaches to <code>document.modelContext</code>, not <code>navigator.modelContext</code> as the spec requires.</li>
+    <li><strong>Custom bridge:</strong> Instead of relying on MCP-B (the standard open-source browser extension + local Stdio/SSE server), we built a custom CDP bridge that connects to Chrome via raw DevTools Protocol WebSocket and injects JavaScript via <code>Runtime.evaluate()</code>.</li>
+    <li><strong>Non-standard protocol:</strong> Agents interact via CLI subcommands (<code>get-tools</code>, <code>execute &lt;name&gt; &lt;json&gt;</code>) instead of standard MCP <code>tools/list</code> and <code>tools/call</code>.</li>
+    <li><strong>Agent authentication bypass:</strong> The CDP bridge injects locally-generated JWTs into <code>localStorage</code>, violating the principle that agents inherit the human user's session natively.</li>
+    <li><strong>DOM manipulation:</strong> Every CDP bridge action evaluates raw JavaScript in the page context — the explicit anti-pattern.</li>
+  </ul>
+
+  <p>The authoritative guide (added as <code>Docs/artifacts/webmcp_guide.md</code>) now serves as the single source of truth for all architectural decisions in this epic.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Layer A (Frontend):</strong> Move WebMCP polyfill from <code>document.modelContext</code> to <code>navigator.modelContext</code>. Add <code>external</code>-flag filtering to <code>getTools()</code> so debug tools are hidden from external agents.</li>
+      <li><strong>Layer B (Bridge):</strong> Delete the custom CDP bridge (<code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>run-golden-path.mjs</code>) and all headless browser orchestration code. Document MCP-B as the externally-provided blind pipe.</li>
+      <li><strong>Layer C (Agentic Harness):</strong> Rewrite the playbook runner skill to speak standard MCP <code>tools/list</code> + <code>tools/call</code> protocol via the MCP-B bridge server.</li>
+      <li><strong>Anti-pattern elimination:</strong> Delete Playwright e2e test (<code>audio-pipeline.spec.ts</code>). Remove agent authentication bypass (JWT injection via <code>set-auth</code>). Remove all <code>Runtime.evaluate()</code> and <code>Page.bringToFront</code> call sites.</li>
+      <li><strong>Integration verification:</strong> Cold-run golden-path and multi-participant playbooks against the compliant three-layer stack.</li>
+      <li><strong>Documentation:</strong> Architecture reference doc documenting the compliant three-layer model.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Building or providing the MCP-B extension — it is externally provided per the spec.</li>
+      <li>New WebMCP tools — this epic fixes tool infrastructure, not tool count.</li>
+      <li>Application feature changes — the behavioral surface is unchanged.</li>
+      <li>Backend MCP integration (SSE-based agent protocol) — that is a separate concern documented in <code>Docs/architecture/mcp-integration.html</code>.</li>
+      <li>Sprint 4.7 (multi-participant canvas sync) and Sprint 4.8 (distiller quality) — those remain in the productization epic and fix application bugs, not architecture.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="4"><a href="phase-0/">Phase 0</a></td>
+        <td><a href="phase-0/sprint-0-frontend-namespace/">Sprint 0</a></td>
+        <td>Frontend Namespace &amp; Polyfill Correctness</td>
+        <td data-status="planned">Planned</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-1-remove-cdp-bridge/">Sprint 1</a></td>
+        <td>Remove CDP Bridge &amp; Anti-Pattern Code</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-2-mcp-harness/">Sprint 2</a></td>
+        <td>Agentic Harness MCP Protocol Rewrite</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 1</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-3-integration-verification/">Sprint 3</a></td>
+        <td>Integration Verification &amp; Documentation</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 2</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li>Each sprint depends on the prior sprint (sequential dependency chain).</li>
+    <li>Verification for every sprint includes <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test</code> with zero regressions.</li>
+    <li>No phase subdivisions — sprints live in <code>phase-0/</code>.</li>
+    <li>The authoritative source of truth is <code>Docs/artifacts/webmcp_guide.md</code>. All architectural decisions must reference it.</li>
+    <li>Layer B (MCP-B bridge) is assumed provided — we do not build, configure, or test it.</li>
+  </ol>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria (Epic-Level)</h2>
+  <ul>
+    <li><input type="checkbox"> Zero references to <code>document.modelContext</code> remain in production code — all tool registration uses <code>navigator.modelContext</code></li>
+    <li><input type="checkbox"> Zero references to <code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, or <code>run-golden-path.mjs</code> remain in the codebase</li>
+    <li><input type="checkbox"> Zero <code>Runtime.evaluate</code>, <code>Page.bringToFront</code>, or CDP WebSocket code remains</li>
+    <li><input type="checkbox"> Agentic harness speaks standard MCP <code>tools/list</code> and <code>tools/call</code> — no CLI subcommands</li>
+    <li><input type="checkbox"> Golden-path and multi-participant playbooks execute successfully through the compliant stack</li>
+    <li><input type="checkbox"> <code>pnpm typecheck</code> passes with zero errors</li>
+    <li><input type="checkbox"> <code>pnpm test</code> passes with zero regressions</li>
+    <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">v0.X WebMCP Architecture Compliance</span>
+</nav>
+
+</article>
+
+</body>
+</html>

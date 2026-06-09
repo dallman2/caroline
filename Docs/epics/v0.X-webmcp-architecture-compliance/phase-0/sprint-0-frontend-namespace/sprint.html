@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Frontend Namespace &amp; Polyfill Correctness — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Frontend Namespace &amp; Polyfill Correctness</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Sprint 4.8 (v0.X-productization-cleanup)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Move the WebMCP tool registration surface from <code>document.modelContext</code> to <code>navigator.modelContext</code> as required by the WebMCP architecture guide (Layer A). Add external/internal tool filtering to prevent debug tools from leaking to external agents. This is a pure frontend change — no bridge or harness modifications.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The <a href="../../../../artifacts/webmcp_guide.md">WebMCP Architecture Guide</a> specifies that the frontend uses <code>navigator.modelContext.registerTool()</code> (§3, Layer A). Our current implementation attaches the polyfill to <code>document.modelContext</code> instead. This is the wrong namespace — the MCP-B extension bridge (Layer B) expects tools on <code>navigator.modelContext</code>.</p>
+
+  <p>Since Chrome 146 Canary (with native <code>navigator.modelContext</code>) is not available, the polyfill must activate unconditionally. No native-detection branching is needed — the polyfill is always-on.</p>
+
+  <p>Additionally, the guide states (§3, Layer A): "Do not flood the context window with tools for hidden UI elements." Our <code>getTools()</code> returns all 28 tools indiscriminately, including 4 debug-only tools (<code>get_debug_state</code>, <code>get_automerge_state</code>, <code>get_distiller_queue</code>, <code>get_lobby_metrics</code>) that should never be visible to external agents. The <code>external</code> flag exists in <code>TOOL_DEFINITIONS</code> but is not enforced at the polyfill level.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Change polyfill namespace: <code>declare global { interface Navigator { modelContext? } }</code> instead of <code>Document</code></li>
+      <li>Redirect all <code>document.modelContext</code> reads/writes to <code>navigator.modelContext</code> in <code>webmcp.ts</code></li>
+      <li>Always-on polyfill — no native detection branching (Chrome 146 unavailable)</li>
+      <li>Add <code>externalOnly</code> parameter to <code>getTools()</code> — when true, exclude tools where <code>external: false</code></li>
+      <li>Update all call sites: <code>useWebMCPTools.ts</code>, <code>useDashboardWebMCPTools.ts</code>, <code>AgentDebugPanel.tsx</code>, <code>main.tsx</code></li>
+      <li>Add <code>navigator.modelContext</code> mock to web test setup (<code>apps/web/src/test/setup.ts</code>)</li>
+      <li>Update <code>verification-checklist.spec.ts</code> assertions from <code>document.modelContext</code> to <code>navigator.modelContext</code></li>
+      <li>Audit all 7 Vitest playbook suites for correct namespace references</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>CDP bridge deletion — Sprint 1</li>
+      <li>Agent harness rewrite — Sprint 2</li>
+      <li>MCP-B integration — externally provided per spec</li>
+      <li>New WebMCP tools or schema changes</li>
+      <li>Native <code>navigator.modelContext</code> detection logic — not needed without Chrome 146</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Namespace Migration</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Change interface declaration from Document to Navigator</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts"></data>
+        <p>Replace <code>declare global { interface Document { modelContext?: ... } }</code> with <code>interface Navigator { modelContext?: ... }</code>. Update type imports as needed.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Redirect all document.modelContext references to navigator.modelContext</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts"></data>
+        <p>In <code>getModelContext()</code>: change <code>document.modelContext</code> checks to <code>navigator.modelContext</code>. Attach polyfill to <code>navigator.modelContext</code>. Remove native-detection branching — polyfill is always-on.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Update main.tsx entry point</strong>
+        <data data-files="apps/web/src/main.tsx"></data>
+        <p>Verify <code>getModelContext()</code> call at line 7 correctly activates the polyfill on <code>navigator</code> before React renders.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. External/Internal Tool Filtering</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Add externalOnly parameter to getTools()</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts"></data>
+        <p>Add optional <code>externalOnly?: boolean</code> parameter. When true, filter tools by the <code>external</code> flag from their <code>WebMCPToolRegistration</code>. Import <code>TOOL_DEFINITIONS</code> from <code>@caroline/shared</code> to check each tool's <code>external</code> flag.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Update AgentDebugPanel to pass externalOnly=false</strong>
+        <data data-files="apps/web/src/components/agent/AgentDebugPanel.tsx"></data>
+        <p>The debug panel should show ALL tools including internal ones. Call <code>getTools({ externalOnly: false })</code> or the default (all tools).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Verify CDP bridge get-tools used externalOnly (no-op — deleted in Sprint 1)</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>The CDP bridge's <code>get-tools</code> evaluates <code>document.modelContext.getTools()</code>. Since the bridge is deleted in Sprint 1, no change needed here. If the bridge is still in use during testing, change to <code>getTools({ externalOnly: true })</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Hook &amp; Test Updates</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Audit useWebMCPTools and useDashboardWebMCPTools for direct document references</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
+        <p>Both hooks import from <code>webmcp.ts</code> (via <code>registerTool</code>, <code>unregisterTool</code>, <code>getTools</code> exports). Verify no direct <code>document.modelContext</code> access remains. Update any that do.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Add navigator.modelContext mock to test setup</strong>
+        <data data-files="apps/web/src/test/setup.ts"></data>
+        <p>Add <code>navigator.modelContext</code> polyfill mock alongside existing mocks (tldraw, automerge, EventSource, MediaDevices, localStorage). This is necessary because jsdom does not provide <code>navigator.modelContext</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Update verification-checklist.spec.ts</strong>
+        <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
+        <p>Change <code>expect(document.modelContext).toBeFalsy()</code> to <code>navigator.modelContext</code>. Update Criterion 8 tests to verify the polyfill activates on <code>navigator</code>. Add new criteria: external filtering, 28 total tools / 24 external-only, no internal tools visible when externalOnly=true.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.4: Verify playbook tests use correct namespace</strong>
+        <data data-files="apps/web/src/test/playbooks/"></data>
+        <p>Audit all 7 playbook test files. They import from <code>webmcp.ts</code> — verify no direct <code>document.modelContext</code> access. Run all playbook suites via <code>pnpm --filter @caroline/web test --run</code> and confirm 100% pass rate.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Polyfill</td><td>Custom polyfill in <code>apps/web/src/lib/webmcp.ts</code> (always-on, no native branch)</td></tr>
+      <tr><td>Tool registry</td><td><code>@caroline/shared/src/agent/tools.ts</code> — TOOL_DEFINITIONS map with <code>external</code> flags</td></tr>
+      <tr><td>Test environment</td><td>Vitest + jsdom with <code>navigator.modelContext</code> mock</td></tr>
+      <tr><td>Playbook tests</td><td>Vitest playbook runner (<code>apps/web/src/test/playbooks/playbook-runner.ts</code>)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Zero <code>document.modelContext</code> references remain in production code (polyfill, hooks, components)</span>
+      <code>grep -rn "document.modelContext" apps/web/src/ | grep -v test/ | grep -v '.test.' | wc -l → 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Polyfill activates on <code>navigator.modelContext</code> unconditionally at app startup</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>External tool filtering: <code>getTools({ externalOnly: true })</code> returns exactly 24 tools, not 28</span>
+      <code>grep '"external": true' packages/shared/src/agent/tools.ts | wc -l → 24</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Internal tools hidden when externalOnly=true (4 debug tools excluded)</span>
+      <code>pnpm --filter @caroline/web test --run -- test/verification-checklist</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 7 Vitest playbook suites pass (unaffected by namespace change)</span>
+      <code>pnpm --filter @caroline/web test --run -- test/playbooks/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm test passes with zero regressions</span>
+      <code>pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Frontend Namespace &amp; Polyfill Correctness</span>
+</nav>
+
+</article>
+
+</body>
+</html>
