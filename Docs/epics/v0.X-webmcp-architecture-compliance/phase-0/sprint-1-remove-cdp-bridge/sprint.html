@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 1: Remove CDP Bridge &amp; Anti-Pattern Code — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<title>Sprint 1: Remove CDP Bridge & Anti-Pattern Code — Phase 0 — v0.X-webmcp-architecture-compliance</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="1" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="1" data-status="completed">
 
 <header>
   <h1>Sprint 1: Remove CDP Bridge &amp; Anti-Pattern Code</h1>
@@ -85,7 +85,7 @@
   <h3>1. Delete CDP Bridge Infrastructure</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Delete cdp-bridge.mjs</strong>
         <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
@@ -93,7 +93,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Delete test-helpers.sh</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -101,7 +101,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Delete run-golden-path.mjs</strong>
         <data data-files="scripts/run-golden-path.mjs"></data>
@@ -113,7 +113,7 @@
   <h3>2. Remove Playwright</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Delete audio-pipeline.spec.ts</strong>
         <data data-files="apps/web/e2e/audio-pipeline.spec.ts"></data>
@@ -121,7 +121,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Remove Playwright from package.json</strong>
         <data data-files="apps/web/package.json"></data>
@@ -129,7 +129,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Delete playwright.config.ts</strong>
         <data data-files="apps/web/playwright.config.ts"></data>
@@ -137,7 +137,7 @@
       </div>
     </li>
     <li data-task-id="2.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.4: Reinstall dependencies</strong>
         <data data-files="pnpm-lock.yaml"></data>
@@ -149,7 +149,7 @@
   <h3>3. Audit &amp; Document</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Grep audit for remaining anti-patterns</strong>
         <data data-files=""></data>
@@ -158,7 +158,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Add MCP-B architecture reference</strong>
         <data data-files="Docs/architecture/webmcp-architecture.html"></data>
@@ -166,7 +166,7 @@
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Update AGENTS.md if needed</strong>
         <data data-files="AGENTS.md"></data>
@@ -194,47 +194,47 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>cdp-bridge.mjs no longer exists in the repository</span>
       <code>test ! -f apps/web/e2e/cdp-bridge.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>test-helpers.sh no longer exists in the repository</span>
       <code>test ! -f apps/web/e2e/test-helpers.sh</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>run-golden-path.mjs no longer exists</span>
       <code>test ! -f scripts/run-golden-path.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>@playwright/test is not in package.json dependencies</span>
       <code>grep -c '@playwright/test' apps/web/package.json → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero remaining CDP/DOM-evaluate patterns in codebase</span>
       <code>grep -rn "Runtime.evaluate\|Page.bringToFront\|--remote-debugging-port\|launch_chrome" apps/ scripts/ | grep -v node_modules | wc -l → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero agent auth bypass code remains</span>
       <code>grep -rn "set-auth\|generate-jwt\|ensure-users\|localStorage.setItem.*token" apps/ scripts/ | grep -v node_modules | grep -v '.test.' | wc -l → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm typecheck passes with zero errors</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm test passes with zero regressions (all Vitest suites, no Playwright)</span>
       <code>pnpm test:ci</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm lint passes with zero violations</span>
       <code>pnpm lint</code>
     </li>
