@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="2" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="2" data-status="completed">
 
 <header>
   <h1>Sprint 2: Agentic Harness MCP Protocol Rewrite</h1>
@@ -82,7 +82,7 @@
   <h3>1. Skill Rewrite</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Rewrite playbook-runner SKILL.md</strong>
         <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
@@ -102,7 +102,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Update timing expectations for MCP round-trips</strong>
         <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
@@ -114,7 +114,7 @@
   <h3>2. MCP Client Utilities</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Create MCP client connection manager (optional — for agent use)</strong>
         <data data-files="apps/web/e2e/mcp-client.mjs"></data>
@@ -122,7 +122,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Validate tool response schemas against TOOL_DEFINITIONS</strong>
         <data data-files="packages/shared/src/agent/tools.ts"></data>
@@ -134,7 +134,7 @@
   <h3>3. Playbook Audit</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Audit all 8 HTML playbooks for CDP-specific references</strong>
         <data data-files="Docs/playbooks/"></data>
@@ -142,7 +142,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Verify embedded tool schemas match shared definitions</strong>
         <data data-files="Docs/playbooks/ packages/shared/src/agent/tools.ts"></data>
@@ -171,42 +171,42 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>SKILL.md contains zero references to cdp-bridge.mjs, test-helpers.sh, or CDP protocol</span>
       <code>grep -c "cdp-bridge\|test-helpers\|launch_chrome\|remote-debugging-port\|set-auth\|generate-jwt\|ensure-users" .opencode/skills/playbook-runner/SKILL.md → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>SKILL.md describes MCP tools/list → tools/call flow with example payloads</span>
       <code>grep -c "tools/list\|tools/call" .opencode/skills/playbook-runner/SKILL.md → ≥ 3</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>SKILL.md includes MCP-B connection instructions and fallback path to Vitest runner</span>
       <code>grep -c "MCP-B\|Vitest playbook runner\|fallback" .opencode/skills/playbook-runner/SKILL.md → ≥ 3</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>All 8 HTML playbooks are transport-agnostic (no CDP or MCP-B specific instructions)</span>
       <code>grep -rn "cdp-bridge\|test-helpers\|launch_chrome" Docs/playbooks/ | wc -l → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>MCP client utility (if created) can connect to a running MCP server and list/call tools</span>
       <code>node apps/web/e2e/mcp-client.mjs tools/list → valid JSON array</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm typecheck passes with zero errors</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm test passes with zero regressions</span>
       <code>pnpm test:ci</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm lint passes with zero violations</span>
       <code>pnpm lint</code>
     </li>
