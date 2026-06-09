@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.8: Distiller Quality — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.8" data-status="planned">
+
+<header>
+  <h1>Sprint 4.8: Distiller Quality</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.8</span>
+    <span>Depends on: Sprint 4.6 (Audio Pipeline) — needs working transcription for meaningful LLM input</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Improve the distiller LLM pipeline so that it reliably produces meaningful whiteboard shapes from conversation transcripts. Fix the overly-conservative system prompt, set appropriate model temperature, improve transcript-to-prompt conversion quality, and verify the full pipeline: conversation → transcription → distiller → shapes rendered on canvas.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The distiller's LLM pipeline is structurally complete (tools defined, coercion applied, Zod validated, Automerge applied, broadcast to clients). However, the LLM returned zero tool calls in the only logged invocation — "LLM chose not to act — no tool calls returned." Two factors contribute:</p>
+
+  <h3>Bug 6a: Overly-Conservative System Prompt</h3>
+  <p>In <code>apps/distiller/src/context.ts:37</code>, the system prompt instructs: <em>"Only respond with tool calls if there is something meaningful to add or update. Otherwise, stay silent."</em> Combined with <code>tool_choice: 'auto'</code>, the LLM defaults to silence. For a model like <code>gpt-oss-120b</code>, this instruction is interpreted conservatively — the LLM requires a high certainty threshold before producing output. The prompt should instead encourage the LLM to extract at minimum the key topics, speakers, and action items from every conversation, using lightweight shapes (text notes, simple rectangles) for even routine discussions.</p>
+
+  <h3>Bug 6b: No Temperature Set on Non-Streaming Call</h3>
+  <p>In <code>apps/distiller/src/index.ts:189-194</code>, the distiller loop uses a non-streaming call with no <code>temperature</code> parameter. OpenAI defaults to <code>1.0</code>, which is maximally random and inappropriate for structured tool-calling. The streaming helper in <code>apps/distiller/src/llm.ts:23</code> correctly sets <code>temperature: 0.1</code>, but the main loop doesn't use it. Setting <code>temperature: 0.1</code> or <code>0.2</code> on the production call will produce more consistent, deterministic tool calls.</p>
+
+  <h3>Context Quality</h3>
+  <p>The prompt includes the full serialized whiteboard state (Markdown rendering of all shapes) plus the raw transcript text. For long conversations, this context can grow large. The transcript merging (<code>mergeTranscripts()</code>) concatenates consecutive entries from the same user, but doesn't summarize or prioritize. Additionally, the distiller only sees the most recent transcript entries since its last poll (15-second window), which may not provide enough conversational context for meaningful shape creation.</p>
+
+  <p>With Sprint 4.6 providing working transcription data and Sprint 4.7 ensuring shapes render on canvas, this sprint closes the loop: real conversation → real transcription → real shapes on the whiteboard.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Rewrite the distiller system prompt to be more proactive — extract topics, speakers, action items, and decisions from every meaningful utterance</li>
+      <li>Set <code>temperature: 0.2</code> on the distiller's non-streaming LLM call for consistent tool-calling</li>
+      <li>Add a transcript context window that includes the last N turns (not just since last poll) for richer conversational context</li>
+      <li>Add a "minimum viable action" heuristic: if the LLM returns zero tool calls, retry once with a more assertive prompt variant</li>
+      <li>Add snapshot-based distiller tests that verify the LLM produces valid tool calls for representative transcript inputs</li>
+      <li>Full golden-path playbook verification: audio capture → transcript → distiller creates shapes → canvas renders them</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Model switching or provider changes (staying with openai/gpt-oss-120b via Baseten)</li>
+      <li>Real-time streaming distiller (current 15s poll interval is acceptable for v0)</li>
+      <li>Multi-turn conversation tracking or memory beyond the transcript buffer</li>
+      <li>Shape content quality assessment (LLM evaluation of distiller output)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Distiller Prompt Rewrite</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite system prompt for proactive shape creation</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Replace the "stay silent unless meaningful" instruction with a proactive extraction directive. The new prompt should instruct the LLM to: (1) ALWAYS create at minimum a text note capturing the conversation topic and speakers for each transcript that contains substantive content (not just greetings/fillers), (2) Create rectangle group boxes for each distinct topic discussed, (3) Extract action items as individual text shapes, (4) Use arrows/lines to connect related ideas when explicit relationships are stated. Remove the "stay silent" instruction entirely; instead add: "If the transcript contains only greetings, filler words, or no substantive content, respond with a single note shape summarizing the speaker list." The goal is zero "chose not to act" outcomes for any non-empty transcript.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Add transcript context window</strong>
+        <data data-files="apps/distiller/src/index.ts,apps/distiller/src/context.ts"></data>
+        <p>In <code>constructDistillerContext()</code>, extend the transcript input to include the last <code>N</code> turns (configurable, default 20) rather than just the entries since the last distiller poll. This gives the LLM richer conversational context. Use the <code>fetchLobbyBuffer()</code> function with a wider window parameter or make a second Redis query for context. Add a <code>DISTILLER_CONTEXT_WINDOW</code> env var (default 20 turns).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Model Parameters</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Set temperature on production distiller call</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Add <code>temperature: 0.2</code> to the <code>chat.completions.create()</code> call at line 189. The streaming helper in <code>llm.ts</code> already uses <code>0.1</code>; the non-streaming production call should match. Also add <code>max_tokens: 1024</code> to prevent runaway responses (a batch of 5 shapes should fit in ~500 tokens).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Fallback Heuristic</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Add retry with assertive prompt on zero tool calls</strong>
+        <data data-files="apps/distiller/src/index.ts,apps/distiller/src/context.ts"></data>
+        <p>If the LLM returns zero tool calls and the transcript buffer has ≥1 substantive entry (not just cursor events), retry once with a modified system prompt that ends with: "The conversation above contains substantive content. You MUST create at least one shape — a simple text note with the conversation topic is sufficient." This acts as a safety net. If the retry also returns zero calls, log a warning and advance. Limit to one retry to avoid cost amplification.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Testing</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Add snapshot-based distiller context tests</strong>
+        <data data-files="apps/distiller/src/context.test.ts"></data>
+        <p>Create vitest tests for <code>constructDistillerContext()</code> with representative transcript inputs: (a) multi-turn conversation with action items, (b) single greeting message, (c) empty transcript buffer, (d) long conversation with topic shifts. Verify the resulting prompt structure, context window size, and whiteboard serialization. These are unit tests of the prompt — they don't call the LLM.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Add distiller pipeline integration test (mock LLM)</strong>
+        <data data-files="apps/distiller/src/index.test.ts"></data>
+        <p>Add integration test that mocks the LLM client to return known tool calls, then verifies: (a) <code>parseToolCalls()</code> correctly extracts them, (b) <code>applyDistillationBatch()</code> POSTs them to the backend, (c) zero-tool-call responses trigger the retry heuristic. Use vitest mocks for the OpenAI client.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Full Pipeline Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Golden-path playbook cold run</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html,apps/web/e2e/test-helpers.sh"></data>
+        <p>Full stack deployed. Run golden-path playbook: authenticate → create lobby → verify panels → toggle video → capture_audio → poll transcript (entries > 0) → poll canvas shapes (shapes > 0). This exercises every layer: browser → WebRTC → mediasoup → audio-worker → AssemblyAI → Redis → distiller → LLM → Automerge → SSE → tldraw canvas.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Multi-participant playbook cold run</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Full two-player playbook: launch Chrome, auth both, create/join lobby, capture_audio on both tabs, poll transcript on both, poll canvas on both, verify panel states. All steps pass. Shapes appear on both participants' canvases.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.3: Full test gate</strong>
+        <data data-files=""></data>
+        <p><code>pnpm typecheck</code>, <code>pnpm lint</code>, <code>pnpm test:ci</code> pass with zero regressions. Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>LLM provider</td><td>Baseten inference API (OpenAI-compatible)</td></tr>
+      <tr><td>Model</td><td><code>openai/gpt-oss-120b</code> (120B parameter)</td></tr>
+      <tr><td>Prompt construction</td><td><code>constructDistillerContext()</code> with serialized whiteboard + transcripts</td></tr>
+      <tr><td>Tool calling</td><td>OpenAI function-calling API with <code>tool_choice: 'auto'</code></td></tr>
+      <tr><td>Tool schemas</td><td>Zod schemas → OpenAI tool definitions in <code>@caroline/shared</code></td></tr>
+      <tr><td>Shape factories</td><td><code>text.ts</code>, <code>note.ts</code>, <code>geo.ts</code>, <code>arrow.ts</code>, <code>line.ts</code> (all in <code>packages/shared/src/distiller/factories/</code>)</td></tr>
+      <tr><td>Validation</td><td>Zod + coercion layer + bridge validation</td></tr>
+      <tr><td>Testing</td><td>Vitest with mocked OpenAI client; snapshot-based prompt validation</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Distiller produces ≥1 tool call for any transcript with substantive content</span>
+      <code>docker compose -p caroline-app logs distiller | grep "Successfully applied"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero "LLM chose not to act" for non-empty, substantive transcripts</span>
+      <code>docker compose -p caroline-app logs distiller | grep -v "LLM chose not to act"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Golden-path playbook passes: transcript entries &gt; 0 AND canvas shapes &gt; 0</span>
+      <code>bash run-playbooks.sh golden-path</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Multi-participant playbook passes: all 10+ steps pass including cross-tab shape visibility</span>
+      <code>bash run-playbooks.sh multi-participant</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller retry heuristic fires on zero-tool-call response (logged)</span>
+      <code>docker compose -p caroline-app logs distiller | grep "retry"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Snapshot tests pass for all representative transcript inputs</span>
+      <code>pnpm --filter @caroline/distiller test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck + test:ci pass with zero regressions</span>
+      <code>pnpm typecheck && pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.8: Distiller Quality</span>
+</nav>
+
+</article>
+
+</body>
+</html>

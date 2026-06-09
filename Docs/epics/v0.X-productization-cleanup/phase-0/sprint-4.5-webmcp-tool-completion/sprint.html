@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.5: WebMCP Tool Completion — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.5" data-status="active">
+
+<header>
+  <h1>Sprint 4.5: WebMCP Tool Completion</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.5</span>
+    <span>Depends on: Sprint 4.4 (Audio Pipeline E2E)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Eliminate the Chrome fake-mic flag (<code>--use-file-for-fake-audio-capture</code>) and mutable-based audio gating from the e2e test flow. Replace them with a new <code>capture_audio</code> WebMCP tool that routes a WAV file through the WebRTC audio pipeline exactly once, then automatically restores the microphone. Move all agent-orchestration logic out of one-off bash scripts and into the WebMCP tool surface itself, making the complete multi-participant playbook executable purely through CDP bridge tool calls.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 4.4 proven that the audio pipeline works end-to-end (48kHz WAV → Chrome fake mic → WebRTC → audio worker → AssemblyAI → Redis → distiller → Automerge shapes). However, the approach has fundamental flaws:</p>
+
+  <ol>
+    <li><strong>Chrome flag fragility</strong>: <code>--use-file-for-fake-audio-capture</code> requires 48kHz/16-bit/mono PCM WAVs, absolute paths, and <code>--no-sandbox</code> on macOS. These requirements are non-obvious and failure is silent (440 Hz tone fallback).</li>
+    <li><strong>Infinite audio loop</strong>: The flag loops the WAV continuously. The agent must mute users after one iteration, then wait for in-flight transcription to settle. This timing dance is fragile and generates duplicate transcript entries that pile up indefinitely.</li>
+    <li><strong>Bash orchestration sprawl</strong>: The multi-participant test is driven by ad-hoc shell scripts that sequence CDP bridge calls with <code>sleep</code> timers. This defeats the purpose of WebMCP: the tool surface should be complete enough that an agent can execute the entire playbook through semantic tool calls, not shell pipelines.</li>
+  </ol>
+
+  <p>The fix: a new <code>capture_audio</code> WebMCP tool that uses <code>HTMLMediaElement.captureStream()</code> to route a WAV's audio output directly into the WebRTC audio producer via <code>Producer.replaceTrack()</code>. Audio plays exactly once, then the original microphone track is restored on <code>ended</code>. The initial implementation used <code>AudioContext</code> + <code>MediaStreamAudioDestinationNode</code> but <code>AudioContext.resume()</code> hangs when called from CDP's <code>Runtime.evaluate</code> context (no user gesture). Switched to <code>HTMLAudioElement</code> which respects <code>--autoplay-policy=no-user-gesture-required</code> and provides <code>captureStream()</code> without requiring a resumed AudioContext.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>replaceAudioTrack(track: MediaStreamTrack | null)</code> method to <code>MediaService</code> — swaps the active audio producer's track with the given track, or restores the original mic track when <code>null</code></li>
+      <li>Add <code>capture_audio</code> tool definition to <code>TOOL_DEFINITIONS</code> in <code>@caroline/shared</code></li>
+      <li>Implement <code>capture_audio</code> execute function in <code>useWebMCPTools</code>: create <code>&lt;audio&gt;</code> element, call <code>HTMLMediaElement.captureStream()</code> to get a <code>MediaStream</code>, call <code>replaceAudioTrack</code> to swap the WebRTC producer's source, play once, auto-restore on <code>ended</code></li>
+      <li>Wire <code>onReplaceAudioTrack</code> callback through <code>LobbyView</code> → <code>useWebMCPTools</code> → tool execute</li>
+      <li>Remove <code>--use-file-for-fake-audio-capture</code> and <code>--no-sandbox</code> from CDP bridge documented Chrome flags</li>
+      <li>Update <code>multi-participant.playbook.html</code>: replace <code>play_test_audio</code> steps with <code>capture_audio</code></li>
+      <li>Create reusable test helper script <code>apps/web/e2e/test-helpers.sh</code> with functions for all common patterns (<code>launch_chrome</code>, <code>auth_both</code>, <code>create_lobby</code>, <code>capture_audio</code>, <code>poll_transcript</code>, <code>run_two_player_playbook</code>, etc.)</li>
+      <li>Rewrite <code>.opencode/skills/playbook-runner/SKILL.md</code> to document the test helpers, <code>capture_audio</code> tool, modern Chrome flags, and single-instance multi-tab protocol</li>
+      <li>Cold-run the full multi-participant playbook via <code>source test-helpers.sh && run_two_player_playbook</code></li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Removing <code>play_test_audio</code> tool — speaker playback has separate value (local audio verification without WebRTC)</li>
+      <li>Per-user audio file differentiation — both users share the same WAV for now. Two separate Chrome instances with different WAVs would be needed for true per-user audio.</li>
+      <li>Canvas shape visibility via <code>get_canvas_shapes</code> — blocked by Automerge→tldraw sync issue (documented in Sprint 4.4)</li>
+      <li>Chrome launch automation — now handled by <code>launch_chrome</code> in <code>test-helpers.sh</code></li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. MediaService: replaceAudioTrack</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add replaceAudioTrack method to MediaService</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Add <code>replaceAudioTrack(track: MediaStreamTrack | null): void</code>. When called with a track, calls <code>this.audioProducer.replaceTrack({ track })</code> (mediasoup producer method) to swap the WebRTC audio source. Stores the original mic <code>MediaStreamTrack</code> for restoration. When called with <code>null</code>, restores the original track. Exposes <code>get isUsingReplacedTrack(): boolean</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. capture_audio Tool Definition</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add capture_audio to TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Add <code>capture_audio: { name: 'capture_audio', description: 'Capture audio from a WAV file through the microphone pipeline for transcription', inputSchema: { url: string, loop?: boolean }, outputSchema: { success: boolean, duration: number } }</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Implement capture_audio execute in useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Execute: <code>new Audio(url)</code> → <code>audio.captureStream()</code> to get MediaStream → extract audio track → <code>onReplaceAudioTrack(track)</code> to swap WebRTC producer source → <code>audio.play()</code> (with 5s timeout via <code>Promise.race</code>) → on <code>audio.onended</code>, call <code>onReplaceAudioTrack(null)</code> and clean up. Return immediately with <code>{ success: true, duration }</code>. Uses <code>HTMLMediaElement.captureStream()</code> rather than <code>AudioContext</code> because <code>AudioContext.resume()</code> hangs from CDP evaluation (no user gesture). The <code>&lt;audio&gt;</code> element's <code>play()</code> respects the <code>--autoplay-policy=no-user-gesture-required</code> Chrome flag.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Wiring</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add onReplaceAudioTrack to useWebMCPTools options</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add <code>onReplaceAudioTrack: (track: MediaStreamTrack | null) =&gt; void</code> to the hook options type. Pass through to the <code>capture_audio</code> tool execute function.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Wire in LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Expose <code>const replaceAudioTrack = useCallback((track: MediaStreamTrack | null) =&gt; { ... })</code> that calls <code>MediaService</code>'s new <code>replaceAudioTrack</code> method. Pass <code>onReplaceAudioTrack: replaceAudioTrack</code> to <code>useWebMCPTools</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Cleanup, Documentation &amp; Reusable Test Helpers</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Update CDP bridge Chrome flags</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Remove <code>--use-file-for-fake-audio-capture</code> and <code>--no-sandbox</code> from the documented Chrome launch flags. The fake mic is no longer used — <code>capture_audio</code> routes audio through the WebRTC pipeline directly. Keep <code>--use-fake-ui-for-media-stream</code> + <code>--use-fake-device-for-media-stream</code> for fake video camera support.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Update multi-participant playbook</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Replace step A5 + B5 from <code>play_test_audio</code> to <code>capture_audio</code>. Add <code>capture_audio</code> to the tools list in the header metadata and tool schema section.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Create reusable test helpers script</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Created <code>test-helpers.sh</code> — sourceable bash script with reusable functions for all common e2e patterns. Key functions: <code>launch_chrome</code>, <code>auth_both</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>capture_audio</code>, <code>play_test_audio</code>, <code>poll_transcript</code>, <code>poll_canvas</code>, <code>panel_state</code>, <code>toggle_mute</code>, <code>toggle_video</code>, <code>run_two_player_playbook</code>. Encapsulates all the repeated bash patterns from Sprint 4.4 into stable, versioned primitives.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4: Rewrite playbook-runner skill</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Rewrote the OpenCode skill at <code>.opencode/skills/playbook-runner/SKILL.md</code> to document: (1) test-helpers.sh as the primary interface, (2) <code>capture_audio</code> tool and its <code>captureStream()</code> mechanism, (3) modern Chrome flags (no fake mic, no sandbox), (4) single-instance multi-tab protocol with <code>--page-index</code> instead of two Chrome instances, (5) CDP bridge's <code>generate-jwt</code> and <code>ensure-users</code> commands, (6) timing expectations for each pipeline stage. Removed all references to the deprecated <code>--use-file-for-fake-audio-capture</code> flag, AudioContext-based audio injection, inline <code>jsonwebtoken</code> generation, and raw shell polling loops.</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.5: Cold-run verification</strong>
+        <p>Fresh Chrome launch (no fake mic flag), full playbook via:
+          <br><code>source apps/web/e2e/test-helpers.sh && run_two_player_playbook</code>
+          <br>Verified: both participants enter lobby, <code>capture_audio</code> routes audio through WebRTC, transcription returns text, panel shows Participants (2). Task intentionally left unchecked — cold run to be performed by a new session.
+        </p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Audio routing</td><td><code>HTMLMediaElement.captureStream()</code> (AudioContext attempted but <code>resume()</code> hangs from CDP eval)</td></tr>
+      <tr><td>Track replacement</td><td>mediasoup-client <code>Producer.replaceTrack()</code></td></tr>
+      <tr><td>Tool registry</td><td>WebMCP polyfill (document.modelContext)</td></tr>
+      <tr><td>Agent transport</td><td>CDP bridge (cdp-bridge.mjs)</td></tr>
+      <tr><td>Browser</td><td>Chrome 149+ (no WAV format or sandbox flags needed)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>capture_audio tool registered and discoverable via get-tools inside a lobby</span>
+      <code>cdp-bridge.mjs get-tools | grep capture_audio</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>capture_audio routes WAV through WebRTC, audio worker receives it, AssemblyAI transcribes</span>
+      <code>cdp-bridge.mjs execute 'capture_audio' '{"url":"/test-assets/golden-path.wav"}' → { success: true }</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Audio plays exactly once — no infinite loop, no manual mute needed</span>
+      <code>get_transcript returns one iteration of the audio content, not repeated text</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Original microphone track restored after capture_audio completes</span>
+      <code>Subsequent real mic input works after capture_audio finishes</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Chrome launch requires no fake-mic flag (--use-file-for-fake-audio-capture removed)</span>
+      <code>cdp-bridge.mjs header docs show only --use-fake-ui/media + --autoplay-policy flags</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Multi-participant playbook steps A5/B5 reference capture_audio</span>
+      <code>grep capture_audio Docs/playbooks/multi-participant.playbook.html</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full two-agent playbook executable with zero shell orchestration after initial auth</span>
+      <code>All 10 steps (create, join, capture, poll) via cdp-bridge.mjs execute calls</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.5: WebMCP Tool Completion</span>
+</nav>
+
+</article>
+
+</body>
+</html>

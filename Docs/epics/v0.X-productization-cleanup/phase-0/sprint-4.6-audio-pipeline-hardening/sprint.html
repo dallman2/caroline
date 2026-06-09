@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.6: Audio Pipeline Hardening — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.6" data-status="active">
+
+<header>
+  <h1>Sprint 4.6: Audio Pipeline Hardening</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.6</span>
+    <span>Depends on: Sprint 4.5 (WebMCP Tool Completion)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the two critical audio pipeline bugs that block all transcription and playback testing: the mediasoup PlainTransport consumer never receives RTP data from the browser's audio producer, and the <code>capture_audio</code> WebMCP tool calls <code>HTMLMediaElement.captureStream()</code> before the audio element has loaded metadata (returning no audio track). With these fixes, the full audio pipeline — browser mic/fake-audio → WebRTC → backend mediasoup → PlainTransport → audio-worker UDP → AssemblyAI → Redis → SSE — will work end-to-end.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Investigation of the deployed Docker Compose stack revealed two bugs that together render the audio pipeline non-functional:</p>
+
+  <h3>Bug 1: RTP PlainTransport Dead for Every Producer</h3>
+  <p>In <code>apps/backend/src/services/transcription.service.ts:191-208</code>, a 5-second guard fires the <code>consumer.on('rtp')</code> event on the PlainTransport consumer to confirm RTP data flow. In every lobby tested, this guard times out — the consumer never fires <code>rtp</code>. The audio-worker's UDP socket (raw <code>dgram</code>) shows <code>emitChunk called for &lt;id&gt; with empty buffer, skipping</code> repeatedly, confirming that no Opus-decoded PCM data accumulates.</p>
+
+  <p>The backend logs show both users successfully create audio producers via WebRTC (mediasoup <code>transport.produce()</code> returns 200), the producer is force-resumed if paused, the PlainTransport is created and <code>transport.connect()</code> succeeds, and <code>transport.consume()</code> creates a consumer with <code>type: 'simple'</code>. Yet RTP never flows. The root cause is undetermined and requires direct debugging of the mediasoup router's producer→consumer internal routing or the PlainTransport's UDP forwarding.</p>
+
+  <h3>Bug 4: capture_audio Fails on Unloaded Audio Element</h3>
+  <p>In <code>apps/web/src/hooks/useWebMCPTools.ts:409-418</code>, the <code>capture_audio</code> execute function creates <code>new Audio(url)</code> and immediately calls <code>captureStream()</code>. The Audio element loads asynchronously — <code>getAudioTracks()[0]</code> returns <code>undefined</code> because the element hasn't loaded metadata yet. The fix is to await the <code>loadedmetadata</code> event before calling <code>captureStream()</code>. This bug masks whether the RTP pipeline even works (Bug 1), because the tool fails before audio can be injected into the WebRTC producer.</p>
+
+  <p>These two bugs are interdependent for verification: Bug 4 prevents test audio injection, and Bug 1 prevents any RTP from flowing even if injection worked. Both must be fixed in the same sprint.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Debug and fix the mediasoup PlainTransport producer→consumer RTP routing so the consumer fires the <code>rtp</code> event and audio data flows to the audio-worker</li>
+      <li>Fix <code>capture_audio</code> to await <code>loadedmetadata</code> on the Audio element before calling <code>captureStream()</code></li>
+      <li>Add CDP-bridge-based health check: verify RTP flowing through PlainTransport via backend logs</li>
+      <li>End-to-end verification: launch Chrome, create lobby, run <code>capture_audio</code>, poll transcript for entries, confirm transcription text</li>
+      <li>Verify auth-session and lobby-lifecycle playbooks pass</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred to Sprint 4.7 / 4.8)</h3>
+    <ul>
+      <li>Multi-tab video visibility fix (consumeExistingProducers) — Sprint 4.7</li>
+      <li>SSE registration gap fix — Sprint 4.7</li>
+      <li>Canvas shape rendering (index collision, tldraw sync) — Sprint 4.7</li>
+      <li>Distiller LLM quality (prompt, temperature) — Sprint 4.8</li>
+      <li>Canvas shape visibility via <code>get_canvas_shapes</code> WebMCP tool — Sprint 4.7</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. RTP PlainTransport Debug &amp; Fix</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Reproduce the RTP dead-consumer issue with targeted logging</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>Add debug logging around the PlainTransport consumer creation: log the producer's <code>rtpParameters</code> (codecs, SSRC), the PlainTransport's tuple (local IP, local port, remote IP, remote port), and the consumer's <code>rtpStream</code> info. Verify the producer is actively producing (check <code>producer.score</code> and <code>producer.track</code> state). Instrument the <code>consumer.on('rtp')</code> handler with a debug counter to confirm it truly never fires.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify Chrome fake-audio produces actual Opus RTP</strong>
+        <data data-files="apps/web/public/test-assets/golden-path.wav,apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>The <code>--use-fake-device-for-media-stream</code> flag on macOS may generate a silent or zero-byte audio track rather than actual test-tone RTP. Test with a real microphone to isolate. If fake audio is silent, switch the playbook to use <code>capture_audio</code> with the golden-path.wav injected via the tool (after fixing Bug 4). Alternatively, add a WebMCP <code>play_test_audio</code> step to play audio through speakers that the mic picks up.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Fix the PlainTransport consumer RTP routing</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>Based on 1.1 and 1.2 findings, implement the fix. Likely candidates: (a) The PlainTransport needs <code>comedia: true</code> instead of <code>false</code> (connection-oriented media — the transport may need to learn the remote RTP port from the first incoming packet, which never arrives because the audio-worker only listens, never sends). (b) The consumer needs explicit <code>rtpCapabilities</code> filter that includes only Opus codecs — the current filter might exclude the actual codec the producer uses. (c) The producer itself may need a <code>producer.resume()</code> call even though it reports <code>paused: false</code>. (d) The PlainTransport <code>transport.connect()</code> IP might be unreachable from the container's perspective (Docker networking — <code>172.21.0.4</code> vs the audio-worker container's actual IP).</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Verify RTP flow with real-time log monitoring</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>After the fix, confirm the <code>consumer.on('rtp')</code> event fires within 5s of producer creation and the audio-worker's <code>emitChunk</code> logs show non-empty buffers. Add a CDP-bridge helper to query backend health for active RTP streams.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. capture_audio Timing Fix</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Await loadedmetadata before captureStream()</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>In the <code>capture_audio</code> execute function (lines 409-418), wrap the <code>captureStream()</code> + <code>getAudioTracks()</code> call in a Promise that resolves on the Audio element's <code>loadedmetadata</code> event. Add a 5s timeout fallback. If metadata load times out, return a descriptive error: "Audio file metadata failed to load — check URL and CORS headers." Also add <code>audio.preload = 'auto'</code> before setting <code>src</code> to ensure the browser begins loading immediately.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add error handling for invalid/missing WAV files</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add an <code>audio.onerror</code> handler that returns a clear error message with the URL and HTTP status. Currently the tool returns the generic "Failed to capture audio track" which is indistinguishable from the metadata-not-loaded case.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: End-to-end audio pipeline test</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh,apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Full stack deployed via Docker Compose. Launch Chrome with CDP, auth single user, create lobby, wait for WebRTC <code>ready</code> status, run <code>capture_audio "/test-assets/golden-path.wav"</code>, poll transcript with 90s timeout. Expect: <code>capture_audio</code> returns <code>{ success: true, duration: ~6 }</code>, transcript returns ≥1 entry within 30s.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Typecheck, lint, and test gate</strong>
+        <data data-files=""></data>
+        <p><code>pnpm typecheck</code>, <code>pnpm lint</code>, and <code>pnpm test</code> pass with zero regressions. No <code>@ts-nocheck</code>, no <code>as any</code> introduced.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Doc toolchain pass</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs,Docs/scripts/check-doc-drift.mjs"></data>
+        <p><code>node Docs/scripts/validate-docs.mjs</code> and <code>node Docs/scripts/check-doc-drift.mjs</code> pass clean.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>WebRTC server</td><td>mediasoup (Node.js C++ addon)</td></tr>
+      <tr><td>RTP forwarding</td><td>mediasoup PlainTransport (UDP, non-WebRTC)</td></tr>
+      <tr><td>Audio ingestion</td><td>Node.js <code>dgram</code> raw UDP socket</td></tr>
+      <tr><td>Opus decoding</td><td><code>@discordjs/opus</code></td></tr>
+      <tr><td>Transcription</td><td>AssemblyAI (HTTP chunk uploads)</td></tr>
+      <tr><td>Audio injection</td><td><code>HTMLMediaElement.captureStream()</code> + <code>Producer.replaceTrack()</code></td></tr>
+      <tr><td>Agent transport</td><td>CDP bridge (cdp-bridge.mjs)</td></tr>
+      <tr><td>Browser</td><td>Chrome 149+ with <code>--use-fake-device-for-media-stream</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <p class="note">CDP-bridge-dependent verification items (3-6) are deferred to <a href="../../../v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/">v0.X-webmcp-architecture-compliance Sprint 3</a> — integration verification after the CDP bridge is replaced with MCP-B. Items 1-2 and 7-8 are verifiable independently.</p>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Backend logs show "RTP data now flowing through PlainTransport" (no 5s timeout warning)</span>
+      <code>docker compose -p caroline-app logs backend | grep "RTP data now flowing"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Audio-worker logs show non-empty chunk emissions (no "empty buffer, skipping")</span>
+      <code>docker compose -p caroline-app logs audio-worker | grep -v "empty buffer"</code>
+    </li>
+    <li data-deferred="true" data-deferred-to="v0.X-webmcp-architecture-compliance-sprint-3">
+      <input type="checkbox">
+      <span>capture_audio returns success with duration</span>
+      <code>cdp-bridge.mjs execute 'capture_audio' '{"url":"/test-assets/golden-path.wav"}' → { success: true, duration: ~6 }</code>
+    </li>
+    <li data-deferred="true" data-deferred-to="v0.X-webmcp-architecture-compliance-sprint-3">
+      <input type="checkbox">
+      <span>Transcript entries appear within 30s of audio capture</span>
+      <code>cdp-bridge.mjs execute 'get_transcript' '{"limit":20}' → entries.length &gt; 0</code>
+    </li>
+    <li data-deferred="true" data-deferred-to="v0.X-webmcp-architecture-compliance-sprint-3">
+      <input type="checkbox">
+      <span>auth-session playbook passes (all 3 steps)</span>
+      <code>bash run-playbooks.sh auth-session</code>
+    </li>
+    <li data-deferred="true" data-deferred-to="v0.X-webmcp-architecture-compliance-sprint-3">
+      <input type="checkbox">
+      <span>lobby-lifecycle playbook passes (all 6 steps)</span>
+      <code>bash run-playbooks.sh lobby-lifecycle</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm test passes with zero regressions</span>
+      <code>pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.6: Audio Pipeline Hardening</span>
+</nav>
+
+</article>
+
+</body>
+</html>

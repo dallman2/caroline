@@ -59,6 +59,9 @@
       <li>Run <code>node Docs/scripts/generate-index.mjs</code> to register new sprints and playbooks in navigation</li>
       <li>Run <code>node Docs/scripts/check-doc-drift.mjs</code> to verify no stale file references</li>
       <li>Update epic backlog / risk registry if any issues surface during verification</li>
+      <li>Harden CDP bridge for multi-tab e2e: page targeting, page-load wait, timeout guards, background-tab timer handling</li>
+      <li>Switch play_test_audio from AudioContext to HTMLAudioElement for cross-tab autoplay reliability</li>
+      <li>Add dev-only user seeding endpoint for JWT bypass e2e</li>
     </ul>
   </section>
 
@@ -66,7 +69,7 @@
     <h3>Out-of-Scope</h3>
     <ul>
       <li>Running all 8 playbooks — golden path is the capstone; domain playbooks verified individually in future sprints</li>
-      <li>Multi-participant playbook execution — requires two browser contexts; deferred to a dedicated verification sprint</li>
+      <li>Multi-participant playbook execution — now implemented via CDP bridge with <code>--page-index</code> multi-tab support (see Section 6)</li>
       <li>CI/CD integration — playbook execution is manual/agent-driven, not automated</li>
       <li>Performance benchmarking — correctness verification only</li>
       <li>Mobile browser testing — desktop Chrome only</li>
@@ -200,6 +203,137 @@
   </ol>
 </section>
 
+<section id="section-6">
+  <h2>6. CDP Bridge Hardening &amp; Multi-Tab E2E</h2>
+
+  <p>After Sprint 4 deleted the hardcoded Playwright E2E specs, the <code>cdp-bridge.mjs</code> became the sole mechanism for agent-driven WebMCP tool execution against live Chrome. Initial multi-participant playbook testing revealed several gaps in the CDP bridge and supporting infrastructure that prevented reliable two-agent, two-tab e2e execution.</p>
+
+  <p>Root causes identified and fixed:</p>
+  <ol>
+    <li><strong>Page targeting:</strong> CDP bridge could only connect to the first navigable page. Two-agent e2e requires targeting two separate tabs via <code>--page-index</code>.</li>
+    <li><strong>Page load race:</strong> <code>navigate</code> returned after 1s fixed delay. The SPA hadn't hydrated yet, so <code>set-auth</code> (localStorage injection) failed on <code>about:blank</code>. Fixed by polling <code>document.readyState</code>.</li>
+    <li><strong>Hanging <code>awaitPromise</code>:</strong> When a tool's execute function returned a promise that never settled (e.g., <code>AudioContext.resume()</code> blocked by autoplay policy), <code>Runtime.evaluate</code> with <code>awaitPromise: true</code> blocked the CDP session indefinitely. Fixed by wrapping tool execution in <code>Promise.race</code> with a configurable timeout inside the evaluate expression.</li>
+    <li><strong>Background tab timer throttling:</strong> Chrome throttles <code>setTimeout</code>/<code>setInterval</code> to 1-minute intervals in background tabs, so the tool-level 5s timeout never fired on Agent B's tab. Mitigated by adding <code>Page.bringToFront</code> before each tool execution.</li>
+    <li><strong><code>AudioContext</code> cross-tab unreliability:</strong> <code>AudioContext.resume()</code> hung on background tabs even with <code>--autoplay-policy=no-user-gesture-required</code>. Switched <code>play_test_audio</code> from Web Audio API to HTML <code>&lt;audio&gt;</code> element, which respects the flag correctly across all tabs.</li>
+    <li><strong>No test user seeding:</strong> JWT bypass requires users to exist in Postgres. Added dev-only <code>POST /api/v1/dev/ensure-user</code> endpoint and <code>ensure-users</code> CDP bridge action.</li>
+    <li><strong>No JWT generation in bridge:</strong> Agent needed an external mechanism to generate JWTs. Added zero-dependency <code>generate-jwt</code> action using Node <code>crypto</code> (HMAC-SHA256, compatible with backend's <code>jsonwebtoken</code>).</li>
+  </ol>
+
+  <h3>6.1 CDP Bridge: Page Targeting &amp; JWT Generation</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Add --page-index support to CDP bridge</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Modified <code>connectToPage()</code> to accept and filter by <code>--page-index N</code>, selecting the Nth navigable page from <code>fetch(http://localhost:PORT/json)</code>. Two agents target index 0 and 1 respectively for isolated browser contexts.</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2: Add zero-dependency JWT generation to CDP bridge</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Added <code>generate-jwt &lt;sub&gt; &lt;email&gt;</code> action using Node's built-in <code>crypto.createHmac('sha256')</code>. Produces HS256 JWTs compatible with the backend's <code>jwt.verify()</code>. Accepts <code>--secret</code> flag (defaults to <code>JWT_SECRET</code> env var or <code>caroline-local-secret</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="6.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.3: Add ensure-users action to seed test users</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Added <code>ensure-users</code> action that POSTs to <code>/api/v1/dev/ensure-user</code> for User A (<code>sub: aaaaaaaa-aaaa...</code>) and User B (<code>sub: bbbbbbbb-bbbb...</code>). Accepts <code>--backend</code> flag (defaults to <code>http://localhost:4050</code>).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6.2 CDP Bridge: Timeout &amp; Page-Load Hardening</h3>
+  <ol>
+    <li data-task-id="6.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.4: Fix navigate to wait for page-ready instead of fixed delay</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Replaced 1s fixed delay in <code>navigate()</code> with <code>waitForPageReady()</code> that polls <code>document.readyState === 'complete'</code> then waits 1.5s for SPA hydration. Fixed the <code>set-auth</code> localStorage race: navigate MUST complete before injecting the token (otherwise it lands in <code>about:blank</code>'s storage, not the app origin's).</p>
+      </div>
+    </li>
+    <li data-task-id="6.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.5: Wrap tool execution in Promise.race to prevent hung awaitPromise</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Wrapped <code>tool.execute()</code> calls inside <code>Runtime.evaluate</code> with <code>Promise.race([tool.execute(params), timeoutPromise])</code>. If the tool promise doesn't settle within <code>cmdTimeoutMs - 5000</code>, the race rejects, the wrapper catches and returns <code>{ __cdp_error: 'Tool execution timed out' }</code>. The <code>executeAction</code> function unwraps this — on <code>__cdp_error</code>, throws; on <code>__cdp_result</code>, returns the value. CDP session never blocks on hung tool promises.</p>
+      </div>
+    </li>
+    <li data-task-id="6.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.6: Add Page.bringToFront before tool execution</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Added <code>Page.bringToFront</code> + visibility state override before each tool execution. Mitigates Chrome's background-tab timer throttling (1-minute <code>setTimeout</code> intervals) that caused the tool-level 5s timeout to never fire on non-active tabs.</p>
+      </div>
+    </li>
+    <li data-task-id="6.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.7: Make CDP command timeout configurable</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Added <code>cmdTimeoutMs</code> parameter to <code>session.send()</code>, <code>evaluate()</code>, and all action functions. Default raised from 30s to 60s. The global <code>--timeout</code> flag applies to both <code>wait-ready</code> polling and CDP command timeouts.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6.3 play_test_audio: AudioContext → HTMLAudioElement</h3>
+  <ol>
+    <li data-task-id="6.8">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.8: Switch play_test_audio from AudioContext to HTMLAudioElement</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Root cause: <code>AudioContext.resume()</code> hung on background tabs even with <code>--autoplay-policy=no-user-gesture-required</code> (Chrome 149 applies the flag inconsistently to Web Audio API). Fix: replaced Web Audio API pipeline (<code>AudioContext</code> → <code>fetch</code> → <code>decodeAudioData</code> → <code>resume</code> → <code>source.start()</code>) with a simple <code>new Audio(url).play()</code> wrapped in <code>Promise.race</code> with 5s timeout. HTML <code>&lt;audio&gt;</code> element respects the autoplay flag on all tabs. Added descriptive error message telling the agent to add the Chrome flag if playback fails.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6.4 Backend: Dev-Only User Seeding Endpoint</h3>
+  <ol>
+    <li data-task-id="6.9">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.9: Add POST /api/v1/dev/ensure-user endpoint</strong>
+        <data data-files="apps/backend/src/routes/dev.routes.ts"></data>
+        <p>Added dev-only route mounted at <code>/api/v1/dev</code> (guarded by <code>NODE_ENV !== 'production'</code>). <code>POST /ensure-user</code> accepts <code>{ id, email, displayName }</code> and upserts a user with the specified UUID. Required for JWT bypass e2e: the <code>/auth/me</code> endpoint looks up users by <code>sub</code> from the Postgres <code>users</code> table, so test users must exist before tokens can authenticate.</p>
+      </div>
+    </li>
+    <li data-task-id="6.10">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.10: Wire dev router into backend index.ts</strong>
+        <data data-files="apps/backend/src/index.ts"></data>
+        <p>Imported <code>createDevRouter</code> and mounted at <code>/api/v1/dev</code> inside the <code>NODE_ENV !== 'production'</code> guard in <code>createApp()</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6.5 Verified Multi-Participant E2E Flow</h3>
+  <ol>
+    <li data-task-id="6.11">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.11: Run full two-agent playbook via CDP bridge</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs,Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Verified end-to-end against deployed Docker stack:
+          <br>1. Both agents authenticate via JWT bypass (no OAuth needed)
+          <br>2. Agent A creates lobby, enters, toggles video, plays audio — all tools return valid results
+          <br>3. Agent B joins lobby, enters, toggles video, plays audio — all tools return valid results
+          <br>4. Panel state reflects participant counts (Agent B sees 2 participants, confirming SSE presence sync)
+          <br>5. CDP bridge handles all errors gracefully (no hangs, no wedged sessions)
+        </p>
+      </div>
+    </li>
+  </ol>
+</section>
+
 <section id="tech-stack">
   <h2>Tech Stack</h2>
   <table>
@@ -208,7 +342,7 @@
       <tr><td>Dev infrastructure</td><td>Docker Compose (Postgres + Redis)</td></tr>
       <tr><td>App services</td><td>Backend (:4050), Web (:5050), Audio Worker (:4060), Distiller (loop)</td></tr>
       <tr><td>Agent runner</td><td>OpenCode with playbook-runner skill</td></tr>
-      <tr><td>Browser bridge</td><td>Playwright (via inline scripts from the skill)</td></tr>
+      <tr><td>Browser bridge</td><td>CDP bridge (cdp-bridge.mjs, zero-deps Node.js 22+ WebSocket)</td></tr>
       <tr><td>E2E regression</td><td>Playwright (audio-pipeline spec)</td></tr>
       <tr><td>Unit test regression</td><td>Vitest (6 playbook suites)</td></tr>
       <tr><td>Type/lint checks</td><td>TypeScript 6.0, ESLint</td></tr>
