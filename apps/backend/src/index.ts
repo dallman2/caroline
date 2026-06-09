@@ -21,6 +21,7 @@ import { createTranscriptRouter } from './routes/transcript.routes';
 import { createDistillerRouter } from './routes/distiller.routes';
 import { createMuteRouter } from './routes/mute.routes';
 import { createCanvasRoutes } from './routes/canvas.routes';
+import { createDevRouter } from './routes/dev.routes';
 
 // Initialize tracing
 initTracer('caroline-backend');
@@ -91,6 +92,10 @@ export function createApp(
   app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
   app.use('/api/v1/canvas', createCanvasRoutes(syncService));
   app.use('/', createMuteRouter(muteService, authService));
+
+  if (process.env['NODE_ENV'] !== 'production') {
+    app.use('/api/v1/dev', createDevRouter());
+  }
 
   app.get('/health', (req, res) => {
     res.json({

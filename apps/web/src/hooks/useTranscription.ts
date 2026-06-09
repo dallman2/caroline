@@ -153,6 +153,10 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     service.setGlobalMuteState(state);
   }, [service]);
 
+  const replaceAudioTrack = useCallback((track: MediaStreamTrack | null): boolean => {
+    return service.replaceAudioTrack(track);
+  }, [service]);
+
   const toggleVideo = useCallback(() => {
     if (service.isVideoActive) {
       service.stopVideo();
@@ -188,6 +192,7 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     toggleMute,
     toggleVideo,
     setMuted,
-    setGlobalMuteState
+    setGlobalMuteState,
+    replaceAudioTrack
   };
 }

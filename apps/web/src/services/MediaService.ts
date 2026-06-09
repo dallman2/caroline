@@ -41,6 +41,7 @@ export class MediaService {
   private audioStream: MediaStream | null = null;
   private videoStream: MediaStream | null = null;
   private audioTrack: MediaStreamTrack | null = null;
+  private replacementTrack: MediaStreamTrack | null = null;
   private videoTrack: MediaStreamTrack | null = null;
 
   private perUserMuted: boolean = false;
@@ -123,6 +124,37 @@ export class MediaService {
 
   getAudioTrack(): MediaStreamTrack | null {
     return this.audioTrack;
+  }
+
+  /**
+   * Replace the WebRTC audio producer's source track.
+   * Pass a MediaStreamTrack to swap the mic input with a synthetic audio source
+   * (used by capture_audio tool). Pass null to restore the original mic track.
+   */
+  replaceAudioTrack(track: MediaStreamTrack | null): boolean {
+    if (!this.audioProducer) {
+      console.warn('[MediaService] replaceAudioTrack: no audio producer');
+      return false;
+    }
+    if (!this.audioTrack) {
+      console.warn('[MediaService] replaceAudioTrack: no original audio track to restore');
+      return false;
+    }
+    if (track) {
+      const producerTrack = track.clone();
+      this.audioProducer.replaceTrack({ track: producerTrack });
+      this.replacementTrack?.stop();
+      this.replacementTrack = producerTrack;
+      console.log('[MediaService] Replaced audio track with synthetic source');
+      return true;
+    } else {
+      const originalClone = this.audioTrack.clone();
+      this.audioProducer.replaceTrack({ track: originalClone });
+      this.replacementTrack?.stop();
+      this.replacementTrack = null;
+      console.log('[MediaService] Restored original microphone track');
+      return true;
+    }
   }
 
   getVideoTrack(): MediaStreamTrack | null {
