@@ -2,6 +2,7 @@ export interface WebMCPTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  external?: boolean;
   execute(input: Record<string, unknown>): Promise<unknown> | unknown;
 }
 
@@ -9,6 +10,7 @@ export interface WebMCPToolRegistration {
   name: string;
   description: string;
   inputSchema?: Record<string, unknown>;
+  external?: boolean;
   execute(input: Record<string, unknown>): Promise<unknown> | unknown;
 }
 

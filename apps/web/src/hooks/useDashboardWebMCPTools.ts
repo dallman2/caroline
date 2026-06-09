@@ -28,6 +28,7 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const lobbyId = input.lobbyId as string;
           navigate(`/lobby/${lobbyId}`);
@@ -42,6 +43,7 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async (input: Record<string, unknown>) => {
           const name = (input.name as string) || 'My Whiteboard';
           const result = await createLobby(name);
@@ -60,6 +62,7 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           logout();
           navigate('/login');
@@ -74,6 +77,7 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async (input: Record<string, unknown>) => {
           const lobbyId = input.lobbyId as string;
           const result = await deleteLobby(lobbyId);

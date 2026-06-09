@@ -17,6 +17,7 @@ definePlaybook({
       name: 'configure_devices',
       description: td('configure_devices').description,
       inputSchema: td('configure_devices').inputSchema,
+      external: td('configure_devices').external,
       execute: (input: Record<string, unknown>) => ({
         audio: input.audio_device || 'default',
         video: input.video_device || 'default',
@@ -26,6 +27,7 @@ definePlaybook({
       name: 'set_color_mode',
       description: td('set_color_mode').description,
       inputSchema: td('set_color_mode').inputSchema,
+      external: td('set_color_mode').external,
       execute: (input: Record<string, unknown>) => {
         colorMode.value = input.mode as string;
         return { mode: colorMode.value };
@@ -35,6 +37,7 @@ definePlaybook({
       name: 'get_debug_state',
       description: td('get_debug_state').description,
       inputSchema: td('get_debug_state').inputSchema,
+      external: td('get_debug_state').external,
       execute: () => ({
         automergeDocSize: 12,
         distillerQueueLength: debugState.queue.length,
@@ -46,12 +49,14 @@ definePlaybook({
       name: 'get_automerge_state',
       description: td('get_automerge_state').description,
       inputSchema: td('get_automerge_state').inputSchema,
+      external: td('get_automerge_state').external,
       execute: () => ({ doc: debugState.automergeDoc }),
     },
     {
       name: 'get_distiller_queue',
       description: td('get_distiller_queue').description,
       inputSchema: td('get_distiller_queue').inputSchema,
+      external: td('get_distiller_queue').external,
       execute: () => ({
         queueLength: debugState.queue.length,
         queuedJobs: debugState.queue,
@@ -61,6 +66,7 @@ definePlaybook({
       name: 'get_lobby_metrics',
       description: td('get_lobby_metrics').description,
       inputSchema: td('get_lobby_metrics').inputSchema,
+      external: td('get_lobby_metrics').external,
       execute: () => ({
         automergeDocSize: 0,
         distillerQueueLength: 0,
