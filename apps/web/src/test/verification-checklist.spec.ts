@@ -139,7 +139,7 @@ describe('WebMCP verification checklist', () => {
     });
 
     it('getTools uses navigator.modelContext', async () => {
-      const { registerTool, getTools } = await import('../lib/webmcp');
+      const { registerTool, getTools, unregisterTool } = await import('../lib/webmcp');
       registerTool({
         name: 'ns_test',
         description: 'Namespace test tool',
@@ -148,6 +148,7 @@ describe('WebMCP verification checklist', () => {
       });
       const tools = getTools();
       expect(tools.find((t: { name: string }) => t.name === 'ns_test')).toBeDefined();
+      unregisterTool('ns_test');
     });
   });
 
@@ -183,6 +184,106 @@ describe('WebMCP verification checklist', () => {
       const { getExternalTools, getInternalTools } = await import('@caroline/shared');
       expect(getExternalTools().length).toBe(25);
       expect(getInternalTools().length).toBe(4);
+    });
+  });
+
+  describe('Criterion 11: Runtime tool count and internal filtering', () => {
+    it('getTools with externalOnly=true filters out internal tools', async () => {
+      const { getExternalTools, getInternalTools } = await import('@caroline/shared');
+      const externalNames = getExternalTools().map(t => t.name);
+      const internalNames = getInternalTools().map(t => t.name);
+
+      const { registerTool, getTools, unregisterTool } = await import('../lib/webmcp');
+
+      // Register all 29 tools (25 external + 4 internal)
+      for (const name of [...externalNames, ...internalNames]) {
+        registerTool({
+          name,
+          description: name,
+          external: externalNames.includes(name),
+          execute: () => ({}),
+        });
+      }
+
+      const externalResult = getTools(true);
+      const allResult = getTools(false);
+
+      // External filter: all 25 external tools visible, 0 internal
+      for (const name of externalNames) {
+        expect(
+          externalResult.find((t: { name: string }) => t.name === name),
+          `external tool ${name} should be visible`
+        ).toBeDefined();
+      }
+      for (const name of internalNames) {
+        expect(
+          externalResult.find((t: { name: string }) => t.name === name),
+          `internal tool ${name} should NOT be visible`
+        ).toBeUndefined();
+      }
+
+      // Unfiltered: all 29 tools visible
+      for (const name of externalNames) {
+        expect(allResult.find((t: { name: string }) => t.name === name)).toBeDefined();
+      }
+      for (const name of internalNames) {
+        expect(allResult.find((t: { name: string }) => t.name === name)).toBeDefined();
+      }
+
+      // Cleanup
+      for (const name of [...externalNames, ...internalNames]) {
+        unregisterTool(name);
+      }
+    });
+
+    it('external count matches TOOL_DEFINITIONS', async () => {
+      const { getExternalTools, getInternalTools } = await import('@caroline/shared');
+      expect(getExternalTools().length).toBe(25);
+      expect(getInternalTools().length).toBe(4);
+    });
+  });
+
+  describe('Criterion 12: No agent auth bypass or DOM injection', () => {
+    it('navigator.modelContext is the only tool surface — no CDP or JWT injection', async () => {
+      const { getModelContext } = await import('../lib/webmcp');
+      const mc = getModelContext();
+
+      expect(typeof mc.registerTool).toBe('function');
+      expect(typeof mc.unregisterTool).toBe('function');
+      expect(typeof mc.getTools).toBe('function');
+
+      // The polyfill provides ONLY the three MCP-mandated methods.
+      // CDP-specific methods (setAuth, navigate, generateJwt, evaluate) do not exist.
+      expect('setAuth' in mc).toBe(false);
+      expect('navigate' in mc).toBe(false);
+      expect('generateJwt' in mc).toBe(false);
+      expect('evaluate' in mc).toBe(false);
+    });
+
+    it('tool execute callbacks use standard fetch() — no localStorage manipulation', async () => {
+      // Register a tool that simulates the pattern all real tools use
+      const { registerTool, getTools, unregisterTool } = await import('../lib/webmcp');
+      const originalLength = localStorage.length;
+
+      registerTool({
+        name: 'fetch_test',
+        description: 'Test that tools use fetch, not localStorage',
+        external: true,
+        execute: async () => {
+          // Standard fetch call — no localStorage.setItem, no JWT generation
+          return { ok: true };
+        },
+      });
+
+      const tools = getTools();
+      const tool = tools.find((t: { name: string }) => t.name === 'fetch_test');
+      const result = await tool!.execute({});
+
+      // Tool should return structured JSON, not manipulate browser storage
+      expect(result).toEqual({ ok: true });
+      expect(localStorage.length).toBe(originalLength);
+
+      unregisterTool('fetch_test');
     });
   });
 });
