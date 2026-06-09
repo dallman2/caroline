@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Integration Verification &amp; Documentation — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="3" data-status="planned">
+
+<header>
+  <h1>Sprint 3: Integration Verification &amp; Documentation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>End-to-end validation that the compliant three-layer architecture (Frontend polyfill → MCP-B bridge → Agentic Harness) is operational. Cold-run golden-path and multi-participant playbooks against the compliant stack. Verify tool filtering, tool contract integrity, and that all anti-patterns are fully eliminated. Document the compliant architecture for future reference.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprints 0-2 restructured the architecture. Sprint 3 verifies it works end-to-end. This sprint also absorbs the deferred CDP-dependent verification from Sprint 4.6 (audio pipeline) — the capture_audio and transcript tool paths are now verifiable through the compliant stack.</p>
+
+  <p>Two execution paths, depending on MCP-B availability:</p>
+  <ol>
+    <li><strong>MCP-B available:</strong> Cold-run playbooks through the full three-layer stack (browser → MCP-B → agent harness sending tools/list + tools/call).</li>
+    <li><strong>MCP-B unavailable (fallback):</strong> Cold-run playbooks through the Vitest playbook runner, which exercises tools directly through the <code>navigator.modelContext</code> polyfill. This validates Layer A correctness even without the bridge. The MCP protocol path (Layer C) is validated syntactically — the harness code sends well-formed MCP JSON-RPC, even if no server is listening.</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Cold-run golden-path playbook: authenticate → create lobby → capture audio → poll transcript → poll canvas shapes → verify panel state</li>
+      <li>Cold-run multi-participant playbook: User A creates lobby → User B joins → both capture audio → cross-validate transcripts and canvas shapes</li>
+      <li>Verify all 24 external tools are discoverable with correct input/output schemas</li>
+      <li>Verify 4 internal debug tools are NOT visible when tools are queried with external-only filtering</li>
+      <li>Verify zero agent auth bypass paths exist (no localStorage JWT injection, no dev-only auth endpoints reachable from agent context)</li>
+      <li>Verify zero DOM injection paths exist (no evaluate(), no CDP scripting)</li>
+      <li>Update <code>verification-checklist.spec.ts</code> with new compliance criteria</li>
+      <li>Create <code>Docs/architecture/webmcp-architecture.html</code> — canonical architecture reference</li>
+      <li>Run doc toolchain: validate-docs.mjs, generate-index.mjs, check-doc-drift.mjs</li>
+      <li>Mark Sprint 4.6 deferred verification items as complete (if verified here)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>MCP-B testing — externally provided, not our concern</li>
+      <li>Sprint 4.7 and 4.8 application bug verification — those sprints verify their own fixes</li>
+      <li>New WebMCP tools or behavioral changes</li>
+      <li>Performance benchmarking or load testing</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Playbook Cold Runs</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Golden-path playbook cold run</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
+        <p>Execute the golden-path playbook against the compliant stack. Steps: authenticate → create lobby named "Compliance Test" → verify panel state (Participants + Transcript panels visible) → toggle video → capture_audio with golden-path.wav → poll transcript (entries > 0, timeout 90s) → poll canvas shapes (shapes > 0, timeout 180s). All assertions must pass. Run via MCP-B if available, otherwise via Vitest playbook runner.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Multi-participant playbook cold run</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Execute the two-participant playbook. User A creates lobby → User B joins → both toggle video → both capture_audio → cross-validate transcripts for both speakers → cross-validate canvas shapes for both participants. Verify panel state reflects 2 participants. Verify remote video tracks established.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Cold-run remaining playbooks</strong>
+        <data data-files="Docs/playbooks/"></data>
+        <p>Execute auth-session, lobby-lifecycle, canvas-ops, media-controls, transcription, and settings-debug playbooks. Verify all pass. These exercise the full 24-tool external surface.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Tool Contract &amp; Security Verification</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Verify external tool count and schema integrity</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Confirm <code>tools/list</code> (or polyfill <code>getTools({ externalOnly: true })</code>) returns exactly 24 tools. Each tool's <code>name</code>, <code>description</code>, and <code>inputSchema</code> must match <code>TOOL_DEFINITIONS</code>. No missing fields, no extra fields.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify internal tools are hidden from external discovery</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Confirm that <code>get_debug_state</code>, <code>get_automerge_state</code>, <code>get_distiller_queue</code>, and <code>get_lobby_metrics</code> are NOT returned when tools are queried with external-only filtering. These 4 tools have <code>external: false</code> in <code>TOOL_DEFINITIONS</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Verify zero agent auth bypass paths</strong>
+        <data data-files=""></data>
+        <p>Audit: no code path allows an agent to inject a JWT into localStorage, generate a JWT from a secret, or bypass the standard user authentication flow. The agent must rely on the human user's active session. Verify the <code>authenticate</code> tool (declarative, on login form) is the only auth surface.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.4: Verify zero DOM injection paths</strong>
+        <data data-files=""></data>
+        <p>Confirm no <code>Runtime.evaluate</code>, <code>Page.bringToFront</code>, <code>page.evaluate</code>, or raw CDP scripting remains in the codebase. The only path from agent to application is: MCP-B bridge → <code>navigator.modelContext</code> tool execute callbacks → standard <code>fetch()</code> calls to backend API.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Documentation &amp; Cross-Sprint Cleanup</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Create webmcp-architecture.html reference</strong>
+        <data data-files="Docs/architecture/webmcp-architecture.html"></data>
+        <p>Document the compliant three-layer architecture:
+        <strong>Layer A</strong> — Caroline frontend with <code>navigator.modelContext</code> polyfill, 24 external + 4 internal tools, dynamic registration lifecycle.
+        <strong>Layer B</strong> — MCP-B browser extension + local Stdio/SSE server (externally provided, blind pipe).
+        <strong>Layer C</strong> — Agentic harness (OpenCode skill) speaking standard MCP <code>tools/list</code> + <code>tools/call</code>.
+        Document the anti-patterns we eliminated and why.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Update verification-checklist.spec.ts</strong>
+        <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
+        <p>Add new compliance criteria tests: Criterion 9 (navigator.modelContext namespace), Criterion 10 (external-only tool filtering — 24 tools), Criterion 11 (no CDP/DOM injection paths), Criterion 12 (tool schemas match TOOL_DEFINITIONS).</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Mark Sprint 4.6 deferred verification as complete (if verified)</strong>
+        <data data-files="Docs/epics/v0.X-productization-cleanup/phase-0/sprint-4.6-audio-pipeline-hardening/sprint.html"></data>
+        <p>If the capture_audio and transcript tool verification items (3-6) from Sprint 4.6 pass during this cold run, update those checkboxes in the 4.6 sprint plan. Cross-reference the completion in both plans.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.4: Run doc toolchain</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Validate all documentation, regenerate index pages for the new epic, check for drift. All three scripts must pass clean.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Playbook execution</td><td>MCP-B bridge (if available) OR Vitest playbook runner (fallback)</td></tr>
+      <tr><td>Tool discovery</td><td>MCP <code>tools/list</code> OR <code>navigator.modelContext.getTools({ externalOnly: true })</code></td></tr>
+      <tr><td>Tool execution</td><td>MCP <code>tools/call</code> OR <code>navigator.modelContext</code> tool.execute()</td></tr>
+      <tr><td>Schema validation</td><td><code>@caroline/shared TOOL_DEFINITIONS</code></td></tr>
+      <tr><td>Test runner</td><td>Vitest for unit/playbook tests</td></tr>
+      <tr><td>Documentation</td><td>HTML with <code>data-*</code> attributes, generated indices</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Golden-path playbook cold run passes (all 7 steps, all assertions, including Sprint 4.6 deferred audio verification)</span>
+      <code># Via MCP-B or Vitest fallback — all steps pass</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Multi-participant playbook cold run passes (all cross-validation steps, both participants)</span>
+      <code># Via MCP-B or Vitest fallback — cross-validation passes</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>External tool discovery returns exactly 24 tools with correct schemas</span>
+      <code># tools/list or getTools({ externalOnly: true }) .length === 24</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Internal debug tools (4) not visible in external tool discovery</span>
+      <code># No get_debug_state, get_automerge_state, get_distiller_queue, get_lobby_metrics in external list</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero agent auth bypass paths — no JWT injection, no dev-user seeding from agent context</span>
+      <code>grep -rn "set-auth\|generate-jwt\|ensure-users\|localStorage.setItem.*token" apps/ scripts/ | grep -v node_modules | grep -v '.test.' | wc -l → 0 (excluding dev.routes.ts on backend only)</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero DOM injection paths — no evaluate(), no CDP scripting</span>
+      <code>grep -rn "Runtime.evaluate\|Page.bringToFront\|page.evaluate" apps/ scripts/ | grep -v node_modules | wc -l → 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>verification-checklist.spec.ts updated with new criteria (4 new criteria added)</span>
+      <code>pnpm --filter @caroline/web test --run -- test/verification-checklist</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Docs/architecture/webmcp-architecture.html exists and documents the compliant three-layer model</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes clean</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm test passes with zero regressions</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Integration Verification &amp; Documentation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

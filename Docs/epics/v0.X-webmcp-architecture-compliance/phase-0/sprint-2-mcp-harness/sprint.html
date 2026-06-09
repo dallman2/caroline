@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Agentic Harness MCP Protocol Rewrite — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="2" data-status="planned">
+
+<header>
+  <h1>Sprint 2: Agentic Harness MCP Protocol Rewrite</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Rewrite the playbook runner skill (<code>.opencode/skills/playbook-runner/SKILL.md</code>) to speak standard MCP <code>tools/list</code> + <code>tools/call</code> protocol via the MCP-B bridge server. Remove all shell-command-based CDP interaction and replace with MCP client protocol. Create MCP client utilities for tool discovery, execution, and response validation.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The <a href="../../../../artifacts/webmcp_guide.md">WebMCP Architecture Guide</a> specifies for Layer C (Agentic Harness, §3):</p>
+  <ul>
+    <li>The harness connects "only to the local Bridge server port"</li>
+    <li>"It sends a standard <code>tools/list</code> request to get available actions"</li>
+    <li>"It sends a <code>tools/call</code> request containing a strictly typed JSON payload"</li>
+    <li>"It must wait for the Bridge to return the success/error response before proceeding"</li>
+  </ul>
+
+  <p>Currently, the OpenCode playbook runner skill teaches the agent to:</p>
+  <ul>
+    <li>Source <code>test-helpers.sh</code> (deleted in Sprint 1)</li>
+    <li>Call CDP bridge CLI subcommands (<code>get-tools</code>, <code>execute &lt;name&gt; &lt;json&gt;</code>)</li>
+    <li>Launch Chrome with <code>--remote-debugging-port=9222</code></li>
+    <li>Inject JWTs via <code>set-auth</code></li>
+  </ul>
+
+  <p>All of this must be replaced with standard MCP protocol against the MCP-B bridge server (assumed running on a local port). The HTML playbooks themselves — their <code>data-intent</code>, <code>data-expect</code>, <code>data-poll</code> attributes — are transport-agnostic and should not require changes.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Rewrite <code>.opencode/skills/playbook-runner/SKILL.md</code> from scratch for MCP protocol</li>
+      <li>Document MCP-B connection: connect to local Stdio/SSE port, initialize MCP session</li>
+      <li>Document <code>tools/list</code> discovery flow (instead of <code>cdp-bridge.mjs get-tools</code>)</li>
+      <li>Document <code>tools/call</code> execution flow (instead of <code>cdp-bridge.mjs execute</code>)</li>
+      <li>Document intent-to-tool mapping (reuse existing logic — it's transport-agnostic)</li>
+      <li>Document timing expectations for MCP round-trips</li>
+      <li>Create MCP client utility functions for the agentic harness (connection manager, tool cache, response validation against <code>TOOL_DEFINITIONS</code>)</li>
+      <li>Document fallback path: if MCP-B is unavailable, the Vitest playbook runner exercises tools directly through the polyfill</li>
+      <li>Audit HTML playbooks for CDP-bridge-specific references — update if any found</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Building an MCP-B replacement or mock — externally provided per spec</li>
+      <li>Changes to HTML playbook <code>data-intent</code> attributes — they are transport-agnostic</li>
+      <li>Frontend tool changes — completed in Sprint 0</li>
+      <li>Integration verification — Sprint 3</li>
+      <li>Backend MCP integration (SSE-based agent protocol) — separate concern</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Skill Rewrite</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite playbook-runner SKILL.md</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Rewritten protocol:</p>
+        <ol>
+          <li><strong>Prerequisites:</strong> Verify MCP-B bridge is running on its local port. The bridge connects to the browser tab with Caroline loaded.</li>
+          <li><strong>Connect:</strong> Open an MCP session to the bridge's Stdio/SSE endpoint.</li>
+          <li><strong>Discover tools:</strong> Send <code>tools/list</code> request. Parse the JSON array of tool schemas (name, description, inputSchema).</li>
+          <li><strong>Read playbook:</strong> Extract <code>data-intent</code> from HTML playbook steps.</li>
+          <li><strong>Map intent to tool:</strong> Same LLM reasoning as before — match natural-language intent to discovered tool names and descriptions.</li>
+          <li><strong>Execute:</strong> Send <code>tools/call</code> with <code>{ name: "tool_name", arguments: { ... } }</code>. Await response.</li>
+          <li><strong>Validate:</strong> Compare response against <code>data-expect</code> / <code>data-expect-contains</code>.</li>
+          <li><strong>Poll:</strong> For async tools (transcript, canvas), use <code>tools/call</code> in a polling loop based on <code>data-poll</code> config.</li>
+        </ol>
+        <p>Remove ALL references to: <code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>launch_chrome</code>, <code>auth_both</code>, <code>--remote-debugging-port</code>, <code>set-auth</code>, <code>generate-jwt</code>, <code>ensure-users</code>.</p>
+        <p>Add fallback path: if MCP-B is not running, the Vitest playbook runner (<code>apps/web/src/test/playbooks/playbook-runner.ts</code>) exercises tools through the polyfill directly.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Update timing expectations for MCP round-trips</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Replace CDP-specific timings (Chrome launch 5s, auth per tab 10s, lobby creation 5-8s) with MCP-B round-trip estimates. Document that MCP <code>tools/call</code> latency is the bridge's local RTT + tool execute duration. Remove Chrome lifecycle timing entirely — the bridge manages the browser.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. MCP Client Utilities</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Create MCP client connection manager (optional — for agent use)</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>If needed for the agentic harness to connect to MCP-B, create a lightweight MCP client utility that: opens a connection to MCP-B's port, sends <code>initialize</code>, caches tool list from <code>tools/list</code>, sends <code>tools/call</code> with timeout, validates responses against <code>TOOL_DEFINITIONS</code> output schemas. Use zero external dependencies (Node.js built-in fetch and WebSocket).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Validate tool response schemas against TOOL_DEFINITIONS</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Each tool in <code>TOOL_DEFINITIONS</code> has an <code>outputSchema</code>. The MCP client should validate that <code>tools/call</code> responses match their declared output schema. This catches schema drift between the frontend's registered tools and the shared definitions.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Playbook Audit</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Audit all 8 HTML playbooks for CDP-specific references</strong>
+        <data data-files="Docs/playbooks/"></data>
+        <p>Verify that <code>data-intent</code>, <code>data-expect</code>, <code>data-expect-contains</code>, and <code>data-poll</code> attributes are transport-agnostic. Remove any CDP-bridge-specific <code>data-var</code> references or timing instructions. The playbooks describe WHAT to do — the skill maps to HOW via MCP protocol.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify embedded tool schemas match shared definitions</strong>
+        <data data-files="Docs/playbooks/ packages/shared/src/agent/tools.ts"></data>
+        <p>Ensure any <code>&lt;pre data-tool-schema="..."&gt;</code> blocks in the HTML playbooks match the current <code>TOOL_DEFINITIONS</code>. They should be the canonical reference for agents that can't do live <code>tools/list</code> discovery.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>MCP protocol</td><td>Standard MCP <code>tools/list</code> + <code>tools/call</code> JSON-RPC</td></tr>
+      <tr><td>Bridge</td><td>MCP-B — local Stdio/SSE server (externally provided)</td></tr>
+      <tr><td>Agent skill</td><td>Markdown (<code>.opencode/skills/playbook-runner/SKILL.md</code>)</td></tr>
+      <tr><td>MCP client</td><td>Zero-dep Node.js script (WebSocket + fetch, Node 22+)</td></tr>
+      <tr><td>Schema validation</td><td><code>@caroline/shared TOOL_DEFINITIONS</code> output schemas</td></tr>
+      <tr><td>Fallback test path</td><td>Vitest playbook runner — direct polyfill calls, no bridge</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>SKILL.md contains zero references to cdp-bridge.mjs, test-helpers.sh, or CDP protocol</span>
+      <code>grep -c "cdp-bridge\|test-helpers\|launch_chrome\|remote-debugging-port\|set-auth\|generate-jwt\|ensure-users" .opencode/skills/playbook-runner/SKILL.md → 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>SKILL.md describes MCP tools/list → tools/call flow with example payloads</span>
+      <code>grep -c "tools/list\|tools/call" .opencode/skills/playbook-runner/SKILL.md → ≥ 3</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>SKILL.md includes MCP-B connection instructions and fallback path to Vitest runner</span>
+      <code>grep -c "MCP-B\|Vitest playbook runner\|fallback" .opencode/skills/playbook-runner/SKILL.md → ≥ 3</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 8 HTML playbooks are transport-agnostic (no CDP or MCP-B specific instructions)</span>
+      <code>grep -rn "cdp-bridge\|test-helpers\|launch_chrome" Docs/playbooks/ | wc -l → 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>MCP client utility (if created) can connect to a running MCP server and list/call tools</span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/list → valid JSON array</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm test passes with zero regressions</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Agentic Harness MCP Protocol Rewrite</span>
+</nav>
+
+</article>
+
+</body>
+</html>
