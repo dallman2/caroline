@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 0: Frontend Namespace &amp; Polyfill Correctness — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<title>Sprint 0: Frontend Namespace & Polyfill Correctness — Phase 0 — v0.X-webmcp-architecture-compliance</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="0" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Frontend Namespace &amp; Polyfill Correctness</h1>
@@ -69,7 +69,7 @@
   <h3>1. Namespace Migration</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Change interface declaration from Document to Navigator</strong>
         <data data-files="apps/web/src/lib/webmcp.ts"></data>
@@ -77,7 +77,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Redirect all document.modelContext references to navigator.modelContext</strong>
         <data data-files="apps/web/src/lib/webmcp.ts"></data>
@@ -85,7 +85,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Update main.tsx entry point</strong>
         <data data-files="apps/web/src/main.tsx"></data>
@@ -97,7 +97,7 @@
   <h3>2. External/Internal Tool Filtering</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Add externalOnly parameter to getTools()</strong>
         <data data-files="apps/web/src/lib/webmcp.ts"></data>
@@ -105,7 +105,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Update AgentDebugPanel to pass externalOnly=false</strong>
         <data data-files="apps/web/src/components/agent/AgentDebugPanel.tsx"></data>
@@ -113,7 +113,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Verify CDP bridge get-tools used externalOnly (no-op — deleted in Sprint 1)</strong>
         <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
@@ -125,7 +125,7 @@
   <h3>3. Hook &amp; Test Updates</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Audit useWebMCPTools and useDashboardWebMCPTools for direct document references</strong>
         <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
@@ -133,7 +133,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Add navigator.modelContext mock to test setup</strong>
         <data data-files="apps/web/src/test/setup.ts"></data>
@@ -141,7 +141,7 @@
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Update verification-checklist.spec.ts</strong>
         <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
@@ -149,7 +149,7 @@
       </div>
     </li>
     <li data-task-id="3.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.4: Verify playbook tests use correct namespace</strong>
         <data data-files="apps/web/src/test/playbooks/"></data>
@@ -176,42 +176,42 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero <code>document.modelContext</code> references remain in production code (polyfill, hooks, components)</span>
       <code>grep -rn "document.modelContext" apps/web/src/ | grep -v test/ | grep -v '.test.' | wc -l → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Polyfill activates on <code>navigator.modelContext</code> unconditionally at app startup</span>
       <code>pnpm --filter @caroline/web test --run</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>External tool filtering: <code>getTools({ externalOnly: true })</code> returns exactly 24 tools, not 28</span>
       <code>grep '"external": true' packages/shared/src/agent/tools.ts | wc -l → 24</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Internal tools hidden when externalOnly=true (4 debug tools excluded)</span>
       <code>pnpm --filter @caroline/web test --run -- test/verification-checklist</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>All 7 Vitest playbook suites pass (unaffected by namespace change)</span>
       <code>pnpm --filter @caroline/web test --run -- test/playbooks/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm typecheck passes with zero errors</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm lint passes with zero violations</span>
       <code>pnpm lint</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm test passes with zero regressions</span>
       <code>pnpm test:ci</code>
     </li>
