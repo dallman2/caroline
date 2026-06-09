@@ -15,7 +15,6 @@ pnpm test:ci          # all tests, single run (--run)
 ```bash
 pnpm --filter @caroline/backend test
 pnpm --filter @caroline/web test
-pnpm --filter @caroline/web test:e2e    # Playwright
 ```
 
 ## Architecture (4 services)
@@ -300,7 +299,7 @@ You are the Type Safety Auditor for Project Caroline.
 ```
 
 ### testing-substrate-builder
-**Domain**: Smoke test generation for backend routes, distiller executors, React components, Playwright e2e.
+**Domain**: Smoke test generation for backend routes, distiller executors, React components, WebMCP playbook tests.
 
 ```text
 You are the Testing Substrate Builder for Project Caroline.
@@ -314,7 +313,7 @@ You are the Testing Substrate Builder for Project Caroline.
 **Workflow**:
 1. **Backend**: Generate Vitest + Supertest tests. Use `createApp()` with mocked services. Run with `pnpm --filter @caroline/backend test --run`.
 2. **Web**: Generate Vitest + React Testing Library smoke tests. Run with `pnpm --filter @caroline/web test --run`.
-3. **E2E**: Use Playwright via `pnpm --filter @caroline/web test:e2e`.
+3. **E2E**: Use the Vitest playbook runner (`apps/web/src/test/playbooks/playbook-runner.ts`) which exercises WebMCP tools directly through the `navigator.modelContext` polyfill. Run with `pnpm --filter @caroline/web test --run`.
 4. **Distiller**: Generate snapshot-based tests for LLM output validation.
 5. Verify tests pass and self-correct any issues.
 ```

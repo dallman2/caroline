@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebMCP Three-Layer Architecture — architecture reference</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="architecture" data-status="active">
+
+<header>
+  <h1>WebMCP Three-Layer Architecture</h1>
+</header>
+
+<p>This document describes Caroline's compliant WebMCP architecture as specified by the <a href="../artifacts/webmcp_guide.md">WebMCP System Architecture &amp; Implementation Guide</a>. The architecture was remediated from a non-compliant CDP-bridge-based implementation in <a href="../epics/v0.X-webmcp-architecture-compliance/">v0.X-webmcp-architecture-compliance</a>.</p>
+
+<section id="layer-a">
+  <h2>Layer A: Frontend Web Application</h2>
+
+  <p>The Caroline web frontend (<code>apps/web</code>) instruments its UI as an API surface for external agents via <code>navigator.modelContext</code>.</p>
+
+  <h3>API Surface</h3>
+  <ul>
+    <li><strong>Namespace:</strong> <code>navigator.modelContext</code> (not <code>document.modelContext</code>)</li>
+    <li><strong>Polyfill:</strong> <code>apps/web/src/lib/webmcp.ts</code> — always-on JavaScript shim. Activated unconditionally at app startup via <code>getModelContext()</code> in <code>main.tsx</code>.</li>
+    <li><strong>Methods:</strong> <code>registerTool()</code>, <code>unregisterTool()</code>, <code>getTools(externalOnly?)</code></li>
+  </ul>
+
+  <h3>Tool Inventory</h3>
+  <ul>
+    <li><strong>25 external tools:</strong> <code>get_lobby_state</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>get_panel_state</code>, <code>toggle_mute</code>, <code>global_mute</code>, <code>consent_mute</code>, <code>get_canvas_shapes</code>, <code>get_shape_detail</code>, <code>promote_region</code>, <code>delete_shape</code>, <code>get_transcript</code>, <code>get_caroline_actions</code>, <code>request_unmute</code>, <code>set_transcription_mode</code>, <code>set_transcription_language</code>, <code>set_color_mode</code>, <code>configure_devices</code>, <code>terminate_session</code>, <code>delete_lobby</code>, <code>toggle_snip_mode</code>, <code>toggle_video</code>, <code>play_test_audio</code>, <code>get_video_state</code>, <code>capture_audio</code></li>
+    <li><strong>4 internal (debug) tools:</strong> <code>get_debug_state</code>, <code>get_automerge_state</code>, <code>get_distiller_queue</code>, <code>get_lobby_metrics</code> — hidden when <code>getTools({ externalOnly: true })</code></li>
+  </ul>
+
+  <h3>Lifecycle</h3>
+  <p>Tools are registered dynamically via React hooks:</p>
+  <ul>
+    <li><code>useDashboardWebMCPTools</code> — 4 dashboard tools, registered when the Dashboard view mounts</li>
+    <li><code>useWebMCPTools</code> — 20 lobby tools, registered when the Lobby view mounts (4 debug tools only when <code>/?debug=1</code>)</li>
+    <li>Each hook's <code>useEffect</code> cleanup calls <code>unregisterTool()</code> for every registered tool on unmount</li>
+  </ul>
+
+  <h3>Execution</h3>
+  <p>Each tool's <code>execute</code> callback performs standard <code>fetch()</code> calls to the backend API using the human user's existing session. No custom auth, no API key injection. Tools are stateless wrappers around existing React component logic (mute hooks, transcript state, tldraw store).</p>
+</section>
+
+<section id="layer-b">
+  <h2>Layer B: Extension Bridge (MCP-B)</h2>
+
+  <p>The bridge layer is <strong>externally provided</strong> per the WebMCP specification. Caroline does not build, configure, or test the bridge.</p>
+
+  <p>The assumed bridge is <strong>MCP-B</strong>, a standard open-source browser extension + local Stdio/SSE server. Its role:</p>
+  <ol>
+    <li>The extension sits in Chrome, reads <code>navigator.modelContext</code> from the active tab's page context</li>
+    <li>The local server exposes a standard MCP endpoint on a configurable port</li>
+    <li>It acts as a <strong>blind pipe</strong>: passes JSON tool schemas out (<code>tools/list</code>), pipes JSON execution payloads in (<code>tools/call</code>)</li>
+    <li>It does not inject scripts, manipulate the DOM, manage page lifecycle, or perform authentication</li>
+  </ol>
+
+  <p><strong>What we removed:</strong> The previous custom CDP bridge (<code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>run-golden-path.mjs</code>) violated all four WebMCP anti-patterns (DOM manipulation via <code>Runtime.evaluate()</code>, headless browser orchestration via <code>--remote-debugging-port</code>, custom WebSocket bridge, agent authentication bypass via <code>set-auth</code>). These were deleted in Sprint 1 of the compliance epic.</p>
+</section>
+
+<section id="layer-c">
+  <h2>Layer C: Agentic Harness</h2>
+
+  <p>The agentic harness (OpenCode, or any MCP-compatible agent) connects to the MCP-B local server and interacts through standard MCP protocol.</p>
+
+  <h3>Protocol</h3>
+  <ol>
+    <li><strong>Connect:</strong> Open an MCP session to the MCP-B bridge's Stdio/SSE endpoint</li>
+    <li><strong>Discover:</strong> Send <code>tools/list</code> request. Bridge returns the active tab's registered tool schemas (name, description, inputSchema)</li>
+    <li><strong>Execute:</strong> Send <code>tools/call</code> with <code>{ name: "tool_name", arguments: { ... } }</code>. Bridge triggers the frontend's <code>execute</code> callback. Result returned via MCP response</li>
+    <li><strong>Await:</strong> The harness must wait for each response before sending the next request</li>
+  </ol>
+
+  <h3>Harness Implementation</h3>
+  <p>The OpenCode playbook runner skill (<code>.opencode/skills/playbook-runner/SKILL.md</code>) teaches the agent to:
+  read intent-based HTML playbooks → discover tools via <code>tools/list</code> → map intents to tool calls → execute via <code>tools/call</code> → validate responses against <code>data-expect</code> attributes.</p>
+
+  <h3>Fallback Path</h3>
+  <p>If MCP-B is unavailable, the Vitest playbook runner (<code>apps/web/src/test/playbooks/playbook-runner.ts</code>) exercises tools directly through the <code>navigator.modelContext</code> polyfill in CI. This validates Layer A correctness without requiring Layer B.</p>
+</section>
+
+<section id="execution-flow">
+  <h2>Standard Execution Flow</h2>
+
+  <ol>
+    <li><strong>App Mounts:</strong> User navigates to <code>/lobby/:id</code>. <code>useWebMCPTools</code> registers 20 tools on <code>navigator.modelContext</code></li>
+    <li><strong>Agent Discovers:</strong> Harness sends <code>tools/list</code> to MCP-B bridge. Bridge pulls schemas from <code>navigator.modelContext.getTools({ externalOnly: true })</code></li>
+    <li><strong>Agent Decides:</strong> Harness analyzes user prompt, selects a tool</li>
+    <li><strong>Agent Pushes:</strong> Harness sends <code>tools/call</code> JSON payload to MCP-B bridge</li>
+    <li><strong>Bridge Injects:</strong> Bridge triggers the frontend's <code>execute</code> callback with the JSON arguments</li>
+    <li><strong>App Executes:</strong> Frontend runs <code>fetch('POST /api/v1/...')</code> to the backend</li>
+    <li><strong>Resolution:</strong> Frontend returns result to bridge, bridge returns to harness</li>
+  </ol>
+</section>
+
+<section id="anti-patterns">
+  <h2>Eliminated Anti-Patterns</h2>
+
+  <table>
+    <thead><tr><th>Anti-Pattern</th><th>Violation</th><th>Remediation</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>NO Headless Browsers</td>
+        <td>CDP <code>--remote-debugging-port=9222</code> Chrome orchestration, Playwright e2e test</td>
+        <td>Deleted <code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>run-golden-path.mjs</code>, <code>audio-pipeline.spec.ts</code>, <code>playwright.config.ts</code>, <code>@playwright/test</code> dependency</td>
+      </tr>
+      <tr>
+        <td>NO DOM Manipulation</td>
+        <td><code>Runtime.evaluate()</code> injecting raw JS into every CDP bridge action</td>
+        <td>All CDP code deleted. Only standard MCP <code>tools/call</code> → <code>navigator.modelContext</code> tool.execute() → <code>fetch()</code></td>
+      </tr>
+      <tr>
+        <td>NO Custom Extensions</td>
+        <td>Custom CDP WebSocket bridge (418 lines of Node.js)</td>
+        <td>Layer B is MCP-B (externally provided). We do not build bridge infrastructure.</td>
+      </tr>
+      <tr>
+        <td>NO Agent Authentication</td>
+        <td><code>generate-jwt</code> + <code>set-auth</code> injecting JWTs into <code>localStorage</code></td>
+        <td>Agents inherit the human user's session. The <code>authenticate</code> tool (declarative form) is the only auth surface.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">WebMCP Three-Layer Architecture</span>
+</nav>
+
+</article>
+
+</body>
+</html>
