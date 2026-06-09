@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 3: Integration Verification &amp; Documentation — Phase 0 — v0.X-webmcp-architecture-compliance</title>
+<title>Sprint 3: Integration Verification & Documentation — Phase 0 — v0.X-webmcp-architecture-compliance</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="3" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="0" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: Integration Verification &amp; Documentation</h1>
@@ -72,15 +72,15 @@
   <h3>1. Playbook Cold Runs</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Golden-path playbook cold run</strong>
         <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
-        <p>Execute the golden-path playbook against the compliant stack. Steps: authenticate → create lobby named "Compliance Test" → verify panel state (Participants + Transcript panels visible) → toggle video → capture_audio with golden-path.wav → poll transcript (entries > 0, timeout 90s) → poll canvas shapes (shapes > 0, timeout 180s). All assertions must pass. Run via MCP-B if available, otherwise via Vitest playbook runner.</p>
+        <p>Execute the golden-path playbook against the compliant stack. Steps: authenticate → create lobby named "Compliance Test" → verify panel state (Participants + Transcript panels visible) → toggle video → capture_audio with golden-path.wav → poll transcript (entries &gt; 0, timeout 90s) → poll canvas shapes (shapes &gt; 0, timeout 180s). All assertions must pass. Run via MCP-B if available, otherwise via Vitest playbook runner.</p>
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Multi-participant playbook cold run</strong>
         <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
@@ -88,7 +88,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Cold-run remaining playbooks</strong>
         <data data-files="Docs/playbooks/"></data>
@@ -100,7 +100,7 @@
   <h3>2. Tool Contract &amp; Security Verification</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Verify external tool count and schema integrity</strong>
         <data data-files="packages/shared/src/agent/tools.ts"></data>
@@ -108,7 +108,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Verify internal tools are hidden from external discovery</strong>
         <data data-files="apps/web/src/lib/webmcp.ts apps/web/src/hooks/useWebMCPTools.ts"></data>
@@ -116,7 +116,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Verify zero agent auth bypass paths</strong>
         <data data-files=""></data>
@@ -124,7 +124,7 @@
       </div>
     </li>
     <li data-task-id="2.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.4: Verify zero DOM injection paths</strong>
         <data data-files=""></data>
@@ -136,7 +136,7 @@
   <h3>3. Documentation &amp; Cross-Sprint Cleanup</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Create webmcp-architecture.html reference</strong>
         <data data-files="Docs/architecture/webmcp-architecture.html"></data>
@@ -148,7 +148,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Update verification-checklist.spec.ts</strong>
         <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
@@ -156,7 +156,7 @@
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Mark Sprint 4.6 deferred verification as complete (if verified)</strong>
         <data data-files="Docs/epics/v0.X-productization-cleanup/phase-0/sprint-4.6-audio-pipeline-hardening/sprint.html"></data>
@@ -164,7 +164,7 @@
       </div>
     </li>
     <li data-task-id="3.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.4: Run doc toolchain</strong>
         <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
@@ -193,62 +193,62 @@
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Golden-path playbook cold run passes (all 7 steps, all assertions, including Sprint 4.6 deferred audio verification)</span>
       <code># Via MCP-B or Vitest fallback — all steps pass</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Multi-participant playbook cold run passes (all cross-validation steps, both participants)</span>
       <code># Via MCP-B or Vitest fallback — cross-validation passes</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>External tool discovery returns exactly 24 tools with correct schemas</span>
       <code># tools/list or getTools({ externalOnly: true }) .length === 24</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Internal debug tools (4) not visible in external tool discovery</span>
       <code># No get_debug_state, get_automerge_state, get_distiller_queue, get_lobby_metrics in external list</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero agent auth bypass paths — no JWT injection, no dev-user seeding from agent context</span>
       <code>grep -rn "set-auth\|generate-jwt\|ensure-users\|localStorage.setItem.*token" apps/ scripts/ | grep -v node_modules | grep -v '.test.' | wc -l → 0 (excluding dev.routes.ts on backend only)</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Zero DOM injection paths — no evaluate(), no CDP scripting</span>
       <code>grep -rn "Runtime.evaluate\|Page.bringToFront\|page.evaluate" apps/ scripts/ | grep -v node_modules | wc -l → 0</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>verification-checklist.spec.ts updated with new criteria (4 new criteria added)</span>
       <code>pnpm --filter @caroline/web test --run -- test/verification-checklist</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Docs/architecture/webmcp-architecture.html exists and documents the compliant three-layer model</span>
       <code>node Docs/scripts/validate-docs.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Doc toolchain passes clean</span>
       <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm typecheck passes with zero errors</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm test passes with zero regressions</span>
       <code>pnpm test:ci</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>pnpm lint passes with zero violations</span>
       <code>pnpm lint</code>
     </li>
