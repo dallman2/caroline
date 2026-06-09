@@ -15,7 +15,7 @@
   <div class="meta">
     <span>Type: playbook</span>
     <span>Status: draft</span>
-    <span>Tools: authenticate, create_lobby, join_lobby, get_panel_state, toggle_video, play_test_audio, get_transcript, get_canvas_shapes</span>
+    <span>Tools: authenticate, create_lobby, join_lobby, get_panel_state, toggle_video, capture_audio, get_transcript, get_canvas_shapes</span>
   </div>
 </header>
 
@@ -87,9 +87,19 @@
   "inputSchema": { "type": "object", "properties": {} }
 }</pre>
 
+  <pre data-tool-schema="capture_audio">{
+  "name": "capture_audio",
+  "description": "Capture audio from a WAV file through the WebRTC microphone pipeline for transcription",
+  "inputSchema": {
+    "type": "object",
+    "properties": { "url": { "type": "string", "description": "URL to WAV audio file" } },
+    "required": ["url"]
+  }
+}</pre>
+
   <pre data-tool-schema="play_test_audio">{
   "name": "play_test_audio",
-  "description": "Play a test audio file (WAV) through the browser AudioContext",
+  "description": "Play a test audio file (WAV) through the browser speakers",
   "inputSchema": {
     "type": "object",
     "properties": { "url": { "type": "string", "description": "URL to WAV audio file" } },
@@ -153,8 +163,8 @@
       <data data-expect>{"active": true}</data>
     </li>
     <li data-step-id="A5" data-participant="A">
-      <p data-intent>Play the test WAV through AudioContext (User A speaks first)</p>
-      <p class="note">Use sequential audio execution: A speaks first, B speaks after. This ensures unambiguous speaker attribution.</p>
+       <p data-intent>Capture audio from the test WAV through the WebRTC microphone pipeline (User A speaks first)</p>
+       <p class="note">Uses capture_audio tool: routes WAV through AudioContext → MediaStreamDestination → WebRTC audio producer. Audio plays exactly once, then the original mic is restored.</p>
       <data data-expect-contains>{"success": true}</data>
     </li>
   </ol>
@@ -179,8 +189,8 @@
       <data data-expect>{"active": true}</data>
     </li>
     <li data-step-id="B5" data-participant="B">
-      <p data-intent>Play the test WAV through AudioContext (User B speaks second)</p>
-      <p class="note">Wait for User A's audio to fully process before User B speaks.</p>
+       <p data-intent>Capture audio from the test WAV through the WebRTC microphone pipeline (User B speaks second)</p>
+       <p class="note">Wait for User A's audio to fully process before User B captures. capture_audio plays once then auto-restores the mic.</p>
       <data data-expect-contains>{"success": true}</data>
     </li>
   </ol>

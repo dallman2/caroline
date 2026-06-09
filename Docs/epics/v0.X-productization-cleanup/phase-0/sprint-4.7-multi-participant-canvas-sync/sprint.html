@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4.7: Multi-Participant &amp; Canvas Sync — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="4.7" data-status="planned">
+
+<header>
+  <h1>Sprint 4.7: Multi-Participant &amp; Canvas Sync</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.7</span>
+    <span>Depends on: Sprint 4.6 (Audio Pipeline Hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the three client-side bugs that prevent multi-participant video from rendering in all tabs and shapes from appearing on the canvas: the same-user filter in <code>consumeExistingProducers</code>, the SSE registration gap, and the hardcoded <code>index: 'a1'</code> collision in distiller factory shapes. After this sprint, two participants in a lobby will see each other's video in every tab, and distiller-created shapes will render on the canvas.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Investigation of the client-side state management revealed three bugs that collectively prevent multi-participant features from working correctly:</p>
+
+  <h3>Bug 2: Same-User Multi-Tab Video Blocked</h3>
+  <p>In <code>apps/web/src/services/MediaService.ts:258</code>, <code>consumeExistingProducers()</code> contains <code>if (p.userId === this.userId) continue;</code> which skips ALL producers sharing the user's ID. When User A opens two tabs (common in development and testing), Tab B never consumes Tab A's audio/video producers because both tabs share <code>userId: 'aaaaaaaa-...'</code>. The <code>knownProducerIds</code> Set at line 268 already deduplicates by producerId — the userId filter is both wrong (blocks legitimate same-user multi-tab scenarios) and redundant (the dedup Set handles actual duplicates).</p>
+
+  <h3>Bug 3: SSE Producer Events Lost in Gap</h3>
+  <p>In <code>MediaService.start()</code>, the call order is <code>captureAudio → captureVideo → consumeExistingProducers() → startSSE()</code>. Any <code>peer-producer</code> SSE event fired between the REST fetch completing and the EventSource connecting is permanently lost. This is a narrow race window but is particularly dangerous for fast-lobby-join scenarios: a remote participant creates producers while this client is between the REST fetch and SSE connect, and those producers are never consumed.</p>
+
+  <h3>Bug 5: Canvas Shapes Created in Automerge But Never Rendered</h3>
+  <p>This is a two-part bug originally discovered in Sprint 4.4 and left unresolved:</p>
+
+  <p><strong>Bug 5a — index collision:</strong> Every distiller factory function hardcodes <code>index: 'a1'</code> in the shape record. In tldraw, the <code>index</code> property determines z-order (the fraction-based ordering system <code>a1, a2, a3V, ...</code>). When multiple shapes share identical index values, tldraw's <code>store.put()</code> treats them as duplicates and only keeps the last one written. The distiller creates all shapes with <code>index: 'a1'</code>, so in a batch of N shapes, only shape N survives. The streaming-agent serializer (<code>convertFocusedShapeToTldrawShape.ts</code>) correctly uses <code>editor.getHighestIndexForParent()</code> but operates on an entirely separate code path not used by the distiller pipeline.</p>
+
+  <p><strong>Bug 5b — Automerge sync state staleness:</strong> Even after fixing the index issue, the backend's <code>applyDistillation()</code> modifies the Automerge doc and calls <code>broadcast()</code>. However, if a client's sync state is stale relative to the server's document, <code>Automerge.generateSyncMessage()</code> returns <code>null</code> (Automerge determines no sync is needed based on its internal vector clocks), and the client never receives the shape changes via SSE.</p>
+
+  <p>File locations: <code>packages/shared/src/distiller/factories/text.ts:21</code>, <code>note.ts:16</code>, <code>geo.ts:27</code>, <code>arrow.ts:25</code>, <code>line.ts:20</code>. Bridge in <code>apps/web/src/hooks/tldraw/useLobbyStore.ts:31-105</code>. The known issue is documented in Sprint 4.4 sprint plan.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Remove the <code>p.userId === this.userId</code> guard from <code>consumeExistingProducers()</code> (Bug 2)</li>
+      <li>Reorder <code>start()</code> to connect SSE before fetching existing producers; use <code>knownProducerIds</code> for dedup (Bug 3)</li>
+      <li>Fix all distiller factory functions to use <code>getHighestIndexForParent</code>-style unique z-index allocation (Bug 5a)</li>
+      <li>Fix Automerge sync state staleness for distiller-applied changes so all clients receive shape updates (Bug 5b)</li>
+      <li>Verify multi-tab video: User A tabs 0 and 1 both see each other's video streams</li>
+      <li>Verify canvas shapes: shapes created via distiller appear in <code>get_canvas_shapes</code> and render on the canvas</li>
+      <li>Verify media-controls playbook passes</li>
+      <li>Verify canvas-ops playbook passes (shapes should be visible)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred to Sprint 4.8)</h3>
+    <ul>
+      <li>Distiller LLM prompt and temperature improvements — Sprint 4.8</li>
+      <li>Manual shape drawing sync (user-drawn shapes syncing between tabs) — this works via Automerge already, but verifying end-to-end is Sprint 4.8 verification scope</li>
+      <li>Shape detail / promote_region tool fixes (WebMCP canvas tools that need shapes to exist first)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. consumeExistingProducers userId Fix</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Remove the userId guard from consumeExistingProducers</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>At line 258, delete <code>if (p.userId === this.userId) continue;</code>. The <code>knownProducerIds</code> Set at line 268 already deduplicates by producerId. Consuming a producer from the same user on a different tab is legitimate — producerIds are unique per WebRTC peer connection, not per user. Test multi-tab: User A opens two tabs, joins same lobby, both tabs show both video streams.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. SSE Registration Gap Fix</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Reorder start() to connect SSE before consuming existing producers</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Change the call order in <code>start()</code> from <code>captureAudio → captureVideo → consumeExistingProducers → startSSE</code> to <code>captureAudio → captureVideo → startSSE → consumeExistingProducers</code>. This ensures the EventSource is connected before the REST fetch, so any <code>peer-producer</code> events arriving during or immediately after the fetch are captured. The <code>consumeRemoteProducer</code> method already guards against duplicates via <code>knownProducerIds.has(producerId)</code> (line 268). Add a post-fetch check: after <code>consumeExistingProducers()</code> returns, verify all expected producers were consumed; if any were skipped due to the fetch being stale, they'll be picked up by the already-connected SSE listener.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Canvas Shape Index Collision Fix</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Implement unique index allocation in factory functions</strong>
+        <data data-files="packages/shared/src/distiller/factories/index.ts,packages/shared/src/distiller/factories/text.ts,packages/shared/src/distiller/factories/note.ts,packages/shared/src/distiller/factories/geo.ts,packages/shared/src/distiller/factories/arrow.ts,packages/shared/src/distiller/factories/line.ts"></data>
+        <p>Replace the hardcoded <code>index: 'a1'</code> in all five factory files with a monotonically-increasing counter that produces valid tldraw fraction-based indices (<code>a1, a2, ..., a1V, a2V, ...</code>). Options: (a) Pass the current highest index from the doc to <code>createShape()</code> and increment. (b) Use a timestamp-based unique suffix. (c) Since <code>applyToolCall()</code> processes multiple tool calls in sequence within one <code>Automerge.change()</code>, use a closure-based counter that increments per call. The cleanest approach: <code>applyToolCall()</code> maintains a counter across its batch and passes it to <code>createShape()</code>, which generates <code>a${counter}</code>. Each <code>Automerge.change()</code> call resets the counter based on the existing shape count in the doc.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Fix Automerge sync state staleness for distiller changes</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>In <code>applyDistillation()</code> (line 165), after <code>Automerge.change()</code> completes, verify that <code>broadcast()</code> actually generates sync messages for all connected clients. If <code>Automerge.generateSyncMessage()</code> returns <code>null</code> for a client, log a warning and attempt a full snapshot push to that client instead. Consider maintaining a per-client generation counter to ensure distiller-applied changes are always delivered.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Multi-tab video verification</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Launch Chrome with 2 tabs. Auth both as different users (A and B). Create lobby on tab 0, join on tab 1. After WebRTC ready on both, verify: <code>get_video_state</code> on tab 0 shows User B's video, <code>get_video_state</code> on tab 1 shows User A's video. Panel state shows "Participants (2)" on both tabs.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Canvas shapes visibility verification</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>After audio capture and transcription (from Sprint 4.6), poll <code>get_canvas_shapes</code> with 180s timeout. Expect ≥1 shape returned with valid <code>id</code> and <code>type</code>. Verify shapes also render in the browser (visual check via CDP screenshot or direct DOM query).</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.3: Media-controls playbook pass</strong>
+        <data data-files="Docs/playbooks/media-controls.playbook.html"></data>
+        <p>Run all 7 steps of the media-controls playbook: toggle mute on/off, global mute, request unmute, consent mute, toggle video on, get video state. All steps pass.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.4: Canvas-ops playbook pass</strong>
+        <data data-files="Docs/playbooks/canvas-ops.playbook.html"></data>
+        <p>Run canvas-ops playbook: list shapes (expect non-empty after Sprint 4.6 transcription + distiller), get shape detail, promote region, delete shape, toggle snip on/off. All steps pass.</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.5: Full test gate</strong>
+        <data data-files=""></data>
+        <p><code>pnpm typecheck</code>, <code>pnpm lint</code>, <code>pnpm test:ci</code> pass with zero regressions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>WebRTC client</td><td>mediasoup-client (device, transports, producers, consumers)</td></tr>
+      <tr><td>Canvas</td><td>tldraw 3.x (React infinite canvas)</td></tr>
+      <tr><td>CRDT sync</td><td>Automerge 3.x (WASM, binary sync protocol)</td></tr>
+      <tr><td>Real-time events</td><td>SSE (Server-Sent Events) via EventSource</td></tr>
+      <tr><td>State bridge</td><td>useLobbyStore hook (Automerge ↔ tldraw)</td></tr>
+      <tr><td>Shape validation</td><td>Zod schemas + coercion layer</td></tr>
+      <tr><td>Agent transport</td><td>CDP bridge (cdp-bridge.mjs)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Both tabs show "Participants (2)" with both user video streams visible</span>
+      <code>cdp-bridge.mjs execute 'get_panel_state' '{}' --page-index 0 → "Participants (2)"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Video state query returns localCameraActive on both tabs</span>
+      <code>cdp-bridge.mjs execute 'get_video_state' '{}' → localCameraActive: true</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>get_canvas_shapes returns ≥1 shape after distiller processes transcription</span>
+      <code>cdp-bridge.mjs execute 'get_canvas_shapes' '{}' → shapes.length > 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Multiple distiller-created shapes all render (no index collision)</span>
+      <code>All shapes in batch have unique index values and render on canvas</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller changes are delivered to all SSE clients (no sync staleness)</span>
+      <code>Both tabs see same shapes via get_canvas_shapes within 10s of distiller applying</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>media-controls playbook passes (7 steps)</span>
+      <code>bash run-playbooks.sh media-controls</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>canvas-ops playbook passes (6 steps)</span>
+      <code>bash run-playbooks.sh canvas-ops</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck + test:ci pass</span>
+      <code>pnpm typecheck && pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4.7: Multi-Participant &amp; Canvas Sync</span>
+</nav>
+
+</article>
+
+</body>
+</html>
