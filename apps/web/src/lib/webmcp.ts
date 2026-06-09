@@ -3,11 +3,11 @@ import type { WebMCPTool, WebMCPToolRegistration } from '@caroline/shared';
 interface ModelContextAPI {
   registerTool(registration: WebMCPToolRegistration): void;
   unregisterTool(name: string): void;
-  getTools(): WebMCPTool[];
+  getTools(externalOnly?: boolean): WebMCPTool[];
 }
 
 declare global {
-  interface Document {
+  interface Navigator {
     modelContext?: ModelContextAPI;
   }
   interface SubmitEvent {
@@ -113,11 +113,12 @@ function createPolyfill(): ModelContextAPI {
 
   return {
     registerTool(registration: WebMCPToolRegistration) {
-      const { name, description, inputSchema, execute } = registration;
+      const { name, description, inputSchema, execute, external } = registration;
       tools.set(name, {
         name,
         description,
         inputSchema: inputSchema || { type: 'object', properties: {} },
+        external,
         execute,
       });
     },
@@ -126,9 +127,13 @@ function createPolyfill(): ModelContextAPI {
       tools.delete(name);
     },
 
-    getTools() {
+    getTools(externalOnly?: boolean) {
       registerDeclarativeForms();
-      return Array.from(tools.values());
+      const all = Array.from(tools.values());
+      if (externalOnly) {
+        return all.filter((t) => t.external !== false);
+      }
+      return all;
     },
   };
 }
@@ -136,17 +141,17 @@ function createPolyfill(): ModelContextAPI {
 let polyfill: ModelContextAPI | null = null;
 
 export function getModelContext(): ModelContextAPI {
-  if (typeof document === 'undefined') {
+  if (typeof navigator === 'undefined') {
     return createPolyfill();
   }
 
-  if (document.modelContext) {
-    return document.modelContext;
+  if (navigator.modelContext) {
+    return navigator.modelContext;
   }
 
   if (!polyfill) {
     polyfill = createPolyfill();
-    document.modelContext = polyfill;
+    navigator.modelContext = polyfill;
   }
 
   return polyfill;
@@ -160,6 +165,6 @@ export function unregisterTool(name: string): void {
   getModelContext().unregisterTool(name);
 }
 
-export function getTools(): WebMCPTool[] {
-  return getModelContext().getTools();
+export function getTools(externalOnly?: boolean): WebMCPTool[] {
+  return getModelContext().getTools(externalOnly);
 }

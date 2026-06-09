@@ -87,6 +87,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => ({
           id: lobbyId,
           name: '',
@@ -102,6 +103,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => ({
           panels: panelStates(),
         }),
@@ -114,6 +116,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           onToggleMute();
           return { muted: !isAudioMuted };
@@ -127,6 +130,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async () => {
           await onInitiateGlobalMute();
           return { success: true, message: 'Global mute initiated' };
@@ -140,6 +144,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async () => {
           await onRequestUnmute();
           return { success: true, message: 'Unmute requested' };
@@ -153,6 +158,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async () => {
           await onConsent();
           return { success: true, message: 'Consent registered' };
@@ -166,6 +172,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const mode = input.mode as string;
           onSetMode(mode);
@@ -180,6 +187,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const lang = input.language as string;
           onSetLanguage(lang);
@@ -194,6 +202,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const mode = input.mode as string;
           onSetColorMode(mode);
@@ -208,6 +217,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           const active = onToggleSnip();
           return { active };
@@ -221,6 +231,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           const active = onToggleVideo();
           return { active };
@@ -234,6 +245,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           const tldrawStore = store as {
             allRecords?: () => Iterable<{ id: string; typeName: string; props?: Record<string, unknown> }>;
@@ -279,6 +291,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const shapeId = input.shapeId as string;
           const tldrawStore = store as {
@@ -306,6 +319,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async (input: Record<string, unknown>) => {
           if (!editor) {
             return { id: '', type: 'unknown', props: {}, meta: {} };
@@ -326,6 +340,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const shapeId = input.shapeId as string;
           const tldrawStore = store as {
@@ -346,6 +361,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const limit = (input.limit as number) || transcripts.length;
           const entries = transcripts.slice(-limit).map((t) => ({
@@ -365,6 +381,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: (input: Record<string, unknown>) => {
           const actions = distillerActions();
           const limit = (input.limit as number) || actions.length;
@@ -379,6 +396,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async (input: Record<string, unknown>) => {
           const url = input.url as string;
           const audio = new Audio(url);
@@ -404,6 +422,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: async (input: Record<string, unknown>) => {
           const url = input.url as string;
 
@@ -448,6 +467,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             return { success: false, duration: 0, message: (e as Error).message };
           }
 
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HTMLMediaElement.captureStream() not in TS DOM types
           const stream = (audio as any).captureStream() as MediaStream;
           const track = stream.getAudioTracks()[0];
           if (!track) {
@@ -495,6 +515,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         name: d.name,
         description: d.description,
         inputSchema: d.inputSchema,
+        external: d.external,
         execute: () => {
           const state = videoState();
           return {

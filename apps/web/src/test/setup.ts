@@ -44,6 +44,15 @@ if (typeof navigator !== 'undefined') {
   });
 }
 
+// Mock navigator.modelContext for WebMCP polyfill
+if (typeof navigator !== 'undefined') {
+  Object.defineProperty(navigator, 'modelContext', {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+}
+
 // Mock localStorage
 const localStorageMock = (() => {
   let store: Record<string, string> = {};

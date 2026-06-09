@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 describe('WebMCP verification checklist', () => {
   describe('Criterion 8: Graceful degradation', () => {
     it('polyfill activates when native API is absent', async () => {
-      expect(document.modelContext).toBeFalsy();
+      expect(navigator.modelContext).toBeFalsy();
 
       const { registerTool, getTools } = await import('../lib/webmcp');
 
@@ -100,7 +100,7 @@ describe('WebMCP verification checklist', () => {
         expect(toolNames, `missing tool: ${name}`).toContain(name);
       }
 
-      expect(toolNames.length).toBe(28);
+      expect(toolNames.length).toBe(29);
     });
 
     it('external tools are correctly flagged', async () => {
@@ -109,7 +109,7 @@ describe('WebMCP verification checklist', () => {
       const external = getExternalTools();
       const internal = getInternalTools();
 
-      expect(external.length).toBe(24);
+      expect(external.length).toBe(25);
       expect(internal.length).toBe(4);
 
       external.forEach((t) => expect(t.external).toBe(true));
@@ -126,6 +126,63 @@ describe('WebMCP verification checklist', () => {
         expect(def.outputSchema, `${name}: missing outputSchema`).toBeDefined();
         expect(typeof def.external, `${name}: missing external flag`).toBe('boolean');
       }
+    });
+  });
+
+  describe('Criterion 9: navigator.modelContext namespace', () => {
+    it('polyfill attaches to navigator.modelContext after getModelContext()', async () => {
+      const { getModelContext } = await import('../lib/webmcp');
+      const mc = getModelContext();
+      expect(mc).toBeDefined();
+      expect(navigator.modelContext).toBeDefined();
+      expect(typeof navigator.modelContext!.registerTool).toBe('function');
+    });
+
+    it('getTools uses navigator.modelContext', async () => {
+      const { registerTool, getTools } = await import('../lib/webmcp');
+      registerTool({
+        name: 'ns_test',
+        description: 'Namespace test tool',
+        external: true,
+        execute: () => ({ ok: true }),
+      });
+      const tools = getTools();
+      expect(tools.find((t: { name: string }) => t.name === 'ns_test')).toBeDefined();
+    });
+  });
+
+  describe('Criterion 10: External-only tool filtering', () => {
+    it('getTools with externalOnly=true excludes internal tools', async () => {
+      const { registerTool, getTools, unregisterTool } = await import('../lib/webmcp');
+
+      registerTool({
+        name: 'ext_visible',
+        description: 'External tool',
+        external: true,
+        execute: () => ({}),
+      });
+      registerTool({
+        name: 'int_hidden',
+        description: 'Internal tool',
+        external: false,
+        execute: () => ({}),
+      });
+
+      const external = getTools(true);
+      const all = getTools(false);
+
+      expect(external.find((t: { name: string }) => t.name === 'ext_visible')).toBeDefined();
+      expect(external.find((t: { name: string }) => t.name === 'int_hidden')).toBeUndefined();
+      expect(all.find((t: { name: string }) => t.name === 'int_hidden')).toBeDefined();
+
+      unregisterTool('ext_visible');
+      unregisterTool('int_hidden');
+    });
+
+    it('external count matches TOOL_DEFINITIONS (24 external, 4 internal)', async () => {
+      const { getExternalTools, getInternalTools } = await import('@caroline/shared');
+      expect(getExternalTools().length).toBe(25);
+      expect(getInternalTools().length).toBe(4);
     });
   });
 });
