@@ -47,7 +47,8 @@ export const LobbyView: React.FC = () => {
     remoteParticipants,
     toggleMute,
     toggleVideo,
-    setGlobalMuteState
+    setGlobalMuteState,
+    replaceAudioTrack
   } = useTranscription(lobbyId, userId);
 
   const {
@@ -172,6 +173,7 @@ export const LobbyView: React.FC = () => {
         hasVideoTrack: p.videoStream !== null,
       })),
     }), [videoStream, remoteParticipants]),
+    onReplaceAudioTrack: replaceAudioTrack,
   });
 
   if (status === 'loading') {

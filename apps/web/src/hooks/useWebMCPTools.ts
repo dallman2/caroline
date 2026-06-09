@@ -42,6 +42,7 @@ interface WebMCPToolsOptions {
     localCameraActive: boolean;
     remotePeers: Array<{ userId: string; hasVideoTrack: boolean }>;
   };
+  onReplaceAudioTrack: (track: MediaStreamTrack | null) => boolean;
 }
 
 function def(name: string): ToolDefinition {
@@ -74,6 +75,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     lobbyMetrics,
     isDebug,
     videoState,
+    onReplaceAudioTrack,
   } = options;
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
@@ -379,30 +381,110 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         inputSchema: d.inputSchema,
         execute: async (input: Record<string, unknown>) => {
           const url = input.url as string;
-          const audioCtx = new AudioContext();
-          const response = await fetch(url);
-          if (!response.ok) {
-            audioCtx.close();
-            return { success: false, duration: 0, message: `Failed to fetch audio: HTTP ${response.status}` };
-          }
-          const arrayBuffer = await response.arrayBuffer();
-          let audioBuffer: AudioBuffer;
+          const audio = new Audio(url);
+          audio.loop = false;
           try {
-            audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-          } catch {
-            audioCtx.close();
-            return { success: false, duration: 0, message: 'Failed to decode audio — file may not be a valid WAV' };
+            await Promise.race([
+              audio.play(),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
+            ]);
+          } catch (e) {
+            audio.remove();
+            return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
           }
-          await audioCtx.resume();
-          const source = audioCtx.createBufferSource();
-          source.buffer = audioBuffer;
-          source.loop = false;
-          source.connect(audioCtx.destination);
-          source.onended = () => {
-            audioCtx.close();
+          audio.onended = () => audio.remove();
+          return { success: true, duration: audio.duration || 0, message: 'Audio playback started' };
+        },
+      });
+    }
+
+    {
+      const d = def('capture_audio');
+      tools.push({
+        name: d.name,
+        description: d.description,
+        inputSchema: d.inputSchema,
+        execute: async (input: Record<string, unknown>) => {
+          const url = input.url as string;
+
+          // Fetch the audio file first to ensure it is fully loaded before captureStream()
+          let audioBuffer: ArrayBuffer;
+          try {
+            const response = await fetch(url);
+            if (!response.ok) {
+              return { success: false, duration: 0, message: `Failed to fetch audio file: HTTP ${response.status}` };
+            }
+            audioBuffer = await response.arrayBuffer();
+          } catch (e) {
+            return { success: false, duration: 0, message: `Failed to fetch audio file: ${(e as Error).message}` };
+          }
+
+          const blob = new Blob([audioBuffer], { type: 'audio/wav' });
+          const blobUrl = URL.createObjectURL(blob);
+          const audio = new Audio(blobUrl);
+          audio.loop = false;
+
+          // Attach to DOM so Chrome fires media events
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
+
+          // Wait for the Audio element to be ready
+          try {
+            await new Promise<void>((resolve, reject) => {
+              const cleanup = () => {
+                audio.removeEventListener('canplaythrough', onReady);
+                audio.removeEventListener('error', onError);
+              };
+              const onReady = () => { cleanup(); resolve(); };
+              const onError = () => { cleanup(); reject(new Error('Audio element failed to load')) };
+              audio.addEventListener('canplaythrough', onReady, { once: true });
+              audio.addEventListener('error', onError, { once: true });
+              setTimeout(() => { cleanup(); reject(new Error('Audio ready timeout after 15s')); }, 15000);
+              audio.load();
+            });
+          } catch (e) {
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            return { success: false, duration: 0, message: (e as Error).message };
+          }
+
+          const stream = (audio as any).captureStream() as MediaStream;
+          const track = stream.getAudioTracks()[0];
+          if (!track) {
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            return { success: false, duration: 0, message: 'Failed to capture audio track from media element — file may not contain an audio stream' };
+          }
+
+          const swapped = onReplaceAudioTrack(track);
+          if (!swapped) {
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+            return { success: false, duration: 0, message: 'Failed to replace audio track — no active audio producer. Ensure you are in a lobby with WebRTC connected.' };
+          }
+
+          audio.onended = () => {
+            onReplaceAudioTrack(null);
+            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
           };
-          source.start();
-          return { success: true, duration: audioBuffer.duration, message: 'Audio playback started' };
+
+          try {
+            await Promise.race([
+              audio.play(),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
+            ]);
+          } catch (e) {
+            onReplaceAudioTrack(null);
+            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
+          }
+
+          return { success: true, duration: audio.duration || 0, message: 'Audio capture started — audio routes through WebRTC pipeline' };
         },
       });
     }

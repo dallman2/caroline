@@ -112,9 +112,8 @@ export class TranscriptionService {
       // Create a PlainTransport on OUR side to pipe the media to the worker
       const router = await this.webrtcService.getOrCreateRouter(lobbyId);
       const transport = await router.createPlainTransport({
-        // Bind to all interfaces. In container environments, 0.0.0.0 is usually best.
-        listenIp: { ip: '0.0.0.0', announcedIp: process.env['MEDIASOUP_ANNOUNCED_IP'] || '127.0.0.1' },
-        rtcpMux: true, 
+        listenIp: { ip: '0.0.0.0' },
+        rtcpMux: true,
         comedia: false,
       });
 
@@ -137,23 +136,10 @@ export class TranscriptionService {
         port,
       });
 
-      // Log the current producer state for debugging
-      logger.info('Checking producer state before consume', {
-        extra: { producerId: producer.id, paused: producer.paused }
-      });
-
       // Consume the producer and pipe it to the PlainTransport
-      const routerRtpCaps = router.rtpCapabilities;
       const consumer = await transport.consume({
         producerId: producer.id,
-        rtpCapabilities: {
-           codecs: (routerRtpCaps.codecs || []).filter(
-            (c: mediasoup.types.RtpCodecCapability) => c.kind === 'audio'
-          ),
-          headerExtensions: (routerRtpCaps.headerExtensions || []).filter(
-            (ext) => ext.kind === 'audio' || ext.kind === undefined
-          ),
-        },
+        rtpCapabilities: router.rtpCapabilities,
       });
 
       logger.info(`Created consumer for audio producer`, {
