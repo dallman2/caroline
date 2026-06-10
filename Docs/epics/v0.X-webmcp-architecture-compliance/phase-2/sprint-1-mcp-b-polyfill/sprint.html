@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: MCP-B Polyfill, Types & Namespace Migration — Phase 2 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="2" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: MCP-B Polyfill, Types &amp; Namespace Migration</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace our hand-rolled <code>navigator.modelContext</code> polyfill with the official <code>@mcp-b/webmcp-polyfill</code>, migrate the canonical API namespace from <code>navigator.modelContext</code> to <code>document.modelContext</code> per the W3C spec, adopt <code>@mcp-b/webmcp-types</code> for shared type definitions, and optionally replace our manual React tool hooks with <code>@mcp-b/react-webmcp</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The W3C WebMCP specification (<a href="https://github.com/webmachinelearning/webmcp">webmachinelearning/webmcp</a>) defines the canonical API as <code>document.modelContext.registerTool()</code>. Our Phase 0 implementation moved to <code>navigator.modelContext</code> based on the <code>webmcp_guide.md</code> (written before the spec was finalized). The MCP-B polyfill implements <code>document.modelContext</code> as the primary API with <code>navigator.modelContext</code> as a deprecated alias.</p>
+
+  <p>For full semantic compatibility with the W3C spec and the MCP-B Chrome Extension (which reads <code>document.modelContext</code>), we must:</p>
+  <ol>
+    <li>Delegate our polyfill to <code>@mcp-b/webmcp-polyfill</code> (which properly bridges both namespaces)</li>
+    <li>Migrate our tool registration wrappers from <code>navigator.modelContext</code> to <code>document.modelContext</code></li>
+    <li>Update all direct <code>navigator.modelContext</code> references in source files</li>
+    <li>Adopt MCP-B's shared type definitions to ensure protocol compatibility</li>
+  </ol>
+
+  <p>Our existing <code>apps/web/src/lib/webmcp.ts</code> is a hand-rolled Map-based polyfill that manually implements <code>registerTool</code>, <code>unregisterTool</code>, and <code>getTools</code>. It also handles declarative form registration via <code>data-toolname</code> attributes. The MCP-B polyfill provides a spec-compliant implementation with proper lifecycle management, permissions policy support, and iframe isolation. We replace our implementation with a thin wrapper that delegates to MCP-B's polyfill while preserving our public API (<code>registerTool</code>, <code>unregisterTool</code>, <code>getTools</code>) so hooks don't need changes.</p>
+
+  <p>The MCP-B <code>@mcp-b/react-webmcp</code> package provides React hooks for per-tool registration with Zod validation. If the API is a fit, it can replace our batch-registration pattern in <code>useWebMCPTools</code> and <code>useDashboardWebMCPTools</code>. This decision is made during implementation — if the migration is clean, it simplifies the hooks; if awkward, our batch pattern stays, backed by the MCP-B polyfill.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>@mcp-b/webmcp-polyfill</code> and <code>@mcp-b/webmcp-types</code> as root dependencies</li>
+      <li>Rewrite <code>apps/web/src/lib/webmcp.ts</code> to delegate to the MCP-B polyfill instead of hand-rolling a Map-based implementation</li>
+      <li>Migrate all <code>navigator.modelContext</code> references to <code>document.modelContext</code> (at minimum in the polyfill; verify no stray references remain in app code)</li>
+      <li>Update <code>@caroline/shared</code> types to align with <code>@mcp-b/webmcp-types</code> — adopt their <code>Tool</code>/<code>ToolRegistration</code> interfaces and deprecate our custom <code>WebMCPTool</code>/<code>WebMCPToolRegistration</code></li>
+      <li>Optionally add <code>@mcp-b/react-webmcp</code> and evaluate replacing the manual tool-registration loops in <code>useWebMCPTools.ts</code> and <code>useDashboardWebMCPTools.ts</code></li>
+      <li>Update <code>Docs/artifacts/webmcp_guide.md</code> to use <code>document.modelContext</code> per W3C spec</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Building or forking the MCP-B extension — it is externally provided</li>
+      <li>Native server integration — Sprint 2</li>
+      <li>MCP client rewrite — Sprint 2</li>
+      <li>Playbook execution — Sprint 3</li>
+      <li>Updating tool definitions (<code>TOOL_DEFINITIONS</code>) — they are structurally compatible</li>
+      <li>Removing the declarative form registration feature (<code>data-toolname</code>) — it remains functional</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Dependencies &amp; Types</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add MCP-B packages as dependencies</strong>
+        <data data-files="package.json"></data>
+        <p>Run <code>pnpm add @mcp-b/webmcp-polyfill @mcp-b/webmcp-types</code> at the repo root. These are v3.0.0 packages with zero transitive dependency issues (unlike <code>@jason.today/webmcp</code> which pulled in <code>path@0.12.7</code> that shadowed Node.js built-ins).</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Align @caroline/shared types with @mcp-b/webmcp-types</strong>
+        <data data-files="packages/shared/src/agent/tools.ts"></data>
+        <p>Update <code>WebMCPTool</code> and <code>WebMCPToolRegistration</code> to extend or mirror the MCP-B types. Goal: TypeScript structural compatibility — any tool registered via our wrapper is valid per MCP-B's type system. The MCP-B extension and native server use these types for tool discovery.</p>
+        <p>Minimal approach: re-export MCP-B types from <code>@caroline/shared</code> with our existing names as aliases, so zero changes are needed in hooks or consumers. Aggressive approach: rename our types to match MCP-B's naming (<code>Tool</code>, <code>ToolRegistration</code>) and update all imports.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Polyfill Rewrite &amp; Namespace Migration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Rewrite webmcp.ts to delegate to @mcp-b/webmcp-polyfill</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts"></data>
+        <p>Replace the hand-rolled Map-based polyfill with a thin wrapper around the MCP-B polyfill:</p>
+        <ol>
+          <li>Import <code>@mcp-b/webmcp-polyfill</code> (auto-initializes, sets up <code>document.modelContext</code> and <code>navigator.modelContext</code> alias)</li>
+          <li>Update <code>getModelContext()</code> to return <code>document.modelContext</code> (canonical API) instead of <code>navigator.modelContext</code></li>
+          <li>Keep <code>registerTool</code>, <code>unregisterTool</code>, <code>getTools</code> as wrapper functions — delegate to <code>document.modelContext</code></li>
+          <li>Preserve the declarative form registration feature (<code>data-toolname</code> attributes + MutationObserver)</li>
+          <li>Remove the in-process Map-based implementation — it's now handled by the MCP-B polyfill</li>
+        </ol>
+        <p>The public API (<code>registerTool(reg)</code>, <code>unregisterTool(name)</code>, <code>getTools(externalOnly?)</code>) remains unchanged so existing hooks continue to work without modification.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Migrate navigator.modelContext → document.modelContext</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts packages/shared/src/agent/tools.ts"></data>
+        <p>Update all direct references:</p>
+        <ol>
+          <li>In <code>webmcp.ts</code>: The global type augmentation switches from <code>Navigator</code> to <code>Document</code>. The <code>ModelContextAPI</code> interface moves to <code>Document.modelContext</code>.</li>
+          <li>In <code>webmcp.ts</code>: The <code>getModelContext()</code> function checks/assigns <code>document.modelContext</code> instead of <code>navigator.modelContext</code>.</li>
+          <li>Grep the codebase for <code>navigator.modelContext</code> outside the polyfill file — any test mocks, test setup, or external references must be updated or verified still works via the deprecated alias.</li>
+          <li>Update <code>webmcp_guide.md</code> line 26: change <code>navigator.modelContext</code> to <code>document.modelContext</code>.</li>
+        </ol>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Update test setup for document.modelContext</strong>
+        <data data-files="apps/web/src/test/setup.ts"></data>
+        <p>The test setup mocks <code>navigator.modelContext</code>. Update to also mock <code>document.modelContext</code> if the MCP-B polyfill initializes on <code>document</code>. Ensure the test polyfill still works for hook-level tests.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. React Integration (Optional)</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Evaluate and optionally adopt @mcp-b/react-webmcp</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
+        <p>Add <code>@mcp-b/react-webmcp</code> as a dependency. Evaluate its <code>useWebMCP</code> hook API against our current pattern:</p>
+        <ol>
+          <li><strong>MCP-B pattern:</strong> <code>useWebMCP({ name, inputSchema, handler })</code> — one tool per hook call, Zod validation built in</li>
+          <li><strong>Our pattern:</strong> <code>useWebMCPTools(options)</code> — batch-registers 20-24 tools in one useEffect, manual input handling</li>
+        </ol>
+        <p>If the MCP-B hook composes cleanly with our option-based approach, adopt it. If the mismatch is too large (we'd need 24 separate <code>useWebMCP</code> calls per component), keep our batch pattern backed by the MCP-B polyfill from Task 2.1.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Polyfill runtime</td><td><code>@mcp-b/webmcp-polyfill@3.0.0</code> — spec-compliant document.modelContext</td></tr>
+      <tr><td>Type definitions</td><td><code>@mcp-b/webmcp-types@3.0.0</code> — zero-runtime TypeScript types</td></tr>
+      <tr><td>React integration (optional)</td><td><code>@mcp-b/react-webmcp@3.0.0</code> — per-tool hooks with Zod</td></tr>
+      <tr><td>Existing polyfill (rewritten)</td><td><code>apps/web/src/lib/webmcp.ts</code> — thin delegation wrapper</td></tr>
+      <tr><td>Tool definitions</td><td><code>@caroline/shared</code> — aligned with MCP-B types</td></tr>
+      <tr><td>Canonical API</td><td><code>document.modelContext</code> (W3C spec), <code>navigator.modelContext</code> (deprecated alias)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>@mcp-b/webmcp-polyfill</code> and <code>@mcp-b/webmcp-types</code> installed in package.json</span>
+      <code>grep "@mcp-b/webmcp-polyfill\|@mcp-b/webmcp-types" package.json</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>document.modelContext</code> is the canonical API — zero <code>navigator.modelContext</code> references remain outside the polyfill file and test setup</span>
+      <code>grep -rn "navigator.modelContext" --include="*.ts" --include="*.tsx" apps/ packages/ | grep -v ".test." | grep -v "/test/" | grep -v node_modules</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All 24 lobby tools register via <code>document.modelContext</code> with correct schemas</span>
+      <code># Console: document.modelContext.getTools().length &gt;= 24</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All 4 dashboard tools register via <code>document.modelContext</code> with correct schemas</span>
+      <code># Console: document.modelContext.getTools().length === 4 (dashboard)</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Declarative form tools (<code>data-toolname</code>) still work via MCP-B polyfill</span>
+      <code># Console: document.modelContext.getTools() includes form-based tools</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>@caroline/shared</code> types are structurally compatible with <code>@mcp-b/webmcp-types</code></span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm test</code> (web) passes with zero regressions — all 149+ tests pass</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>webmcp_guide.md</code> uses <code>document.modelContext</code></span>
+      <code>grep "document.modelContext" Docs/artifacts/webmcp_guide.md</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: MCP-B Polyfill, Types &amp; Namespace Migration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

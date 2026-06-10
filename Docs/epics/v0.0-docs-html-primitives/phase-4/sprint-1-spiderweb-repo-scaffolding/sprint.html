@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Spiderweb Repo + Skills — Phase 4 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="4" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Spiderweb Repo + Skills</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create the standalone <code>spiderweb</code> repo at <code>~/antigrav_repos/spiderweb/</code> containing the complete docs system assets, 7 agent skills, platform-agnostic agent instructions, a human README, and a bootstrap script that can instantiate the full Docs/ tree into any target repository.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Phases 0–3 built the docs system inside Caroline. Sprint 0 made the scripts portable. Now the system needs a permanent home outside any single project — a repo that can be cloned alongside <em>any</em> repo to give it a fully operational HTML docs system with agent skills that let AI agents read, query, scaffold, update, validate, and check drift autonomously.</p>
+
+  <p>The key insight: without skills, an agent lands in a repo and has to reverse-engineer how docs work by reading AGENTS.md and groking script flags ad-hoc. With skills, the agent loads a targeted instruction set — tool invocations, workflows, edge cases — and executes immediately. Skills are the on-ramp.</p>
+
+  <p>This sprint builds the spiderweb repo in its entirety: CSS (tokenized for customizability), all 8 scripts (portable), all 8 templates (project-agnostic), and the complete skill layer. A <code>bootstrap.sh</code> script clones the system into any target repo in one command. Dogfooding: spiderweb's own <code>Docs/</code> tree is bootstrapped by its own bootstrap script.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create <code>~/antigrav_repos/spiderweb/</code> repo with <code>git init</code></li>
+      <li>Copy all CSS (tokenized), scripts (generalized), and templates from Caroline</li>
+      <li>Extract design tokens into a separate <code>design-tokens.css</code> file so repos can override colors without touching <code>docs-base.css</code></li>
+      <li>7 OpenCode skills, each a self-contained <code>SKILL.md</code> with YAML frontmatter + workflow instructions:
+        <code>spiderweb</code>, <code>spiderweb-query</code>, <code>spiderweb-validate</code>, <code>spiderweb-scaffold</code>, <code>spiderweb-update</code>, <code>spiderweb-drift</code>, <code>spiderweb-serve</code>
+      </li>
+      <li>1 OpenCode rule (<code>spiderweb.md</code>) that registers skills when <code>Docs/</code> follows spiderweb structure</li>
+      <li><code>AGENTS.md</code> — platform-agnostic reference: tool table, hierarchy conventions, all workflows. Readable by any agent even without spiderweb skill support</li>
+      <li><code>README.md</code> — human guide: what Spiderweb is, how to clone, bootstrap, serve, customize</li>
+      <li><code>bootstrap.sh</code> — copies assets + skills into target repo, creates first epic, runs <code>generate-index.mjs</code>, appends spiderweb section to target's AGENTS.md</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Publishing to npm or any package registry — spiderweb is cloned as a peer repo, not installed as a dependency</li>
+      <li>GitHub Pages / hosted documentation deployment — docs are browsed locally via <code>spiderweb-serve</code> skill</li>
+      <li>CI/CD for spiderweb itself — the repo has no application code, just assets and scripts</li>
+      <li>Converting markdown docs in the target repo — the target repo starts fresh with HTML docs; <code>convert-md-to-html.mjs</code> is available but not automatically run</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Repo Creation &amp; Asset Copy</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Initialize spiderweb repo and directory layout</strong>
+        <data data-files="~/antigrav_repos/spiderweb/"></data>
+        <p>Create <code>~/antigrav_repos/spiderweb/</code> with <code>git init</code>. Create the full directory tree:
+        <code>.opencode/skills/spiderweb/</code> through <code>spiderweb-serve/</code>,
+        <code>.opencode/rules/</code>,
+        <code>Docs/css/</code>,
+        <code>Docs/scripts/</code>,
+        <code>Docs/templates/</code>.
+        Add a <code>.gitignore</code> excluding <code>node_modules/</code> and <code>Docs/epics/</code> (epics are target-repo content, not part of spiderweb's assets).
+        </p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Copy CSS with token extraction</strong>
+        <data data-files="Docs/css/design-tokens.css Docs/css/docs-base.css Docs/css/docs-print.css Docs/css/docs-schema.js"></data>
+        <p>Extract the <code>:root {}</code> blocks (both light and dark) from <code>docs-base.css</code> into a new <code>design-tokens.css</code>. Replace with <code>@import './design-tokens.css';</code> at the top of <code>docs-base.css</code>. This lets any repo swap tokens by replacing <code>design-tokens.css</code> while keeping all base styles intact.</p>
+        <p>Copy <code>docs-print.css</code> and <code>docs-schema.js</code> unchanged.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Copy scripts and test files</strong>
+        <data data-files="Docs/scripts/serve.mjs Docs/scripts/generate-index.mjs Docs/scripts/query-open-tasks.mjs Docs/scripts/validate-docs.mjs Docs/scripts/mark-tasks-complete.mjs Docs/scripts/check-doc-drift.mjs Docs/scripts/populate-data-files.mjs Docs/scripts/convert-md-to-html.mjs Docs/scripts/*.test.ts"></data>
+        <p>Copy all 8 scripts (the generalized versions from Sprint 0) and all 8 corresponding <code>.test.ts</code> files. No modifications needed at this stage — Sprint 0 already made them portable.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Copy templates</strong>
+        <data data-files="Docs/templates/sprint-plan.html Docs/templates/epic-overview.html Docs/templates/epic-backlog.html Docs/templates/risk-registry.html Docs/templates/audit.html Docs/templates/reference.html Docs/templates/retrospective.html Docs/templates/residual.html"></data>
+        <p>Copy all 8 HTML templates unchanged. The templates are already project-agnostic — they use <code>EPIC_NAME</code>, <code>Sprint Title</code>, <code>N</code> as placeholders that the scaffolding skill fills in.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Skills — Agent Instruction Layer</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: spiderweb (overview skill)</strong>
+        <data data-files=".opencode/skills/spiderweb/SKILL.md"></data>
+        <p>Loaded first whenever an agent encounters a spiderweb docs tree. Covers:</p>
+        <ul>
+          <li>Directory layout (what lives where)</li>
+          <li>Hierarchy: epic → phase → sprint → task</li>
+          <li><code>data-*</code> attribute taxonomy</li>
+          <li>Script table (all 8 scripts with purpose, flags, when to use)</li>
+          <li>Which skill to load next based on intent ("what work is undone?" → spiderweb-query, "create new sprint" → spiderweb-scaffold, etc.)</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: spiderweb-query skill</strong>
+        <data data-files=".opencode/skills/spiderweb-query/SKILL.md"></data>
+        <p>Reports open work. Covers:</p>
+        <ul>
+          <li>Run <code>node Docs/scripts/query-open-tasks.mjs</code></li>
+          <li>Parse JSON output into readable grouped summary (epic → phase → sprint → task)</li>
+          <li>Filter with <code>--epic &lt;name&gt;</code> and <code>--phase &lt;num&gt;</code></li>
+          <li>Handle empty results (all tasks complete)</li>
+          <li>Note: this only queries sprint plans — does not check epic overview acceptance criteria or audit checklists</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: spiderweb-validate skill</strong>
+        <data data-files=".opencode/skills/spiderweb-validate/SKILL.md"></data>
+        <p>Validates doc health. Covers:</p>
+        <ul>
+          <li>Run <code>node Docs/scripts/validate-docs.mjs --verbose</code></li>
+          <li>Categorize violations: schema, links, breadcrumbs, epic directories</li>
+          <li>Suggest fixes for each category (missing attr → add attr, broken link → update or remove, missing section → add section)</li>
+          <li>The agent MUST run this after any doc mutation</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: spiderweb-scaffold skill</strong>
+        <data data-files=".opencode/skills/spiderweb-scaffold/SKILL.md"></data>
+        <p>Creates new epics, phases, sprints, and tasks. Covers:</p>
+        <ul>
+          <li><strong>New sprint:</strong> copy <code>Docs/templates/sprint-plan.html</code> to correct epic/phase/sprint directory, update CSS path (count depth), <code>data-*</code> attrs, breadcrumb, populate task items from user description</li>
+          <li><strong>New epic:</strong> create directory, copy <code>epic-overview.html</code> template, create phase-0/sprint-0</li>
+          <li><strong>New phase:</strong> create <code>phase-N/</code> directory with first sprint</li>
+          <li><strong>Add task to existing sprint:</strong> edit sprint.html, add <code>&lt;li data-task-id="X.Y"&gt;</code> with checkbox, strong label, data-files, description</li>
+          <li>After scaffolding: run <code>populate-data-files.mjs</code> → <code>generate-index.mjs</code> → <code>validate-docs.mjs</code></li>
+          <li>CSS path depth calculation: count slashes in path from <code>Docs/</code> to sprint dir</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: spiderweb-update skill</strong>
+        <data data-files=".opencode/skills/spiderweb-update/SKILL.md"></data>
+        <p>Marks tasks complete. Covers:</p>
+        <ul>
+          <li>Construct a JSON manifest: <code>{"tasks":[{"doc":"epics/.../sprint.html","task_id":"X.Y"},...]}</code></li>
+          <li>Pipe to <code>node Docs/scripts/mark-tasks-complete.mjs</code></li>
+          <li>The script auto-sets <code>data-status="completed"</code> on the sprint when all tasks are checked</li>
+          <li>After marking: run <code>generate-index.mjs</code> to update phase/epic/root status → <code>validate-docs.mjs</code></li>
+          <li>Uncheck tasks with <code>--uncheck</code> flag</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: spiderweb-drift skill</strong>
+        <data data-files=".opencode/skills/spiderweb-drift/SKILL.md"></data>
+        <p>Detects divergence between docs and codebase. Covers:</p>
+        <ul>
+          <li>Run <code>node Docs/scripts/check-doc-drift.mjs --repo-root &lt;path&gt;</code></li>
+          <li>Summarize findings by category: file existence, test commands, external links</li>
+          <li>For missing files: update <code>data-files</code> or the task prose</li>
+          <li>For broken test commands: update the <code>&lt;code&gt;</code> block in the verification section</li>
+          <li>For broken links: fix href or remove link</li>
+          <li>Generate HTML audit report with <code>--audit-output path/to/report.html</code></li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.7: spiderweb-serve skill</strong>
+        <data data-files=".opencode/skills/spiderweb-serve/SKILL.md"></data>
+        <p>Serves docs for human browsing. Covers:</p>
+        <ul>
+          <li>Run <code>node Docs/scripts/serve.mjs --port 4040</code></li>
+          <li>Report URL: <code>http://localhost:4040</code></li>
+          <li>Server stays running; agent cannot browse but human can</li>
+          <li>Note: the agent should tell the human the URL — the agent itself reads docs via file reads, not HTTP</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Rule</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: spiderweb rule</strong>
+        <data data-files=".opencode/rules/spiderweb.md"></data>
+        <p>Define an OpenCode rule that detects spiderweb structure: when <code>Docs/css/docs-base.css</code> and <code>Docs/scripts/serve.mjs</code> exist, make all 7 spiderweb skills available. The rule loads the spiderweb overview skill as a <code>docs-manager</code>-style skill entry in AGENTS.md conventions.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Agent &amp; Human Documentation</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: AGENTS.md</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Platform-agnostic agent reference. Contains the same information as the spiderweb skill but in prose form — readable by any agent (OpenCode, Claude Code, Codex, etc.) even if it doesn't support skill loading. Sections:</p>
+        <ul>
+          <li>What Spiderweb is and the directory layout</li>
+          <li>Tool table: all 8 scripts with purpose, flags, when to invoke</li>
+          <li>Workflows: query open tasks, create new sprint, mark task complete, validate docs, check drift, serve</li>
+          <li>Hierarchy conventions: <code>data-*</code> attribute reference</li>
+          <li>How to bootstrap a new repo</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: README.md</strong>
+        <data data-files="README.md"></data>
+        <p>Human-focused reference. Sections:</p>
+        <ul>
+          <li>What Spiderweb is (HTML-based docs planning system for AI agents)</li>
+          <li>Prerequisites (Node.js 20+)</li>
+          <li>Installation: <code>git clone</code> as peer to target repo</li>
+          <li>Usage: <code>./bootstrap.sh ../my-repo</code></li>
+          <li>Browsing: <code>node Docs/scripts/serve.mjs</code> → <code>http://localhost:4040</code></li>
+          <li>Customizing: replace <code>Docs/css/design-tokens.css</code></li>
+          <li>Agent setup: how OpenCode loads spiderweb skills</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Bootstrap Script</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: bootstrap.sh</strong>
+        <data data-files="bootstrap.sh"></data>
+        <p>Self-contained shell script. Usage: <code>./bootstrap.sh &lt;target-repo-path&gt;</code>. Behavior:</p>
+        <ol>
+          <li>Validate arguments, check target directory exists and has a <code>package.json</code> or <code>.git/</code></li>
+          <li>Create <code>Docs/css/</code>, <code>Docs/scripts/</code>, <code>Docs/templates/</code>, <code>Docs/epics/</code>, <code>Docs/architecture/</code>, <code>Docs/audits/</code>, <code>Docs/references/</code>, <code>Docs/playbooks/</code></li>
+          <li>Copy CSS, scripts, templates from spiderweb into target</li>
+          <li>Copy <code>.opencode/</code> (skills + rules) into target</li>
+          <li>Run <code>npm init -y</code> in <code>Docs/scripts/</code> if no <code>package.json</code> exists, install <code>linkedom</code> and <code>markdown-it</code></li>
+          <li>Create the first epic: <code>Docs/epics/v0.0-baseline/</code> with <code>epic-overview.html</code> and <code>phase-0/sprint-0-bootstrap/sprint.html</code></li>
+          <li>Run <code>node Docs/scripts/generate-index.mjs</code></li>
+          <li>Append a Spiderweb section to the target's <code>AGENTS.md</code> (or create it if missing)</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Repo</td><td>Git (standalone, not a monorepo package)</td></tr>
+      <tr><td>CSS</td><td>Plain CSS with <code>@import</code> for token layer</td></tr>
+      <tr><td>Scripts</td><td>Node.js 20+ ESM (<code>.mjs</code>)</td></tr>
+      <tr><td>DOM parsing</td><td><code>linkedom</code></td></tr>
+      <tr><td>Markdown conversion</td><td><code>markdown-it</code></td></tr>
+      <tr><td>Skills</td><td>OpenCode SKILL.md format (YAML frontmatter + Markdown)</td></tr>
+      <tr><td>Bootstrap</td><td>POSIX shell (<code>#!/bin/sh</code>)</td></tr>
+      <tr><td>Testing</td><td>Vitest (test files shipped but run independently per repo)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>~/antigrav_repos/spiderweb/</code> exists as a git repo with all files committed</span>
+      <code>ls ~/antigrav_repos/spiderweb/Docs/css/ ~/antigrav_repos/spiderweb/Docs/scripts/ ~/antigrav_repos/spiderweb/Docs/templates/ ~/antigrav_repos/spiderweb/.opencode/skills/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 7 skill files have valid YAML frontmatter and include: available tools, workflow steps, and referenced files</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>AGENTS.md</code> covers all 8 scripts, all workflows, and hierarchy conventions</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>README.md</code> covers prerequisites, install, usage, customization, and agent setup</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>bootstrap.sh</code> runs without errors against a test directory and creates a valid Docs/ tree</span>
+      <code>./bootstrap.sh /tmp/test-bootstrap</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Bootstrapped Docs/ passes <code>validate-docs.mjs</code> with zero violations</span>
+      <code>node /tmp/test-bootstrap/Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>docs-base.css</code> loads tokens via <code>@import</code>; replacing <code>design-tokens.css</code> changes all colors without touching base styles</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>.gitignore</code> excludes <code>node_modules/</code> and <code>Docs/epics/</code></span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Spiderweb Repo + Skills</span>
+</nav>
+
+</article>
+
+</body>
+</html>

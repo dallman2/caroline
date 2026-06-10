@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: MCP Client Update &amp; Token Automation — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="2" data-status="planned">
+
+<header>
+  <h1>Sprint 2: MCP Client Update &amp; Token Automation</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Rewrite the MCP client utility (<code>mcp-client.mjs</code>) to communicate with the <code>@jason.today/webmcp</code> daemon via standard MCP stdio protocol. Create a token injection script that programmatically seeds the browser's sessionStorage for automated playbook execution — eliminating the manual paste step for local dev testing.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The existing <code>mcp-client.mjs</code> (created in Phase 0 Sprint 2) sends HTTP POST JSON-RPC to a hypothetical port 9020 MCP server. The <code>@jason.today/webmcp</code> daemon does not expose HTTP MCP — it uses <strong>stdio transport</strong> (stdin/stdout) via the <code>@modelcontextprotocol/sdk</code>. We need to rewrite the client to spawn the webmcp MCP server as a child process and pipe JSON-RPC messages over stdin/stdout.</p>
+
+  <p>The webmcp daemon's token handshake requires a human to paste a one-time base64 token into the widget. For automated playbook execution against the deployed stack, we need to bypass this paste step programmatically. The approach: pre-seed the browser's sessionStorage with a properly encoded registration token before the page loads. The webmcp.js widget's <code>_checkStoredToken()</code> method picks this up on initialization and auto-connects — no paste required.</p>
+
+  <p>This token injection is <strong>for local dev testing only</strong>. It is not a production path, not an auth bypass (the user is already authenticated via Google OAuth in the browser), and not a security concern in the dev environment. For CI, the Vitest playbook runner remains the canonical test path.</p>
+
+  <p><strong>Token format detail (from webmcp.js source):</strong> The registration token is a base64-encoded JSON string: <code>btoa(JSON.stringify({ server: "ws://localhost:9020", token: "32-char-hex" }))</code>. After registration, the server returns a session token (new 32-char hex). The original base64 token is replaced by the session token in sessionStorage. To survive page navigations, the session token must be re-wrapped in base64 format: <code>btoa(JSON.stringify({ server: "ws://localhost:9020", token: sessionToken }))</code> and re-stored under the <code>webmcp_token</code> key.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Rewrite <code>apps/web/e2e/mcp-client.mjs</code> to use stdio MCP transport — spawns the webmcp MCP server as a child process, sends/receives JSON-RPC over stdin/stdout</li>
+      <li>Create <code>apps/web/e2e/inject-token.mjs</code> — generates a registration token via <code>npx @jason.today/webmcp --new</code>, outputs sessionStorage pre-seed instructions for the browser</li>
+      <li>Keep the same CLI interface: <code>initialize</code>, <code>tools/list</code>, <code>tools/call &lt;name&gt; &lt;jsonArgs&gt;</code></li>
+      <li>Support <code>--port</code> and <code>--host</code> flags for connecting to the daemon</li>
+      <li>Handle session initialization: connect → get server token from daemon config → establish MCP session → cache tools</li>
+      <li>Document the token injection flow in the playbook-runner skill (Sprint 3)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Full MCP-B client implementation — we only implement initialize, tools/list, tools/call (the subset needed for playbook execution)</li>
+      <li>SSE transport support — stdio is sufficient for CLI-based playbook execution</li>
+      <li>Automated browser launch (Chrome, CDP) — the browser must already be open with Caroline loaded</li>
+      <li>Multi-tab support — the client connects to a single browser tab at a time</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. MCP Client Rewrite</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite mcp-client.mjs for stdio MCP transport</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>Replace the HTTP-based client with a stdio-based implementation:</p>
+        <ol>
+          <li><strong>Spawn the MCP server:</strong> <code>child_process.spawn('npx', ['@jason.today/webmcp', '--mcp'], { stdio: ['pipe', 'pipe', 'pipe'] })</code></li>
+          <li><strong>Initialize session:</strong> Send <code>{ jsonrpc: '2.0', method: 'initialize', params: { protocolVersion: '1.0', clientInfo: { name: 'caroline-mcp-client', version: '1.0' } }, id: 1 }</code> over stdin. Read response from stdout.</li>
+          <li><strong>List tools:</strong> Send <code>{ jsonrpc: '2.0', method: 'tools/list', params: {}, id: N }</code>. Parse the JSON array of tool schemas.</li>
+          <li><strong>Call tool:</strong> Send <code>{ jsonrpc: '2.0', method: 'tools/call', params: { name, arguments }, id: N }</code>. Read the structured result.</li>
+          <li><strong>Line-delimited JSON:</strong> stdio messages are delimited by newlines — each line is a complete JSON-RPC message.</li>
+          <li><strong>Timeout:</strong> 30s default for tool calls, 10s for list/initialize.</li>
+        </ol>
+        <p>Keep the same CLI interface (<code>initialize</code>, <code>tools/list</code>, <code>tools/call &lt;name&gt; [jsonArgs]</code>) so existing scripts and the playbook-runner skill don't need major changes.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Add --port and --host options for daemon connection</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>Support <code>--port &lt;n&gt;</code> and <code>--host &lt;hostname&gt;</code> CLI flags to configure the webmcp daemon address. Pass these as environment variables (<code>WEBMCP_PORT</code>, <code>WEBMCP_HOST</code>) to the spawned MCP server process so it connects to the correct daemon instance.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Token Injection Script</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Create inject-token.mjs</strong>
+        <data data-files="apps/web/e2e/inject-token.mjs"></data>
+        <p>Create a standalone script that automates the token handshake for dev testing:</p>
+        <ol>
+          <li>Run <code>npx @jason.today/webmcp --new --port 9020</code> to generate a fresh registration token</li>
+          <li>Parse the base64 token output to extract the server URL and inner token</li>
+          <li>Output a JavaScript snippet that can be pasted into the browser console to pre-seed sessionStorage:
+            <pre>sessionStorage.setItem('webmcp_token', JSON.stringify({
+  token: "&lt;BASE64_TOKEN&gt;",
+  server: "ws://localhost:9020",
+  host: "localhost_5050"
+}));
+location.reload();</pre>
+          </li>
+          <li>After the page reloads, the widget auto-connects using the stored token</li>
+          <li>Optionally: accept <code>--execute &lt;url&gt;</code> flag to open a headless browser and inject the token via CDP (for fully automated CI)</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Verify tools/list via stdio MCP client</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>With the daemon running and a browser connected (via inject-token.mjs):</p>
+        <code>node apps/web/e2e/mcp-client.mjs tools/list</code>
+        <p>Expected: JSON array of at least 4 tools (dashboard) or 24 tools (lobby), each with name, description, inputSchema.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify tools/call executes and returns result</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>With the daemon running, browser at dashboard:</p>
+        <code>node apps/web/e2e/mcp-client.mjs tools/call create_lobby '{"name":"MCP Test"}'</code>
+        <p>Expected: JSON object with id, name, participantCount fields.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>MCP protocol</td><td>Standard JSON-RPC 2.0 over stdio (newline-delimited)</td></tr>
+      <tr><td>Child process</td><td>Node.js <code>child_process.spawn</code> (zero dependencies)</td></tr>
+      <tr><td>Token generation</td><td><code>npx @jason.today/webmcp --new</code></td></tr>
+      <tr><td>MCP server</td><td><code>npx @jason.today/webmcp --mcp</code> (spawned by client)</td></tr>
+      <tr><td>Browser injection</td><td>sessionStorage pre-seed (no CDP/Playwright dependency)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>node mcp-client.mjs initialize</code> connects to daemon and returns server info</span>
+      <code>node apps/web/e2e/mcp-client.mjs initialize --port 9020</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>node mcp-client.mjs tools/list</code> returns a JSON array of tools</span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/list --port 9020 | python3 -c "import sys,json; tools=json.load(sys.stdin).tools; print(f'{len(tools)} tools')"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>node mcp-client.mjs tools/call</code> executes a tool and returns structured result</span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/call get_lobby_state '{}' --port 9020</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>node inject-token.mjs</code> generates a valid sessionStorage pre-seed snippet</span>
+      <code>node apps/web/e2e/inject-token.mjs --port 9020 2>&1 | head -5</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No regressions: pnpm typecheck, pnpm test, pnpm lint all pass</span>
+      <code>pnpm typecheck && pnpm test:ci && pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: MCP Client Update &amp; Token Automation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

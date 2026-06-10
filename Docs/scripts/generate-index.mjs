@@ -3,13 +3,28 @@
 // Usage: node Docs/scripts/generate-index.mjs [--dry-run]
 
 import { parseHTML } from 'linkedom';
-import { readFile, writeFile, readdir, stat } from 'node:fs/promises';
-import { resolve, relative, dirname, basename } from 'node:path';
+import { readFile, writeFile, readdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { resolve, relative, dirname, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stat as statAsync } from 'node:fs/promises';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DOCS_ROOT = resolve(__dirname, '..');
-const CSS_PATH_PREFIX = '../css/docs-base.css';
+
+// Title resolution: DOCS_TITLE env → .spiderweb.json → repo dir name → "Documentation"
+function resolveTitle(docsRoot) {
+  if (process.env.DOCS_TITLE) return process.env.DOCS_TITLE;
+  try {
+    const config = JSON.parse(readFileSync(join(docsRoot, '..', '.spiderweb.json'), 'utf-8'));
+    if (config.title) return config.title;
+  } catch {}
+  try {
+    const repoBasename = basename(resolve(docsRoot, '..'));
+    if (repoBasename) return repoBasename;
+  } catch {}
+  return 'Documentation';
+}
 
 function cssPath(depth) {
   const up = '../'.repeat(depth);
@@ -27,7 +42,7 @@ async function sprintInfo(sprintDir) {
 
     // Collect all real checkboxes — exclude those inside <code> or <pre>
     // (which are inline code examples, not actual task items).
-    const allCheckboxes = [...document.querySelectorAll('input[type="checkbox"]')].filter(cb => {
+    const allCheckboxes = [...document.querySelectorAll('li[data-task-id] input[type="checkbox"]')].filter(cb => {
       let el = cb.parentElement;
       while (el) {
         if (el.tagName === 'CODE' || el.tagName === 'PRE') return false;
@@ -135,7 +150,8 @@ async function discoverTree(docsRoot) {
   return { epics, architectures, audits, references };
 }
 
-function buildRootIndex(tree) {
+function buildRootIndex(tree, title) {
+  const escapedTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const epicsHtml = tree.epics.map(e => {
     const sprintCount = e.phases.reduce((s, p) => s + p.sprints.length, 0);
     const statuses = e.phases.flatMap(p => p.sprints.map(s => s.status));
@@ -157,12 +173,12 @@ function buildRootIndex(tree) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Caroline Documentation</title>
+<title>${escapedTitle}</title>
 <link rel="stylesheet" href="css/docs-base.css">
 </head>
 <body>
 <article data-doc-type="root-index" data-status="${tree.epics.some(e => e.phases.some(p => p.sprints.some(s => s.status === 'active'))) ? 'active' : tree.epics.every(e => e.phases.every(p => p.sprints.every(s => s.status === 'completed'))) ? 'completed' : 'planned'}">
-<header><h1>Caroline Documentation</h1></header>
+<header><h1>${escapedTitle}</h1></header>
 
 <section>
   <h2>Epics</h2>
@@ -301,10 +317,11 @@ function buildPhaseIndex(epic, phase) {
 export async function generateIndexes(opts = {}) {
   const dryRun = opts.dryRun || false;
   const docsRoot = opts.docsRoot || DOCS_ROOT;
+  const title = opts.title || resolveTitle(docsRoot);
   const tree = await discoverTree(docsRoot);
 
   // Root index
-  const rootHtml = buildRootIndex(tree);
+  const rootHtml = buildRootIndex(tree, title);
   const rootPath = resolve(docsRoot, 'index.html');
   if (dryRun) {
     console.log(`[DRY RUN] Would write ${relative(docsRoot, rootPath)} (${rootHtml.length} bytes)`);

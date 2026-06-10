@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Remove @jason.today/webmcp Bridge — Phase 2 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="2" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Remove @jason.today/webmcp Bridge</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 1 (completed)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Strip out all <code>@jason.today/webmcp</code> code integrated in Phase 1 Sprints 0–1: the <code>webmcp.js</code> widget, the bridge module, the Docker container, and the dual-registration calls in React hooks. Restore the frontend to a clean state where the <code>navigator.modelContext</code> polyfill is the sole API surface — ready for MCP-B integration in subsequent sprints.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p><code>@jason.today/webmcp</code> is abandoned by its author. The README (updated Feb 2026) directs users to the <a href="https://github.com/webmachinelearning/webmcp">W3C WebMCP spec</a> and notes this implementation is "not compliant." The last release was v0.1.13 in March 2025. The production-grade alternative — <strong>MCP-B</strong> (mcp-b.ai) — has a Chrome Web Store extension, npm packages at v3.0.0, and a native server used by Google, Microsoft, and Amazon.</p>
+
+  <p>Phase 1 integrated <code>@jason.today/webmcp</code> as a temporary bridge to close the dependency gap left by Phase 0 marking MCP-B as "externally provided." Phase 2 replaces this temporary bridge with the actual MCP-B integration. Before we can add MCP-B, we must remove the JasonMcGhee bridge to avoid conflicts, duplicated tool registrations, and dead code.</p>
+
+  <p>This sprint is exclusively removal — no new dependencies, no new features. The <code>LobbyView.tsx</code> useCallback fixes from Sprint 0 remain intact (they fixed a pre-existing infinite render bug independent of the bridge approach).</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Delete <code>apps/web/public/webmcp.js</code> (the ~29KB minified widget)</li>
+      <li>Delete <code>apps/web/src/lib/webmcp-bridge.ts</code> (the bridge module)</li>
+      <li>Remove <code>&lt;script src="/webmcp.js"&gt;</code> and the inline <code>new WebMCP()</code> init from <code>apps/web/index.html</code></li>
+      <li>Remove <code>bridgeToWebMCP</code> and <code>unbridgeFromWebMCP</code> import + calls from <code>useWebMCPTools.ts</code> and <code>useDashboardWebMCPTools.ts</code></li>
+      <li>Delete <code>apps/mcp-bridge/Dockerfile</code> and the <code>apps/mcp-bridge/</code> directory</li>
+      <li>Remove <code>mcp-bridge</code> service from <code>docker-compose.yml</code></li>
+      <li>Remove <code>mcp_bridge_data</code> volume from <code>docker-compose.yml</code></li>
+      <li>Remove <code>MCP_BRIDGE_HOST_PORT=9020</code> from <code>.env.example</code></li>
+      <li>Tear down the running Docker container + volume: <code>docker compose -p caroline-app down mcp-bridge</code></li>
+      <li>Verify no <code>@jason.today/webmcp</code> or <code>bridgeToWebMCP</code> references remain via grep</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Adding MCP-B packages — Sprint 1</li>
+      <li>Namespace migration (navigator → document) — Sprint 1</li>
+      <li>Native server integration — Sprint 2</li>
+      <li>Playbook execution — Sprint 3</li>
+      <li>Removing or modifying <code>apps/web/src/lib/webmcp.ts</code> (the polyfill) — it remains the canonical API</li>
+      <li>Removing <code>LobbyView.tsx</code> useCallback fixes — those fix a pre-existing render bug</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Frontend Cleanup</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Remove webmcp.js widget from public assets</strong>
+        <data data-files="apps/web/public/webmcp.js"></data>
+        <p>Delete <code>apps/web/public/webmcp.js</code>. This is the ~29KB minified widget from jasonjmcghee/WebMCP v0.1.12. It is no longer served or referenced.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Remove widget script tags from index.html</strong>
+        <data data-files="apps/web/index.html"></data>
+        <p>Remove two lines from <code>apps/web/index.html</code>:</p>
+        <ol>
+          <li><code>&lt;script src="/webmcp.js"&gt;&lt;/script&gt;</code> — loads the widget</li>
+          <li>The inline <code>&lt;script&gt;if (typeof WebMCP !== 'undefined') { window.webmcp = new WebMCP(); }&lt;/script&gt;</code> — initializes the widget</li>
+        </ol>
+        <p>After removal, the body ends with just <code>&lt;script type="module" src="/src/main.tsx"&gt;&lt;/script&gt;</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Delete webmcp-bridge.ts</strong>
+        <data data-files="apps/web/src/lib/webmcp-bridge.ts"></data>
+        <p>Delete <code>apps/web/src/lib/webmcp-bridge.ts</code>. This module exported <code>bridgeToWebMCP()</code> and <code>unbridgeFromWebMCP()</code> which called <code>window.webmcp.registerTool()</code> and <code>window.webmcp.availableTools.delete()</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Remove bridge calls from useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>In <code>useWebMCPTools.ts</code>:</p>
+        <ol>
+          <li>Remove the <code>import { bridgeToWebMCP, unbridgeFromWebMCP } from '../lib/webmcp-bridge'</code> line</li>
+          <li>Remove the <code>bridgeToWebMCP(reg)</code> call (after <code>registerTool(reg)</code> in the effect)</li>
+          <li>Remove the <code>unbridgeFromWebMCP(name)</code> call (after <code>unregisterTool(name)</code> in the cleanup)</li>
+        </ol>
+        <p>The hook continues to call <code>registerTool(reg)</code> and <code>unregisterTool(name)</code> — the polyfill is the sole API surface.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Remove bridge calls from useDashboardWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
+        <p>Same cleanup as Task 1.4 applied to <code>useDashboardWebMCPTools.ts</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Infrastructure Cleanup</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Delete mcp-bridge Dockerfile and directory</strong>
+        <data data-files="apps/mcp-bridge/Dockerfile"></data>
+        <p>Delete <code>apps/mcp-bridge/Dockerfile</code> and the <code>apps/mcp-bridge/</code> directory. This Docker image ran the <code>@jason.today/webmcp</code> daemon on port 9020 via <code>npx @jason.today/webmcp -f -p 9020</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Remove mcp-bridge from docker-compose.yml</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Remove the <code>mcp-bridge</code> service definition (build, ports, volumes, networks) and the <code>mcp_bridge_data</code> named volume from <code>docker-compose.yml</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Remove MCP_BRIDGE_HOST_PORT from .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Remove the <code>MCP_BRIDGE_HOST_PORT=9020</code> line from <code>.env.example</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Tear down Docker container and volume</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Run <code>docker compose -p caroline-app down mcp-bridge</code> to stop and remove the running container. Remove the orphaned volume: <code>docker volume rm caroline-app_mcp_bridge_data</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: grep audit — zero references remain</strong>
+        <data data-files=""></data>
+        <p>Run a full-codebase grep for any remaining references:</p>
+        <ul>
+          <li><code>grep -r "webmcp.js" apps/ packages/</code> — zero matches outside docs</li>
+          <li><code>grep -r "bridgeToWebMCP\|unbridgeFromWebMCP" apps/ packages/</code> — zero matches</li>
+          <li><code>grep -r "@jason.today/webmcp" apps/ packages/</code> — zero matches</li>
+          <li><code>grep -r "mcp-bridge" docker-compose.yml .env.example</code> — zero matches</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Frontend polyfill (kept)</td><td><code>apps/web/src/lib/webmcp.ts</code> — W3C navigator.modelContext polyfill</td></tr>
+      <tr><td>Tool hooks (modified)</td><td>React useEffect + useCallback (bridge calls removed)</td></tr>
+      <tr><td>Build check</td><td>pnpm typecheck, pnpm test, pnpm lint</td></tr>
+      <tr><td>Audit</td><td>grep for remaining references</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>webmcp.js</code> no longer exists in public assets</span>
+      <code>ls apps/web/public/webmcp.js 2>&amp;1</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>webmcp-bridge.ts</code> no longer exists</span>
+      <code>ls apps/web/src/lib/webmcp-bridge.ts 2>&amp;1</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>No webmcp.js script tags in index.html</span>
+      <code>grep -c "webmcp.js" apps/web/index.html</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>No bridgeToWebMCP references in any source file</span>
+      <code>grep -r "bridgeToWebMCP\|unbridgeFromWebMCP" apps/ packages/ 2>&amp;1</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>mcp-bridge</code> Docker container stopped and removed</span>
+      <code>docker compose -p caroline-app ps mcp-bridge 2>&amp;1</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>No mcp-bridge references in docker-compose.yml or .env.example</span>
+      <code>grep -c "mcp-bridge\|9020" docker-compose.yml .env.example</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm test</code> (web) passes with zero regressions</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Remove @jason.today/webmcp Bridge</span>
+</nav>
+
+</article>
+
+</body>
+</html>

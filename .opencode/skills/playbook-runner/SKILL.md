@@ -3,8 +3,9 @@ name: playbook-runner
 description: Use ONLY when the user asks to run a WebMCP playbook or e2e test
   against a deployed Caroline instance — reads intent-based HTML playbooks from
   Docs/playbooks/, discovers WebMCP tools via standard MCP protocol through the
-  MCP-B bridge, maps intents to tool calls, executes, polls for async results,
-  and validates outcomes.
+  MCP-B local relay (embed.js + relay container over WebSocket, stdio MCP client),
+  maps intents to tool calls, executes, polls for async results, and validates
+  outcomes.
 ---
 
 # Playbook Runner
@@ -16,9 +17,9 @@ architecture:
 
 | Layer | Component | Role |
 |-------|-----------|------|
-| A — Frontend | `navigator.modelContext` polyfill (`apps/web/src/lib/webmcp.ts`) | Registers 25 external + 4 internal tools as structured JSON schemas. Tools call `fetch()` to the backend using the human user's session. |
-| B — Bridge | MCP-B (externally provided) | Blind pipe: reads `navigator.modelContext` from the active browser tab, exposes tools via a local Stdio/SSE MCP server. |
-| C — Harness | This skill (OpenCode agent) | Connects to MCP-B's local port, sends `tools/list` to discover, sends `tools/call` to execute. |
+| A — Frontend | `document.modelContext` polyfill (MCP-B `@mcp-b/webmcp-polyfill` + `apps/web/src/lib/webmcp.ts` wrapper) | Registers 25 external + 4 internal tools as structured JSON schemas. Tools call `fetch()` to the backend using the human user's session. |
+| B — Bridge | MCP-B local relay (`@mcp-b/webmcp-local-relay`) | Blind pipe: embed.js in the page bridges `document.modelContext` tools to the relay via WebSocket (port 9333). Relay speaks stdio MCP to clients. |
+| C — Harness | This skill (OpenCode agent) | Connects to the relay via stdio MCP (`npx @mcp-b/webmcp-local-relay` or `docker compose exec`), sends `tools/list` to discover, sends `tools/call` to execute. |
 
 The harness never directly manipulates the DOM, injects scripts, manages browser
 lifecycle, or bypasses user authentication. It speaks MCP protocol exclusively.
@@ -28,19 +29,22 @@ authoritative guide at `Docs/artifacts/webmcp_guide.md`.
 
 ## Prerequisites
 
-The Caroline stack must be deployed (Docker Compose or `pnpm dev`). Verify:
+The Caroline stack must be deployed and the relay container running. Verify:
 
 ```bash
-curl -s http://localhost:4050/health   # backend
-curl -sI http://localhost:5050/ | head -1  # web
+curl -s http://localhost:4050/health          # backend
+curl -sI http://localhost:5050/ | head -1     # web
+docker compose -p caroline-app ps mcp-bridge  # relay (port 9333)
 ```
 
-MCP-B must be running and connected to a Chrome tab with Caroline loaded.
+The browser must have Caroline loaded with the embed.js script active. The embed
+auto-connects to the relay via WebSocket at `ws://localhost:9333` when the page
+loads. No tokens, no paste, no widget — tools are auto-discovered.
 
 ### Fallback: Vitest Playbook Runner
 
-If MCP-B is unavailable, the Vitest playbook runner exercises tools directly
-through the `navigator.modelContext` polyfill in CI. Connect via:
+If the relay is unavailable, the Vitest playbook runner exercises tools directly
+through the `document.modelContext` polyfill in CI. Connect via:
 
 ```bash
 pnpm --filter @caroline/web test --run -- test/playbooks/
@@ -75,52 +79,53 @@ Extract:
 **Variable substitution**: Replace `BASE_URL` with the user-supplied value
 (default `http://localhost:5050`).
 
-### 2. Connect to MCP-B
+### 2. Connect to the relay
 
-Connect to MCP-B's local server. The exact connection method depends on
-MCP-B's configuration (Stdio pipe or SSE on a known port):
+Start the relay and connect via stdio MCP. Use the MCP client CLI:
 
 ```bash
-# Example: MCP-B running on localhost:9020 via SSE
-curl -s http://localhost:9020/sse
+# Docker mode (relay container already running):
+node apps/web/e2e/mcp-client.mjs initialize --docker
+
+# Local mode (spawns relay as child process):
+node apps/web/e2e/mcp-client.mjs initialize --port 9333
 ```
 
-Initialize the MCP session:
+The client spawns `npx @mcp-b/webmcp-local-relay` (local) or pipes via
+`docker compose exec -T` (Docker). It sends standard JSON-RPC 2.0 over
+stdin/stdout.
 
-```json
-{
-  "jsonrpc": "2.0",
-  "method": "initialize",
-  "params": {
-    "protocolVersion": "1.0",
-    "clientInfo": { "name": "caroline-playbook-runner", "version": "1.0" }
-  },
-  "id": 1
-}
-```
+The relay exposes four management tools plus any tools from connected browser
+sources:
+- `webmcp_list_sources` — list connected browser sources
+- `webmcp_list_tools` — list all tools across connected sources
+- `webmcp_call_tool` — call a tool by name from a connected source
+- `webmcp_open_page` — open/refresh a URL in the default browser
 
 ### 3. Discover tools
 
-Send a `tools/list` request to MCP-B:
+Send a `tools/list` request to the relay:
 
-```json
-{ "jsonrpc": "2.0", "method": "tools/list", "id": 2 }
+```bash
+node apps/web/e2e/mcp-client.mjs tools/list --docker
 ```
 
-Response: `[{ name, description, inputSchema }, ...]`. These are the tools the
-agent can call. The tool list changes based on the current page context:
+The relay returns its management tools. To get Caroline's tools, use
+`webmcp_list_tools` which returns tools from connected browser sources.
+The tool set changes based on the current page context:
 - Dashboard: `create_lobby`, `join_lobby`, `terminate_session`, `delete_lobby`
 - Lobby: `get_canvas_shapes`, `toggle_video`, `get_transcript`, `capture_audio`, etc.
 - Login page: `authenticate`
 
-Only 25 external tools are visible via `tools/list` — 4 internal debug tools
+Only 25 external tools are visible — 4 internal debug tools
 (`get_debug_state`, `get_automerge_state`, `get_distiller_queue`,
 `get_lobby_metrics`) are hidden by the `externalOnly` filter.
 
 **Re-discover tools after navigation.** If a step causes a page change (e.g.,
-creating a lobby navigates from dashboard to `/lobby/:id`), re-send `tools/list`.
-The browser tab's `navigator.modelContext` registers and unregisters tools
-dynamically via React hooks (`useWebMCPTools`, `useDashboardWebMCPTools`).
+creating a lobby navigates from dashboard to `/lobby/:id`), re-send
+`webmcp_list_tools`. The browser tab's `document.modelContext` registers and
+unregisters tools dynamically via React hooks (`useWebMCPTools`,
+`useDashboardWebMCPTools`).
 
 ### 4. Map intent to tool
 
@@ -183,36 +188,30 @@ unsure, prefer tools with names that contain keywords from the intent.
 
 ### 5. Execute the tool
 
-Send a `tools/call` request to MCP-B:
+Send a `tools/call` request to the relay:
 
-```json
-{
-  "jsonrpc": "2.0",
-  "method": "tools/call",
-  "params": {
-    "name": "create_lobby",
-    "arguments": { "name": "Golden Path Test" }
-  },
-  "id": 3
-}
+```bash
+node apps/web/e2e/mcp-client.mjs tools/call create_lobby '{"name":"Golden Path Test"}' --docker
 ```
 
-The bridge securely triggers the frontend's `execute` callback with the typed
-JSON payload. The frontend runs a standard `fetch()` call to the backend API
-using the human user's session. The result is returned via MCP response.
+The relay bridges the call to the browser embed via WebSocket. The embed triggers
+the frontend's `execute` callback with the typed JSON payload. The frontend runs
+a standard `fetch()` call to the backend API using the human user's session.
+The result is returned via the relay's MCP response.
 
 **Error handling:**
-- If the tool is not found ("Tool not found: X"), re-discover tools via
-  `tools/list` — the page context may have changed
-- If `navigator.modelContext` is not available, wait 2s and retry — the
-  polyfill may still be loading after navigation
-- If the MCP-B connection drops, reconnect and re-initialize
-- If a tool call times out (MCP-B local RTT + tool execute duration), retry
-  with the same or increased timeout
+- If the tool is not found, re-discover tools via `webmcp_list_tools` — the page
+  context may have changed
+- If no browser source is connected, check that the browser has Caroline loaded
+  with embed.js active
+- If `document.modelContext` is not available, wait 2s and retry — the polyfill
+  may still be loading after navigation
+- If the relay connection drops, re-initialize via `initialize`
+- If a tool call times out, retry with increased timeout
 
 **After navigation (lobby creation, join, etc.):**
 Wait for the new page context's tools to register (usually 2-5s after
-navigation), then re-discover tools via `tools/list`.
+navigation), then re-discover tools via `webmcp_list_tools`.
 
 ### 6. Validate the result
 
@@ -267,7 +266,7 @@ or bypass authentication.
 
 If the user needs to authenticate programmatically for testing, the
 `authenticate` tool (declarative, on the login form) can be called through
-the MCP-B bridge, which triggers the OAuth flow in the active tab.
+the relay, which triggers the OAuth flow in the active tab.
 
 ## Multi-Participant Protocol
 
@@ -277,23 +276,22 @@ The multi-participant playbook has steps tagged with `data-participant="A"`,
 ### Two Browser Tabs
 
 User A and User B must each have an active browser tab with Caroline loaded
-and authenticated. MCP-B manages tab selection — typically via separate
-MCP-B instances or tab targeting.
+and authenticated. The relay manages source identification per tab via the
+embed's `tabId`.
 
 ### Sequential Execution
 
 1. **User A steps**: Create lobby, enable video, capture audio
 2. **Capture lobby ID** from step A2's result
 3. **User B steps**: Join lobby using captured ID, enable video, capture audio
-4. **Cross-validation**: Poll transcript + canvas from User A's context,
-   verify 2 participants, verify remote video tracks
+4. **Cross-validation**: Poll transcript + canvas, verify 2 participants,
+   verify remote video tracks
 
 ### Coordination
 
 - User A plays audio first, User B plays audio second (sequential, not parallel)
 - Wait for User A's audio to process before User B plays audio
-- Cross-validation polls from User A's context — User A can see both
-  participants' transcript entries and canvas shapes via SSE
+- Cross-validation polls from either user's context
 
 ## Test Users
 
@@ -339,7 +337,7 @@ Output: `{ success: true, duration: <seconds>, message: "Audio capture started..
 | Operation | Expected duration |
 |-----------|-------------------|
 | MCP session initialization | <1s |
-| `tools/list` round-trip (MCP-B + polyfill) | <500ms |
+| `tools/list` round-trip (relay stdio + embed WS) | <500ms |
 | `tools/call` (synchronous tool) | 100ms-2s |
 | `tools/call` (capture_audio) | Returns immediately, audio plays in background |
 | Audio playback (golden-path.wav) | ~6s (6.1s file) |
@@ -350,9 +348,8 @@ Output: `{ success: true, duration: <seconds>, message: "Audio capture started..
 ## Tips
 
 - **Tool re-discovery**: Always re-discover tools after navigation. The tool
-  set changes based on page context. `tools/list` on login page returns only
-  `authenticate`; on dashboard returns the 4 dashboard tools; in a lobby returns
-  the full lobby tool set.
+  set changes based on page context. Re-run `webmcp_list_tools` to see the
+  active set.
 - **Timing**: Wait 2-5s after creating a lobby before re-discovering tools.
   React hooks (`useWebMCPTools`) register asynchronously after mount.
 - **Audio timing**: The full audio pipeline (mic → AssemblyAI → Redis →
@@ -365,11 +362,15 @@ Output: `{ success: true, duration: <seconds>, message: "Audio capture started..
   re-discover — the page context may have changed.
 - **Debug mode**: For playbooks that use debug tools (settings-debug),
   navigate to the lobby with `?debug=1` in the URL. Debug tools are not
-  visible in normal `tools/list` responses.
+  visible in normal tool lists.
 - **Schema reference**: The embedded `<pre data-tool-schema>` blocks in the
   playbook HTML provide authoritative schemas from `@caroline/shared`
   `TOOL_DEFINITIONS`. Use these for context when the intent is ambiguous —
   but always prefer live tool discovery via `tools/list`.
-- **Fallback to Vitest**: If you cannot connect to MCP-B (or are doing CI),
-  use `pnpm --filter @caroline/web test --run -- test/playbooks/` to run
+- **Fallback to Vitest**: If you cannot connect to the relay, use
+  `pnpm --filter @caroline/web test --run -- test/playbooks/` to run
   playbooks through the Vitest runner which exercises the polyfill directly.
+- **Relay commands**:
+  - Docker: `node apps/web/e2e/mcp-client.mjs <action> --docker`
+  - Local: `node apps/web/e2e/mcp-client.mjs <action> --port 9333`
+  - The relay's `webmcp_open_page` tool can open `localhost:5050` in your browser

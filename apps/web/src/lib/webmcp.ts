@@ -1,3 +1,4 @@
+import '@mcp-b/webmcp-polyfill';
 import type { WebMCPTool, WebMCPToolRegistration } from '@caroline/shared';
 
 interface ModelContextAPI {
@@ -7,7 +8,7 @@ interface ModelContextAPI {
 }
 
 declare global {
-  interface Navigator {
+  interface Window {
     modelContext?: ModelContextAPI;
   }
   interface SubmitEvent {
@@ -114,17 +115,35 @@ function createPolyfill(): ModelContextAPI {
   return {
     registerTool(registration: WebMCPToolRegistration) {
       const { name, description, inputSchema, execute, external } = registration;
+      const schema = inputSchema || { type: 'object', properties: {} };
       tools.set(name, {
         name,
         description,
-        inputSchema: inputSchema || { type: 'object', properties: {} },
+        inputSchema: schema,
         external,
         execute,
       });
+      if (typeof document !== 'undefined' && document.modelContext) {
+        // MCP-B polyfill runtime includes unregisterTool — strict ModelContext type omits it
+        const ctx = document.modelContext as unknown as {
+          registerTool(d: Record<string, unknown>, o?: { signal?: AbortSignal }): void;
+          unregisterTool(n: string): void;
+        };
+        ctx.registerTool({
+          name,
+          description,
+          inputSchema: schema,
+          execute: (args: Record<string, unknown>) => execute(args),
+        });
+      }
     },
 
     unregisterTool(name: string) {
       tools.delete(name);
+      if (typeof document !== 'undefined' && document.modelContext) {
+        const ctx = document.modelContext as unknown as { unregisterTool(n: string): void };
+        ctx.unregisterTool(name);
+      }
     },
 
     getTools(externalOnly?: boolean) {
@@ -141,17 +160,18 @@ function createPolyfill(): ModelContextAPI {
 let polyfill: ModelContextAPI | null = null;
 
 export function getModelContext(): ModelContextAPI {
-  if (typeof navigator === 'undefined') {
+  if (typeof document === 'undefined') {
     return createPolyfill();
   }
 
-  if (navigator.modelContext) {
-    return navigator.modelContext;
+  if (document.modelContext) {
+    // When MCP-B polyfill or native runtime provides document.modelContext,
+    // we still use our own modelContext for sync getTools + external filtering.
+    // The MCP-B registerTool is called as a side effect in our registerTool().
   }
 
   if (!polyfill) {
     polyfill = createPolyfill();
-    navigator.modelContext = polyfill;
   }
 
   return polyfill;

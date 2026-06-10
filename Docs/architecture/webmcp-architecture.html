@@ -19,12 +19,12 @@
 <section id="layer-a">
   <h2>Layer A: Frontend Web Application</h2>
 
-  <p>The Caroline web frontend (<code>apps/web</code>) instruments its UI as an API surface for external agents via <code>navigator.modelContext</code>.</p>
+  <p>The Caroline web frontend (<code>apps/web</code>) instruments its UI as an API surface for external agents via <code>document.modelContext</code> (the W3C canonical namespace; <code>navigator.modelContext</code> is a deprecated alias).</p>
 
   <h3>API Surface</h3>
   <ul>
-    <li><strong>Namespace:</strong> <code>navigator.modelContext</code> (not <code>document.modelContext</code>)</li>
-    <li><strong>Polyfill:</strong> <code>apps/web/src/lib/webmcp.ts</code> — always-on JavaScript shim. Activated unconditionally at app startup via <code>getModelContext()</code> in <code>main.tsx</code>.</li>
+    <li><strong>Namespace:</strong> <code>document.modelContext</code> (W3C spec canonical; <code>navigator.modelContext</code> is deprecated alias per Chrome 150+ / MCP-B v3.0.0)</li>
+    <li><strong>Polyfill:</strong> <code>@mcp-b/webmcp-polyfill@3.0.0</code> — spec-compliant runtime polyfill. Wrapper at <code>apps/web/src/lib/webmcp.ts</code> provides sync <code>getTools()</code> and <code>external</code> filtering. Activated unconditionally at app startup via <code>import '@mcp-b/webmcp-polyfill'</code> in <code>webmcp.ts</code>.</li>
     <li><strong>Methods:</strong> <code>registerTool()</code>, <code>unregisterTool()</code>, <code>getTools(externalOnly?)</code></li>
   </ul>
 
@@ -47,19 +47,20 @@
 </section>
 
 <section id="layer-b">
-  <h2>Layer B: Extension Bridge (MCP-B)</h2>
+  <h2>Layer B: MCP-B Local Relay</h2>
 
-  <p>The bridge layer is <strong>externally provided</strong> per the WebMCP specification. Caroline does not build, configure, or test the bridge.</p>
+  <p>The bridge layer uses the <strong>MCP-B local relay</strong> (<code>@mcp-b/webmcp-local-relay@3.0.0</code>). It is a two-component blind pipe:</p>
 
-  <p>The assumed bridge is <strong>MCP-B</strong>, a standard open-source browser extension + local Stdio/SSE server. Its role:</p>
   <ol>
-    <li>The extension sits in Chrome, reads <code>navigator.modelContext</code> from the active tab's page context</li>
-    <li>The local server exposes a standard MCP endpoint on a configurable port</li>
-    <li>It acts as a <strong>blind pipe</strong>: passes JSON tool schemas out (<code>tools/list</code>), pipes JSON execution payloads in (<code>tools/call</code>)</li>
-    <li>It does not inject scripts, manipulate the DOM, manage page lifecycle, or perform authentication</li>
+    <li><strong>embed.js:</strong> Loaded via <code>&lt;script src="/bridge/embed.js"&gt;</code> in <code>apps/web/index.html</code>. Establishes a WebSocket connection to the relay at <code>ws://localhost:9333</code>. Discovers <code>document.modelContext</code> tools automatically and publishes them to the relay. Fails silently if the relay is unreachable.</li>
+    <li><strong>Relay container:</strong> Dockerized <code>webmcp-local-relay</code> running on port 9333 (WS bridge) + stdio MCP server. Defined in <code>apps/mcp-bridge/Dockerfile</code> and <code>docker-compose.yml</code>.</li>
   </ol>
 
-  <p><strong>What we removed:</strong> The previous custom CDP bridge (<code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>run-golden-path.mjs</code>) violated all four WebMCP anti-patterns (DOM manipulation via <code>Runtime.evaluate()</code>, headless browser orchestration via <code>--remote-debugging-port</code>, custom WebSocket bridge, agent authentication bypass via <code>set-auth</code>). These were deleted in Sprint 1 of the compliance epic.</p>
+  <p>The relay acts as a <strong>blind pipe</strong>: passes JSON tool schemas out (<code>tools/list</code>), pipes JSON execution payloads in (<code>tools/call</code>). It does not inject scripts, manipulate the DOM, manage page lifecycle, or perform authentication. No Chrome Extension is required — the embed works in any browser.</p>
+
+  <p>The MCP client (<code>apps/web/e2e/mcp-client.mjs</code>) communicates with the relay over stdio MCP transport. In Docker mode, it pipes JSON-RPC via <code>docker compose exec -T</code>.</p>
+
+  <p><strong>What we removed:</strong> The previous custom CDP bridge (<code>cdp-bridge.mjs</code>, <code>test-helpers.sh</code>, <code>run-golden-path.mjs</code>) violated all four WebMCP anti-patterns (DOM manipulation via <code>Runtime.evaluate()</code>, headless browser orchestration via <code>--remote-debugging-port</code>, custom WebSocket bridge, agent authentication bypass via <code>set-auth</code>). These were deleted in Phase 0 Sprint 1. The <code>@jason.today/webmcp</code> bridge (Phase 1) was removed in Phase 2 Sprint 0 as it was abandoned by its author and not W3C-compliant.</p>
 </section>
 
 <section id="layer-c">
@@ -80,20 +81,20 @@
   read intent-based HTML playbooks → discover tools via <code>tools/list</code> → map intents to tool calls → execute via <code>tools/call</code> → validate responses against <code>data-expect</code> attributes.</p>
 
   <h3>Fallback Path</h3>
-  <p>If MCP-B is unavailable, the Vitest playbook runner (<code>apps/web/src/test/playbooks/playbook-runner.ts</code>) exercises tools directly through the <code>navigator.modelContext</code> polyfill in CI. This validates Layer A correctness without requiring Layer B.</p>
+  <p>If the relay is unavailable, the Vitest playbook runner (<code>apps/web/src/test/playbooks/playbook-runner.ts</code>) exercises tools directly through the <code>document.modelContext</code> polyfill in CI. This validates Layer A correctness without requiring Layer B.</p>
 </section>
 
 <section id="execution-flow">
   <h2>Standard Execution Flow</h2>
 
   <ol>
-    <li><strong>App Mounts:</strong> User navigates to <code>/lobby/:id</code>. <code>useWebMCPTools</code> registers 20 tools on <code>navigator.modelContext</code></li>
-    <li><strong>Agent Discovers:</strong> Harness sends <code>tools/list</code> to MCP-B bridge. Bridge pulls schemas from <code>navigator.modelContext.getTools({ externalOnly: true })</code></li>
+    <li><strong>App Mounts:</strong> User navigates to <code>/lobby/:id</code>. <code>useWebMCPTools</code> registers 20 tools on <code>document.modelContext</code></li>
+    <li><strong>Agent Discovers:</strong> Harness sends <code>tools/list</code> to relay via stdio MCP. Relay returns tools from connected browser sources via <code>webmcp_list_tools</code>.</li>
     <li><strong>Agent Decides:</strong> Harness analyzes user prompt, selects a tool</li>
-    <li><strong>Agent Pushes:</strong> Harness sends <code>tools/call</code> JSON payload to MCP-B bridge</li>
-    <li><strong>Bridge Injects:</strong> Bridge triggers the frontend's <code>execute</code> callback with the JSON arguments</li>
-    <li><strong>App Executes:</strong> Frontend runs <code>fetch('POST /api/v1/...')</code> to the backend</li>
-    <li><strong>Resolution:</strong> Frontend returns result to bridge, bridge returns to harness</li>
+    <li><strong>Agent Pushes:</strong> Harness sends <code>tools/call</code> JSON payload to relay via <code>webmcp_call_tool</code></li>
+    <li><strong>Relay Bridges:</strong> Relay forwards to embed.js in the browser via WebSocket</li>
+    <li><strong>App Executes:</strong> embed.js triggers the frontend's <code>execute</code> callback with the JSON arguments. Frontend runs <code>fetch('POST /api/v1/...')</code> to the backend</li>
+    <li><strong>Resolution:</strong> Frontend returns result to embed, embed sends back to relay via WS, relay returns to harness via MCP response</li>
   </ol>
 </section>
 
@@ -116,7 +117,7 @@
       <tr>
         <td>NO Custom Extensions</td>
         <td>Custom CDP WebSocket bridge (418 lines of Node.js)</td>
-        <td>Layer B is MCP-B (externally provided). We do not build bridge infrastructure.</td>
+        <td>Layer B is the MCP-B local relay (embed.js + relay container). We do not build bridge infrastructure.</td>
       </tr>
       <tr>
         <td>NO Agent Authentication</td>

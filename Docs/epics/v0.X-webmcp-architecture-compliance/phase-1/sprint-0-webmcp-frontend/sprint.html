@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Frontend webmcp.js Integration — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Frontend webmcp.js Integration</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 0 (completed)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Embed the <code>webmcp.js</code> in-page widget bridge into Caroline's frontend and bridge all 29 existing tool registrations from the <code>navigator.modelContext</code> polyfill to the widget's <code>window.webmcp.registerTool()</code> API. The widget provides the transport layer for MCP-B, while the existing polyfill preserves the W3C <code>navigator.modelContext</code> namespace.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The <a href="../../../../artifacts/webmcp_guide.md">WebMCP Architecture Guide</a> specifies that Layer B is a bridge between the browser's tool surface and the agentic harness. The <code>@jason.today/webmcp</code> library provides this bridge via two components:</p>
+  <ol>
+    <li><strong><code>webmcp.js</code></strong> — a ~29KB zero-dependency client script that adds a connection widget to the page and communicates with the local WebSocket server. It has its own tool registration API (<code>registerTool(name, description, inputSchema, executeFn)</code>) distinct from our <code>navigator.modelContext</code> polyfill.</li>
+    <li><strong><code>@jason.today/webmcp</code></strong> — an NPM package providing the local WebSocket server daemon and MCP stdio bridge (containerized in Sprint 1).</li>
+  </ol>
+
+  <p>We keep both APIs active: our <code>webmcp.ts</code> polyfill implements the W3C <code>navigator.modelContext</code> namespace (used by native MCP-B extensions in the future), while the <code>webmcp.js</code> widget handles transport for the <code>@jason.today/webmcp</code> bridge. A thin bridge module registers every tool with both surfaces.</p>
+
+  <p>Key architectural note: <code>webmcp.js</code> has no public <code>unregisterTool</code> method. Tools are registered once per domain and persist across navigations via sessionStorage. On unmount (page navigation), we clear stale tool refs via the internal <code>window.webmcp.availableTools.delete(name)</code> API. This is a pragmatic use of internal state — the alternative of letting tools accumulate indefinitely is worse.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Download <code>webmcp.js</code> from <a href="https://github.com/jasonjmcghee/WebMCP/releases">jasonjmcghee/WebMCP releases</a> into <code>apps/web/public/webmcp.js</code></li>
+      <li>Add <code>&lt;script src="/webmcp.js"&gt;&lt;/script&gt;</code> to <code>apps/web/index.html</code></li>
+      <li>Create <code>apps/web/src/lib/webmcp-bridge.ts</code> — instantiates the widget on DOM ready, exports a <code>bridgeToWebMCP(registration)</code> function for hooks to use</li>
+      <li>Update <code>useWebMCPTools</code> to call <code>bridgeToWebMCP()</code> for all 20 always-on tools plus 4 debug tools (when <code>isDebug</code>)</li>
+      <li>Update <code>useDashboardWebMCPTools</code> to call <code>bridgeToWebMCP()</code> for all 4 dashboard tools</li>
+      <li>On hook cleanup (unmount/navigation): call <code>window.webmcp.availableTools.delete(name)</code> for tools previously registered via the bridge</li>
+      <li>Maintain full backward compatibility: <code>navigator.modelContext</code> polyfill still works, all existing Vitest tests still pass</li>
+      <li>Register all 29 tools with webmcp.js (including the 4 debug tools with <code>external: false</code>)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Containerization or server-side deployment — Sprint 1</li>
+      <li>MCP client updates — Sprint 2</li>
+      <li>End-to-end playbook execution — Sprint 3</li>
+      <li>Removing or replacing the <code>webmcp.ts</code> polyfill — it remains as the canonical W3C API surface</li>
+      <li>Adding <code>unregisterTool</code> to upstream <code>webmcp.js</code> — deferred to library maintainer</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Add webmcp.js to the Frontend</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Download webmcp.js to public directory</strong>
+        <data data-files="apps/web/public/webmcp.js"></data>
+        <p>Download the latest <code>webmcp.js</code> from the <a href="https://github.com/jasonjmcghee/WebMCP/releases">jasonjmcghee/WebMCP GitHub releases</a> into <code>apps/web/public/webmcp.js</code>. This is the zero-dependency client-side widget (~29KB). It must be served as a static asset so the browser can load it via <code>&lt;script&gt;</code> tag.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add script tag to index.html</strong>
+        <data data-files="apps/web/index.html"></data>
+        <p>Add <code>&lt;script src="/webmcp.js"&gt;&lt;/script&gt;</code> BEFORE the <code>&lt;script type="module" src="/src/main.tsx"&gt;&lt;/script&gt;</code> entry. The widget must load first so it's available when React mounts and tool hooks fire. The widget initializes automatically and adds a small blue square to the bottom-right corner of the page.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Bridge Module</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create webmcp-bridge.ts</strong>
+        <data data-files="apps/web/src/lib/webmcp-bridge.ts"></data>
+        <p>Create a bridge module that:</p>
+        <ol>
+          <li>Declares the <code>window.webmcp</code> type (augmenting the global <code>Window</code> interface)</li>
+          <li>Exports a <code>bridgeToWebMCP(registration: WebMCPToolRegistration)</code> function that calls <code>window.webmcp.registerTool(name, description, inputSchema, executeFn)</code></li>
+          <li>Exports an <code>unbridgeFromWebMCP(name: string)</code> function that calls <code>window.webmcp.availableTools.delete(name)</code> (using the internal Map API since webmcp.js has no public unregister)</li>
+          <li>Contains a guard: if <code>window.webmcp</code> is undefined (widget not loaded), the functions are no-ops — graceful degradation</li>
+          <li>Initializes the widget instance on DOM ready by calling <code>new WebMCP()</code> and assigning to <code>window.webmcp</code> (the <code>webmcp.js</code> class is added to global scope by the script tag)</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Update Tool Hooks</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Bridge useWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>In the <code>useEffect</code> that registers tools:</p>
+        <ol>
+          <li>After <code>registerTool(reg)</code> (existing polyfill call), add <code>bridgeToWebMCP(reg)</code></li>
+          <li>Track the set of bridged tool names in a local ref or array</li>
+          <li>In the cleanup function, after <code>unregisterTool(name)</code>, call <code>unbridgeFromWebMCP(name)</code> for each name</li>
+          <li>This applies to all 20 always-on tools (get_lobby_state through get_video_state) and all 4 conditional debug tools (when isDebug)</li>
+        </ol>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Bridge useDashboardWebMCPTools</strong>
+        <data data-files="apps/web/src/hooks/useDashboardWebMCPTools.ts"></data>
+        <p>Same bridging pattern as Task 3.1, applied to the 4 dashboard tools: join_lobby, create_lobby, terminate_session, delete_lobby.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Bridge widget</td><td><code>webmcp.js</code> (jasonjmcghee/WebMCP, single-file ES5 class)</td></tr>
+      <tr><td>Existing polyfill</td><td><code>apps/web/src/lib/webmcp.ts</code> — W3C navigator.modelContext</td></tr>
+      <tr><td>Bridge module</td><td>TypeScript, zero additional dependencies</td></tr>
+      <tr><td>Tool hooks</td><td>React useEffect + useCallback (existing pattern)</td></tr>
+      <tr><td>Test runner</td><td>Vitest (existing — no changes needed to test suite)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>webmcp.js</code> exists at <code>apps/web/public/webmcp.js</code> and is served by Vite dev server</span>
+      <code>ls -la apps/web/public/webmcp.js</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>index.html</code> loads webmcp.js before main.tsx</span>
+      <code>grep -n "webmcp.js" apps/web/index.html</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Blue widget square appears in bottom-right corner of the page when loaded in browser</span>
+      <code># Manual: open http://localhost:5050, verify blue WebMCP square visible</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All 29 tools are registered with both navigator.modelContext and window.webmcp</span>
+      <code># Console: navigator.modelContext.getTools().length === 29</code>
+      <code># Console: window.webmcp.availableTools.size === 29 (when in lobby with ?debug=1)</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Navigating from dashboard to lobby cleans up old tools from webmcp widget</span>
+      <code># Manual: go to dashboard → 4 tools. Enter lobby → 24 tools. Old 4 cleaned up.</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm test</code> passes with zero regressions (all 153 existing tests still pass)</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Frontend webmcp.js Integration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

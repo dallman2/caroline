@@ -41,6 +41,10 @@ export async function queryOpenTasks(opts = {}) {
     const docType = article.getAttribute('data-doc-type');
     if (docType !== 'sprint-plan') continue;
 
+    // Skip template files — they contain placeholder data
+    const rel = relative(DOCS_ROOT, filePath);
+    if (rel.startsWith('templates/')) continue;
+
     const epic = article.getAttribute('data-epic');
     if (epicFilter && epic !== epicFilter) continue;
 

@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: E2E Bootstrap & Verification — Phase 4 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="4" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: E2E Bootstrap &amp; Verification</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Prove the complete spiderweb system works end-to-end by bootstrapping it into a fresh scratch repo, exercising all 7 skills through their scripts, and fixing any issues found. The phase is complete when every script runs correctly in a greenfield context and the skill-to-script chain is fully operational.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 1 built the spiderweb repo. Sprint 0 made the scripts portable. But neither proves the system actually works in a fresh context — no Caroline monorepo, no existing Docs/ tree, no pre-existing <code>pnpm-workspace.yaml</code>. This sprint is the integration test: clone spiderweb alongside a scratch repo, bootstrap it, then exercise every script through its corresponding skill workflow.</p>
+
+  <p>The verification must cover the full agent workflow cycle:</p>
+  <ol>
+    <li><strong>Bootstrap</strong> — <code>bootstrap.sh</code> creates a valid Docs/ tree from nothing</li>
+    <li><strong>Query</strong> — <code>query-open-tasks.mjs</code> reports the initial sprint's open tasks</li>
+    <li><strong>Scaffold</strong> — create a second sprint with tasks using the template</li>
+    <li><strong>Update</strong> — mark tasks complete, verify status transitions</li>
+    <li><strong>Validate</strong> — zero violations after mutations</li>
+    <li><strong>Drift</strong> — <code>check-doc-drift.mjs</code> correctly identifies stale references</li>
+    <li><strong>Serve</strong> — server starts and all pages resolve</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create a scratch repo at <code>/tmp/spiderweb-e2e/</code> with <code>package.json</code></li>
+      <li>Run <code>bootstrap.sh</code> from spiderweb into the scratch repo</li>
+      <li>Exercise all 7 scripts in the scratch repo context</li>
+      <li>Simulate the full agent skill workflow (scaffold → update → validate → query → drift → serve)</li>
+      <li>Fix any bugs, edge cases, or portability issues discovered</li>
+      <li>Verify Caroline still works (no regressions from Sprint 0 changes)</li>
+      <li>Update epic overview with phase 4 completion status</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Running spiderweb's own Vitest suites in the scratch repo — test files are shipped as reference but the scratch repo has no Vitest configured</li>
+      <li>Converting Caroline's existing docs to use spiderweb — Caroline already has its docs; spiderweb is for new repos</li>
+      <li>Publishing or distributing spiderweb beyond local <code>git clone</code></li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Bootstrap into Scratch Repo</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create scratch repo and bootstrap</strong>
+        <data data-files="/tmp/spiderweb-e2e/"></data>
+        <p>Create <code>/tmp/spiderweb-e2e/</code> with <code>git init</code> and a minimal <code>package.json</code>. Run <code>~/antigrav_repos/spiderweb/bootstrap.sh /tmp/spiderweb-e2e</code>. Verify the resulting directory tree matches expectations:</p>
+        <ul>
+          <li><code>Docs/css/</code> — 4 files</li>
+          <li><code>Docs/scripts/</code> — 8 scripts + tests</li>
+          <li><code>Docs/templates/</code> — 8 templates</li>
+          <li><code>Docs/epics/v0.0-baseline/</code> — epic-overview.html + phase-0/sprint-0-bootstrap/sprint.html</li>
+          <li><code>Docs/index.html</code> — generated root index</li>
+          <li><code>.opencode/skills/</code> — 7 skill directories</li>
+          <li><code>.opencode/rules/spiderweb.md</code> — rule file</li>
+          <li><code>AGENTS.md</code> — updated with spiderweb section</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify bootstrapped docs pass validation</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/index.html"></data>
+        <p>Run <code>node /tmp/spiderweb-e2e/Docs/scripts/validate-docs.mjs</code>. Must report zero violations. The bootstrapped sprint plan, epic overview, and root index must all conform to the schema.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Exercise Query Skill</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Query open tasks in fresh bootstrap</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/query-open-tasks.mjs"></data>
+        <p>Run <code>node Docs/scripts/query-open-tasks.mjs</code> from the scratch repo's root. The bootstrap creates a sprint with placeholder tasks — verify they are reported as open. Confirm output format: JSON with <code>total_open</code> and <code>epics</code> grouped by phase/sprint.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Exercise Scaffold Skill</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create a second sprint via template</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/epics/v0.0-baseline/phase-0/sprint-1-feature-name/sprint.html"></data>
+        <p>Copy <code>Docs/templates/sprint-plan.html</code> into <code>phase-0/sprint-1-feature-name/sprint.html</code>. Update all placeholders: <code>data-epic</code>, <code>data-phase</code>, <code>data-sprint</code>, <code>data-status</code>, title, breadcrumb, CSS path. Add 3 task items with realistic descriptions and <code>data-files</code> pointing to files in the scratch repo.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Populate data-files and regenerate indexes</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/populate-data-files.mjs /tmp/spiderweb-e2e/Docs/scripts/generate-index.mjs"></data>
+        <p>Run <code>populate-data-files.mjs</code> followed by <code>generate-index.mjs</code>. Verify the phase index now lists 2 sprints, the epic index shows updated status, and the root index reflects the new sprint count.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Exercise Update Skill</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Mark a task complete and verify status transitions</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Create a JSON manifest marking sprint 1, task 1.1 as done. Pipe to <code>mark-tasks-complete.mjs</code>. Verify the checkbox has <code>checked</code> attribute. Verify <code>data-status</code> is NOT <code>completed</code> on the sprint (only 1 of 3 tasks done).</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Complete all tasks and verify sprint completion</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Mark remaining sprint 1 tasks complete. Verify the sprint <code>data-status</code> is now <code>"completed"</code>. Run <code>generate-index.mjs</code> and verify the phase index shows sprint 1 as completed.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Uncheck a task and verify reversal</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p>Use <code>--uncheck</code> flag to reverse one task. Verify <code>data-status</code> reverts from <code>completed</code> to <code>active</code> on the sprint. Run <code>generate-index.mjs</code> and verify phase index status updates.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Exercise Drift Skill</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Add files and test drift detection</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Add a real file to the scratch repo (<code>src/index.ts</code>), reference it in a sprint task's <code>data-files</code>. Then add a non-existent file path (<code>src/deleted.ts</code>) to another task. Run <code>check-doc-drift.mjs</code>. Verify:</p>
+        <ul>
+          <li>Category 1 (file existence): <code>src/index.ts</code> reports <code>exists</code>, <code>src/deleted.ts</code> reports <code>missing</code></li>
+          <li>Category 2 (test commands): validation works for <code>npm run test</code> commands in the verification section</li>
+          <li>Category 3 (external links): broken links are detected, valid links pass</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Generate HTML audit report</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/audits/drift-audit.html"></data>
+        <p>Run <code>check-doc-drift.mjs --audit-output Docs/audits/drift-audit.html</code>. Verify the output is a valid HTML doc with the correct findings and passes <code>validate-docs.mjs</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Exercise Serve Skill</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Start server and verify all pages</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/serve.mjs"></data>
+        <p>Start <code>serve.mjs</code> on an available port. Use <code>curl</code> to verify:
+        <code>/</code> → root index,
+        <code>/epics/v0.0-baseline/</code> → epic index,
+        <code>/epics/v0.0-baseline/phase-0/</code> → phase index,
+        <code>/epics/v0.0-baseline/phase-0/sprint-1-feature-name/sprint.html</code> → sprint plan.
+        All return 200 with correct Content-Type. Kill the server.
+        </p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>7. Final Validation &amp; Cleanup</h3>
+  <ol>
+    <li data-task-id="7.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.1: Full validation pass on scratch repo</strong>
+        <data data-files="/tmp/spiderweb-e2e/Docs/scripts/validate-docs.mjs"></data>
+        <p>Run <code>validate-docs.mjs</code> on the final state. Must report zero violations. All index pages must be regenerated and consistent.</p>
+      </div>
+    </li>
+    <li data-task-id="7.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.2: Fix any issues found</strong>
+        <p>Any bugs, edge cases, or usability problems discovered during E2E testing must be fixed in spiderweb's source. If scripts needed changes, copy the fixed versions back to Caroline and re-run <code>pnpm test</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="7.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.3: Update Caroline epic overview</strong>
+        <data data-files="Docs/epics/v0.0-docs-html-primitives/epic-overview.html"></data>
+        <p>Add Phase 4 to the phase structure table in <code>epic-overview.html</code>. Update acceptance criteria with spiderweb-specific checks. Set epic status to <code>active</code>. Re-run <code>generate-index.mjs</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Scratch repo</td><td>Git + minimal <code>package.json</code></td></tr>
+      <tr><td>Bootstrap</td><td><code>bootstrap.sh</code> (POSIX shell)</td></tr>
+      <tr><td>Scripts</td><td>All 8 spiderweb scripts (Node.js ESM)</td></tr>
+      <tr><td>Verification</td><td><code>curl</code> for HTTP checks, manual assertion of file content</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>bootstrap.sh</code> creates a complete, valid Docs/ tree in a scratch repo with no prior setup</span>
+      <code>~/antigrav_repos/spiderweb/bootstrap.sh /tmp/spiderweb-e2e</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>validate-docs.mjs</code> reports zero violations on the bootstrapped tree</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>query-open-tasks.mjs</code> correctly reports open task inventory after bootstrap and after mutations</span>
+      <code>node Docs/scripts/query-open-tasks.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Scaffolding a new sprint (template copy + attr update + index regen) produces a valid sprint plan</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Marking tasks complete auto-sets <code>data-status="completed"</code> when all tasks are checked</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Unchecking a task reverts sprint status from <code>completed</code> to <code>active</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>check-doc-drift.mjs</code> correctly identifies missing files, validates test commands, and finds broken links</span>
+      <code>node Docs/scripts/check-doc-drift.mjs --repo-root /tmp/spiderweb-e2e</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>serve.mjs</code> starts and serves all pages with correct MIME types</span>
+      <code>curl http://localhost:4040/ &amp;&amp; curl http://localhost:4040/epics/v0.0-baseline/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Caroline's <code>pnpm build</code> passes with zero regressions</span>
+      <code>pnpm build</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Sprint plans for all three Phase 4 sprints pass <code>validate-docs.mjs</code> in Caroline</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: E2E Bootstrap &amp; Verification</span>
+</nav>
+
+</article>
+
+</body>
+</html>

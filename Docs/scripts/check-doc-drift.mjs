@@ -1,21 +1,29 @@
 #!/usr/bin/env node
 // check-doc-drift.mjs — Mechanical drift detection for docs against the codebase.
-// Usage: node Docs/scripts/check-doc-drift.mjs [--audit-output <path>]
+// Usage: node Docs/scripts/check-doc-drift.mjs [--audit-output <path>] [--repo-root <path>]
 
 import { parseHTML } from 'linkedom';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
 import { resolve, relative, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readdir } from 'node:fs/promises';
+import { statSync } from 'node:fs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DOCS_ROOT = resolve(__dirname, '..');
 
-function findRepoRoot() {
+// Detects repo root: --repo-root flag → SPIDERWEB_REPO_ROOT env → walk up for .git/ → package.json → null
+function findRepoRoot(opts = {}) {
+  // 1. Explicit CLI flag
+  if (opts.repoRoot) return resolve(opts.repoRoot);
+
+  // 2. Environment variable
+  if (process.env.SPIDERWEB_REPO_ROOT) return resolve(process.env.SPIDERWEB_REPO_ROOT);
+
+  // 3. Walk up from Docs/ looking for .git/ then package.json
   let dir = resolve(DOCS_ROOT, '..');
   for (let i = 0; i < 10; i++) {
-    const candidate = join(dir, 'pnpm-workspace.yaml');
-    try { stat(candidate); return dir; } catch {}
+    try { statSync(join(dir, '.git')); return dir; } catch {}
+    try { statSync(join(dir, 'package.json')); return dir; } catch {}
     const parent = resolve(dir, '..');
     if (parent === dir) break;
     dir = parent;
@@ -23,9 +31,7 @@ function findRepoRoot() {
   return null;
 }
 
-const REPO_ROOT = findRepoRoot();
-
-async function* walkHtml(dir) {
+let _cachedRepoRoot = null;async function* walkHtml(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
     const full = resolve(dir, entry.name);
@@ -42,9 +48,9 @@ async function fileExists(p) {
 }
 
 function resolvePackageDir(repoRoot, pkgName) {
-  const name = pkgName.replace(/^@caroline\//, '');
-  const candidates = [join(repoRoot, 'apps', name), join(repoRoot, 'packages', name)];
-  return candidates;
+  if (!repoRoot) return [];
+  const name = pkgName.replace(/^@[\w-]+\//, '');
+  return [join(repoRoot, 'apps', name), join(repoRoot, 'packages', name)];
 }
 
 async function findPackageDir(repoRoot, pkgName) {
@@ -54,13 +60,20 @@ async function findPackageDir(repoRoot, pkgName) {
   return null;
 }
 
+async function findRootPackageDir(repoRoot) {
+  if (!repoRoot) return null;
+  const pkgPath = join(repoRoot, 'package.json');
+  if (await fileExists(pkgPath)) return repoRoot;
+  return null;
+}
+
 const PNPM_FILTER_RE = /pnpm\s+(?:--filter\s+(@[\w\/-]+)\s+)?(?:exec\s+)?(\S+)/;
 const NODE_SCRIPT_RE = /node\s+(Docs\/scripts\/\S+\.mjs)/;
 const NPX_RE = /npx\s+(\S+)/;
 
 export async function checkDocDrift(opts = {}) {
   const docsRoot = opts.docsRoot || DOCS_ROOT;
-  const repoRoot = opts.repoRoot || REPO_ROOT;
+  const repoRoot = opts.repoRoot || findRepoRoot(opts);
 
   const findings = {
     categories: {
@@ -153,7 +166,7 @@ function checkTestCommands(document, relPath, repoRoot, findings) {
     if (!text) continue;
 
     // Only process commands, not inline file paths
-    if (/^(pnpm|npx|node)\s/.test(text)) {
+    if (/^(pnpm|npm|yarn|bun|npx|node)\s/.test(text)) {
       findings.categories['2_test_commands'].push({
         doc: relPath,
         command: text,
@@ -169,79 +182,118 @@ async function resolveTestCommands(findings, repoRoot) {
   for (const f of cat2) {
     const text = f.command;
 
+    // pnpm --filter @scope/name <script>
     if (text.startsWith('pnpm')) {
-      const m = text.match(/--filter\s+(@[\w\/-]+)/);
-      if (!m) continue;
-      const pkgName = m[1];
-
-      let scriptPart = text.replace(/pnpm\s+--filter\s+@[\w\/-]+\s+/, '');
-
-      // Skip 'exec' commands — they run arbitrary commands, not package.json scripts
-      if (scriptPart.startsWith('exec ')) continue;
-
-      const scriptMatch = scriptPart.match(/^(\S+)/);
-      const scriptName = scriptMatch ? scriptMatch[1] : null;
-
-      const pkgDir = await findPackageDir(repoRoot, pkgName);
-      if (!pkgDir) {
-        resolved.push({
-          ...f,
-          status: 'package_not_found',
-          detail: `Package '${pkgName}' does not exist in apps/ or packages/`,
-        });
-        continue;
-      }
-
-      if (scriptName && scriptName !== 'test' && scriptName !== 'build' && scriptName !== 'typecheck' &&
-          scriptName !== 'dev' && scriptName !== 'start' && scriptName !== 'exec') {
-        // 'exec' is followed by a subcommand, already handled
-        try {
-          const pkgJsonPath = join(pkgDir, 'package.json');
-          const pkgJson = JSON.parse(await readFile(pkgJsonPath, 'utf-8'));
-          if (!pkgJson.scripts || !pkgJson.scripts[scriptName]) {
-            resolved.push({
-              ...f,
-              status: 'script_not_found',
-              detail: `Script '${scriptName}' not defined in ${pkgName}/package.json`,
-            });
-            continue;
-          }
-        } catch {
-          resolved.push({
-            ...f,
-            status: 'package_json_read_error',
-            detail: `Cannot read package.json for ${pkgName}`,
-          });
+      const filterMatch = text.match(/--filter\s+(@[\w\/-]+)/);
+      if (filterMatch) {
+        const pkgName = filterMatch[1];
+        let scriptPart = text.replace(/pnpm\s+--filter\s+@[\w\/-]+\s+/, '');
+        if (scriptPart.startsWith('exec ')) continue;
+        const scriptMatch = scriptPart.match(/^(\S+)/);
+        const scriptName = scriptMatch ? scriptMatch[1] : null;
+        const pkgDir = await findPackageDir(repoRoot, pkgName);
+        if (!pkgDir) {
+          resolved.push({ ...f, status: 'package_not_found', detail: `Package '${pkgName}' does not exist in apps/ or packages/` });
           continue;
         }
+        if (scriptName && !isCommonScript(scriptName)) {
+          const result = await checkScriptExists(join(pkgDir, 'package.json'), scriptName);
+          if (result) { resolved.push(result); continue; }
+        }
+        continue;
       }
-      // Script exists and is valid
-      continue; // not a finding
+      // pnpm <script> (no filter — check root package.json)
+      let scriptPart = text.replace(/^pnpm\s+/, '');
+      if (scriptPart.startsWith('exec ')) continue;
+      const scriptMatch = scriptPart.match(/^(\S+)/);
+      const scriptName = scriptMatch ? scriptMatch[1] : null;
+      if (scriptName && !isCommonScript(scriptName)) {
+        const pkgDir = await findRootPackageDir(repoRoot);
+        if (pkgDir) {
+          const result = await checkScriptExists(join(pkgDir, 'package.json'), scriptName);
+          if (result) { resolved.push(result); continue; }
+        }
+      }
+      continue;
     }
 
+    // npm run <script>
+    if (text.startsWith('npm')) {
+      const parts = text.split(/\s+/);
+      const runIdx = parts.indexOf('run');
+      const scriptName = runIdx !== -1 && parts[runIdx + 1] ? parts[runIdx + 1] : null;
+      if (scriptName && !isCommonScript(scriptName)) {
+        const pkgDir = await findRootPackageDir(repoRoot);
+        if (pkgDir) {
+          const result = await checkScriptExists(join(pkgDir, 'package.json'), scriptName);
+          if (result) { resolved.push(result); continue; }
+        }
+      }
+      continue;
+    }
+
+    // yarn <script>
+    if (text.startsWith('yarn')) {
+      const parts = text.split(/\s+/);
+      const scriptName = parts[1];
+      if (scriptName && !isCommonScript(scriptName) && scriptName !== 'run' && !scriptName.startsWith('--')) {
+        const pkgDir = await findRootPackageDir(repoRoot);
+        if (pkgDir) {
+          const result = await checkScriptExists(join(pkgDir, 'package.json'), scriptName);
+          if (result) { resolved.push(result); continue; }
+        }
+      }
+      continue;
+    }
+
+    // bun run <script>
+    if (text.startsWith('bun')) {
+      const parts = text.split(/\s+/);
+      const runIdx = parts.indexOf('run');
+      const scriptName = runIdx !== -1 && parts[runIdx + 1] ? parts[runIdx + 1] : null;
+      if (scriptName && !isCommonScript(scriptName)) {
+        const pkgDir = await findRootPackageDir(repoRoot);
+        if (pkgDir) {
+          const result = await checkScriptExists(join(pkgDir, 'package.json'), scriptName);
+          if (result) { resolved.push(result); continue; }
+        }
+      }
+      continue;
+    }
+
+    // node Docs/scripts/<name>.mjs
     if (text.startsWith('node')) {
       const m = text.match(/node\s+(Docs\/scripts\/[^\s]+\.mjs)/);
       if (m) {
         const scriptPath = join(repoRoot, m[1]);
         if (!(await fileExists(scriptPath))) {
-          resolved.push({
-            ...f,
-            status: 'script_not_found',
-            detail: `Script '${m[1]}' does not exist`,
-          });
+          resolved.push({ ...f, status: 'script_not_found', detail: `Script '${m[1]}' does not exist` });
           continue;
         }
       }
-      continue; // not flagged if valid
-    }
-
-    if (text.startsWith('npx')) {
-      // npx commands can't be statically validated for tool existence
-      // We skip npx validation since it depends on installed tools
       continue;
     }
+
+    // npx — skip (can't statically validate)
+    if (text.startsWith('npx')) continue;
   }
   findings.categories['2_test_commands'] = resolved;
+}
+
+function isCommonScript(name) {
+  return ['test', 'build', 'typecheck', 'dev', 'start', 'exec', 'lint', 'serve'].includes(name);
+}
+
+async function checkScriptExists(pkgJsonPath, scriptName) {
+  try {
+    const pkgJson = JSON.parse(await readFile(pkgJsonPath, 'utf-8'));
+    if (!pkgJson.scripts || !pkgJson.scripts[scriptName]) {
+      return { status: 'script_not_found', detail: `Script '${scriptName}' not defined in package.json` };
+    }
+  } catch {
+    return { status: 'package_json_read_error', detail: `Cannot read ${pkgJsonPath}` };
+  }
+  return null;
 }
 
 function checkExternalLinks(document, relPath, docPath, docsRoot, repoRoot, findings) {
@@ -275,7 +327,7 @@ async function resolveExternalLinks(findings, docsRoot) {
   findings.categories['3_external_links'] = cat3.filter(f => f.status !== 'exists');
 }
 
-export function buildHtmlAudit(findings) {
+export function buildHtmlAudit(findings, opts = {}) {
   const now = new Date().toISOString().split('T')[0];
   const total = findings.summary.total;
 
@@ -314,7 +366,7 @@ export function buildHtmlAudit(findings) {
 </head>
 <body>
 
-<article data-doc-type="audit" data-epic="v0.0-docs-html-primitives" data-status="active">
+  <article data-doc-type="audit" data-epic="${opts.epic || 'audits'}" data-status="active">
 
 <header>
   <h1>Doc Drift Audit — ${now}</h1>
@@ -373,6 +425,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const opts = {};
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--audit-output' && i + 1 < args.length) opts.auditOutput = args[++i];
+    else if (args[i] === '--repo-root' && i + 1 < args.length) opts.repoRoot = args[++i];
   }
 
   const findings = await checkDocDrift(opts);
@@ -380,7 +433,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   printFindings(findings);
 
   if (opts.auditOutput) {
-    const html = buildHtmlAudit(findings);
+    const html = buildHtmlAudit(findings, opts);
     await mkdir(dirname(resolve(opts.auditOutput)), { recursive: true });
     await writeFile(resolve(opts.auditOutput), html, 'utf-8');
     console.log(`\nAudit written to: ${opts.auditOutput}`);

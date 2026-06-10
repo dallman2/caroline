@@ -133,5 +133,17 @@ services:
     networks:
       - caroline-app
 
+  mcp-bridge:
+    build:
+      context: apps/mcp-bridge
+    ports:
+      - "${MCP_BRIDGE_HOST_PORT:-9333}:9333"
+    volumes:
+      - mcp_bridge_data:/data
+    stdin_open: true
+    networks:
+      - caroline-app
+
 volumes:
   postgres_data:
+  mcp_bridge_data:

@@ -1,9 +1,17 @@
+import type { ModelContextClient } from '@mcp-b/webmcp-types';
+
+export type {
+  ToolDescriptor,
+  ToolAnnotations,
+  ModelContextClient,
+} from '@mcp-b/webmcp-types';
+
 export interface WebMCPTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   external?: boolean;
-  execute(input: Record<string, unknown>): Promise<unknown> | unknown;
+  execute(input: Record<string, unknown>, client?: ModelContextClient): Promise<unknown> | unknown;
 }
 
 export interface WebMCPToolRegistration {
@@ -11,7 +19,7 @@ export interface WebMCPToolRegistration {
   description: string;
   inputSchema?: Record<string, unknown>;
   external?: boolean;
-  execute(input: Record<string, unknown>): Promise<unknown> | unknown;
+  execute(input: Record<string, unknown>, client?: ModelContextClient): Promise<unknown> | unknown;
 }
 
 export type ToolExternalFlag = 'external' | 'internal';

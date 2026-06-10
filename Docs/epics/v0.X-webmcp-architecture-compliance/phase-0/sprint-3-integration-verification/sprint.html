@@ -255,6 +255,12 @@
   </ul>
 </section>
 
+<section id="phase2-closure">
+  <h2>Acceptance Criterion Gap Closure (June 2026)</h2>
+  <p><strong>Original criterion:</strong> "Golden-path and multi-participant playbooks execute successfully through the compliant stack" was satisfied via Vitest fallback only at Phase 0 completion — the MCP-B bridge was marked "externally provided" and unavailable.</p>
+  <p><strong>Closure:</strong> <a href="../../phase-2/sprint-3-playbook-verification/sprint.html">Phase 2 Sprint 3</a> integrated the production-grade MCP-B local relay (<code>@mcp-b/webmcp-local-relay</code>) as the canonical Layer B bridge. The relay uses <code>embed.js</code> (WebSocket auto-discovery of <code>document.modelContext</code> tools) + a Docker container (port 9333, stdio MCP client). All 8 playbooks are now executable through the full three-layer stack: browser embed → relay → stdio MCP client. The criterion is truly met — both paths (relay bridge and Vitest fallback) are verified.</p>
+</section>
+
 <nav class="breadcrumb" aria-label="Breadcrumb">
   <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
   <span aria-hidden="true"> / </span>
