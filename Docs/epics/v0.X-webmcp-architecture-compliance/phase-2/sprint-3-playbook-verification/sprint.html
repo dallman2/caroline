@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Playbook Execution & Documentation — Phase 2 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="2" data-sprint="3" data-status="planned">
+
+<header>
+  <h1>Sprint 3: Playbook Execution &amp; Documentation</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Execute the full WebMCP test playbook battery against the deployed Caroline stack through the MCP-B local relay (stdio MCP client → relay → embed.js WS → <code>document.modelContext</code>). Update the playbook-runner skill, architecture documentation, and epic overview to reflect the MCP-B relay migration. Close the Phase 1 acceptance criteria gap and complete the architectural correction.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>This is the capstone sprint for Phase 2 and the entire WebMCP architecture compliance epic. The three-layer architecture now uses the local relay as Layer B:</p>
+
+  <ol>
+    <li><strong>Layer A:</strong> Frontend registers tools on <code>document.modelContext</code> via MCP-B polyfill</li>
+    <li><strong>Layer B:</strong> <code>embed.js</code> bridges tools to the relay via WebSocket; relay speaks stdio MCP to clients</li>
+    <li><strong>Layer C:</strong> <code>mcp-client.mjs</code> sends standard <code>tools/list</code> + <code>tools/call</code> JSON-RPC over stdio</li>
+  </ol>
+
+  <p>This also closes the Phase 0 acceptance criterion gap: "Golden-path and multi-participant playbooks execute successfully through the compliant stack" was marked complete based on Vitest fallback only. With the MCP-B relay operational, we can now verify this criterion against the live system.</p>
+
+  <p>The relay approach eliminates manual token paste entirely — tools are auto-discovered when the page loads via embed.js. No Chrome Extension, no browser lock-in, no Web Store dependency. This is the architecture the WebMCP spec intended: the bridge is a blind pipe, the page declares tools, the agentic harness calls them.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Verify embed.js auto-discovers all 29 tools from Caroline without manual interaction — just load the page with the relay running</li>
+      <li>Cold-run the golden-path playbook (7 steps) through the full relay stack</li>
+      <li>Cold-run the multi-participant playbook (13 steps) through the full relay stack (requires two browser contexts)</li>
+      <li>Cold-run the remaining 6 playbooks (auth-session, lobby-lifecycle, canvas-ops, media-controls, transcription, settings-debug)</li>
+      <li>Rewrite <code>.opencode/skills/playbook-runner/SKILL.md</code> for the relay architecture: embed.js auto-discovery (no tokens), stdio MCP client, docker compose exec piping</li>
+      <li>Update <code>Docs/architecture/webmcp-architecture.html</code> — document relay as the canonical Layer B bridge, describe the embed+relay+stdio architecture</li>
+      <li>Update <code>Docs/epics/v0.X-webmcp-architecture-compliance/epic-overview.html</code> — update Layer B description for relay</li>
+      <li>Close the Phase 0 Sprint 3 acceptance criterion gap: cross-reference Phase 2 Sprint 3 as the canonical bridge-based verification</li>
+      <li>Run doc toolchain: validate, generate-index, check-drift</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Performance benchmarking or load testing</li>
+      <li>CI/CD pipeline integration for relay tests (Vitest fallback is the CI path)</li>
+      <li>New WebMCP tools or behavioral changes</li>
+      <li>Building or modifying the relay — it is externally provided</li>
+      <li>Firefox/Safari/CI browser setup — any browser works with embed.js, but our test profile uses Chrome for the dev server</li>
+      <li>Backend MCP integration (SSE-based agent protocol) — separate concern</li>
+      <li>Updating Phase 1 Sprint 2/3 docs — they are superseded by Phase 2</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Relay Verification</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Verify relay + embed auto-discovery of Caroline tools</strong>
+        <data data-files="apps/web/src/lib/webmcp.ts apps/web/src/main.tsx"></data>
+        <p>With the relay container running:</p>
+        <ol>
+          <li>Start the Caroline dev server: <code>pnpm dev</code></li>
+          <li>Navigate to <code>http://localhost:5050</code> (dashboard) — embed.js connects to relay via WebSocket</li>
+          <li>Run <code>node apps/web/e2e/mcp-client.mjs tools/list --port RELAY_PORT</code></li>
+          <li>Verify all 4 dashboard tools are listed: <code>join_lobby</code>, <code>create_lobby</code>, <code>terminate_session</code>, <code>delete_lobby</code></li>
+          <li>Navigate to a lobby with <code>?debug=1</code></li>
+          <li>Run <code>tools/list</code> again — verify all 24 lobby tools (20 always-on + 4 debug) are listed</li>
+        </ol>
+        <p>No token. No paste. No extension. The embed.js discovers tools from <code>document.modelContext</code> and publishes them to the relay automatically on page load.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify tool execution via relay + stdio MCP client</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>From the dashboard, execute a tool call through the relay:</p>
+        <code>node apps/web/e2e/mcp-client.mjs tools/call get_lobby_state '{}' --port RELAY_PORT</code>
+        <p>Expected: JSON response with lobby state. This validates the full Layer A → Layer B → Layer C round-trip through the relay.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Playbook Cold-Runs</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Cold-run golden-path playbook via MCP-B</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
+        <p>Execute all 7 steps against the deployed stack through the MCP-B relay:</p>
+        <ol>
+          <li>Authenticate (human user already logged in via Google OAuth)</li>
+          <li>Create lobby named "MCP-B Compliance Test" → verify id and name in response</li>
+          <li>Get panel state → verify Participants (1) left, Transcript right</li>
+          <li>Toggle video → verify active: true</li>
+          <li>Capture audio from /test-assets/golden-path.wav → verify success: true</li>
+          <li>Poll transcript (2s interval, 60s timeout) → verify entries &gt; 0</li>
+          <li>Poll canvas shapes (3s interval, 120s timeout) → verify shapes &gt; 0 (distiller creates them)</li>
+        </ol>
+        <p>Steps 6-7 require the full AssemblyAI → Redis → distiller pipeline. If unavailable (no API key), skip with note.</p>
+        <p>Use <code>node apps/web/e2e/mcp-client.mjs tools/call &lt;name&gt; '&lt;jsonArgs&gt;' --port RELAY_PORT</code> for each step.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Cold-run multi-participant playbook via MCP-B</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Execute the 13-step two-user collaboration playbook through the MCP-B stack. Key steps:</p>
+        <ol>
+          <li>User A creates lobby → verify 1 participant</li>
+          <li>User A + User B both join</li>
+          <li>Cross-validate: transcript has entries from both speakers</li>
+          <li>Cross-validate: canvas has shapes, participants panel shows 2</li>
+        </ol>
+        <p>Requires two separate browser contexts (or incognito windows), each with embed.js loaded. The MCP client connects to the relay which routes to the active tab.s tools via embed.js.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Cold-run remaining 6 playbooks via MCP-B</strong>
+        <data data-files="Docs/playbooks/"></data>
+        <p>Execute auth-session, lobby-lifecycle, canvas-ops, media-controls, transcription, and settings-debug playbooks. Verify all tool contracts match expectations. The settings-debug playbook specifically validates the 4 debug tools (<code>external: false</code>) are discoverable and callable.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Skill &amp; Documentation Updates</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Rewrite playbook-runner SKILL.md for MCP-B relay</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Replace all <code>@jason.today/webmcp</code> flows with MCP-B:</p>
+        <ul>
+          <li><strong>Prerequisites:</strong> relay container running (<code>docker compose ps mcp-bridge</code>), Caroline page open in Chrome</li>
+          <li><strong>Connection:</strong> Auto-discovery — no token generation, no paste, no widget. Tools are available as soon as <code>document.modelContext</code> surfaces them.</li>
+          <li><strong>MCP client:</strong> <code>node apps/web/e2e/mcp-client.mjs tools/list --port RELAY_PORT</code> to discover, <code>tools/call &lt;name&gt; '&lt;jsonArgs&gt;'</code> to execute</li>
+          <li><strong>Two-mode execution:</strong> MCP-B bridge path (this sprint) + Vitest fallback (unchanged CI path)</li>
+          <li><strong>Tool mapping:</strong> Same intent-to-tool LLM reasoning — unchanged</li>
+          <li><strong>Timing:</strong> MCP relay round-trip ~50ms per tools/call (stdio JSON-RPC)</li>
+          <li><strong>Remove:</strong> All references to inject-token.mjs, sessionStorage pre-seeding, one-time-use tokens, WebSocket registration handshake</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update webmcp-architecture.html with MCP-B bridge</strong>
+        <data data-files="Docs/architecture/webmcp-architecture.html"></data>
+        <p>Update the Layer B section:</p>
+        <ul>
+          <li>Document the local relay as the canonical Layer B bridge: embed.js (browser) + relay (Dockerized, WS port) + stdio MCP client</li>
+          <li>Note Phase 1's @jason.today/webmcp bridge was removed in Phase 2 (abandoned by author, not W3C-compliant)</li>
+          <li>Describe the auto-discovery model: embed.js reads <code>document.modelContext</code>, auto-publishes to relay, no tokens, no manual registration</li>
+          <li>Document the stdio MCP transport via <code>docker compose exec -T</code> for agentic harness integration</li>
+          <li>Update the three-layer diagram to show embed.js + relay as Layer B</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.3: Update webmcp_guide.md namespace and bridge</strong>
+        <data data-files="Docs/artifacts/webmcp_guide.md"></data>
+        <p>Update:</p>
+        <ul>
+          <li>Line 26: <code>navigator.modelContext</code> → <code>document.modelContext</code> (W3C spec canonical namespace)</li>
+          <li>Update Layer B description to reference embed.js + relay, not the generic MCP-B extension</li>
+          <li>Update any other references to the old namespace or bridge approach</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Update epic overview with Phase 2</strong>
+        <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/epic-overview.html"></data>
+        <p>Add Phase 2 rows to the phase structure table:</p>
+        <ul>
+          <li>Sprint 0: Remove @jason.today/webmcp Bridge</li>
+          <li>Sprint 1: MCP-B Polyfill, Types &amp; Namespace Migration</li>
+          <li>Sprint 2: Native Server Integration &amp; MCP Client Rewrite</li>
+          <li>Sprint 3: Playbook Execution &amp; Documentation</li>
+        </ul>
+        <p>Add a Phase 2 description to the vision section. Update Phase 1 status to "superseded" and Phase 0 criteria to note bridge-based verification is now MCP-B-native. Add Phase 2 acceptance criteria.</p>
+      </div>
+    </li>
+    <li data-task-id="3.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5: Close Phase 0 Sprint 3 acceptance criterion gap</strong>
+        <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/sprint.html"></data>
+        <p>Add a note cross-referencing Phase 2 Sprint 3 as the canonical bridge-based verification. The criterion "Golden-path and multi-participant playbooks execute successfully through the compliant stack" is now truly met — validated against the production-grade MCP-B bridge, not just Vitest fallback.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Toolchain &amp; Quality Gates</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Run doc toolchain</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Run all three scripts. Any violations for the compliance epic must be resolved. Pre-existing violations in other epics are noted but not blocking.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Final quality gates</strong>
+        <data data-files=""></data>
+        <p><code>pnpm typecheck</code>, <code>pnpm test</code> (web), and <code>pnpm lint</code> — all must pass with zero regressions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Browser embed</td><td><code>embed.js</code> (NPM, self-hosted via Vite)</td></tr>
+      <tr><td>Relay server</td><td><code>@mcp-b/webmcp-local-relay</code> — Docker container with WS bridge + stdio MCP</td></tr>
+      <tr><td>MCP transport</td><td>Stdio (JSON-RPC 2.0 over stdin/stdout) — standard MCP transport</td></tr>
+      <tr><td>Playbook execution</td><td><code>mcp-client.mjs</code> CLI tool</td></tr>
+      <tr><td>Polling</td><td>Shell loop with mcp-client.mjs + sleep + predicate</td></tr>
+      <tr><td>Schema validation</td><td><code>@caroline/shared TOOL_DEFINITIONS</code> (aligned with MCP-B types)</td></tr>
+      <tr><td>Documentation</td><td>HTML with <code>data-*</code> attributes, doc toolchain</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>embed.js auto-discovers all 29 tools from Caroline via the relay — no extension, no token, no manual step</span>
+      <code># With relay running: node mcp-client.mjs tools/list --port RELAY_PORT → verify 4 (dashboard) / 24 (lobby) tools</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Golden-path playbook cold run passes through MCP-B stack (all steps that don't require AssemblyAI/distiller)</span>
+      <code># Manual execution via mcp-client.mjs against deployed stack</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Multi-participant playbook cold run passes through MCP-B stack (cross-validation steps)</span>
+      <code># Manual execution with two browser contexts</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All 6 remaining playbooks pass through MCP-B stack</span>
+      <code># 6 playbooks × MCP-B = 6 passes</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>SKILL.md documents relay bridge path (embed.js auto-discovery, stdio MCP client, docker compose exec piping) and Vitest fallback</span>
+      <code>grep -c "mcp-client.mjs\|native-server\|Vitest fallback" .opencode/skills/playbook-runner/SKILL.md</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>webmcp-architecture.html updated with MCP-B as canonical bridge</span>
+      <code>grep -c "MCP-B\|native-server\|auto-discovery" Docs/architecture/webmcp-architecture.html</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>webmcp_guide.md uses document.modelContext and references MCP-B bridge</span>
+      <code>grep "document.modelContext\|MCP-B" Docs/artifacts/webmcp_guide.md</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Epic overview includes Phase 2 in phase structure table</span>
+      <code>grep "Phase 2" Docs/epics/v0.X-webmcp-architecture-compliance/epic-overview.html</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Phase 0 Sprint 3 acceptance criterion gap documented as closed</span>
+      <code>grep "Phase 2" Docs/epics/v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/sprint.html</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Doc toolchain passes clean for compliance epic</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code>, <code>pnpm test</code>, <code>pnpm lint</code> all pass</span>
+      <code>pnpm typecheck &amp;&amp; pnpm --filter @caroline/web test --run &amp;&amp; pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Playbook Execution &amp; Documentation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

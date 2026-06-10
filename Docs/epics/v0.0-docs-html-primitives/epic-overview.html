@@ -56,6 +56,13 @@
         <tr><td>P12</td><td>Gemini CLI / Claude Code cleanup: gitignore, manifesto, AGENTS.md references</td></tr>
         <tr><td>P13</td><td>Local docs web server (<code>Docs/scripts/serve.mjs</code>)</td></tr>
         <tr><td>P14</td><td>Vitest suites for all doc scripts</td></tr>
+        <tr><td>P15</td><td>Script portability generalization (repo-root detection, title config, package manager support)</td></tr>
+        <tr><td>P16</td><td>Standalone <code>spiderweb</code> repo as portable peer-repo documentation system</td></tr>
+        <tr><td>P17</td><td>7 OpenCode agent skills for autonomous doc operations (query, validate, scaffold, update, drift, serve, overview)</td></tr>
+        <tr><td>P18</td><td><code>bootstrap.sh</code> script to instantiate Docs/ into any target repository</td></tr>
+        <tr><td>P19</td><td>Tokenized CSS design system with extractable <code>design-tokens.css</code> for repo customization</td></tr>
+        <tr><td>P20</td><td>Platform-agnostic <code>AGENTS.md</code> and human <code>README.md</code> for spiderweb</td></tr>
+        <tr><td>P21</td><td>End-to-end verification: bootstrap into scratch repo, exercise all scripts, fix all issues</td></tr>
       </tbody>
     </table>
   </section>
@@ -82,6 +89,21 @@
           <td>D3</td>
           <td>GitHub Pages or hosted docs deployment</td>
           <td>The local <code>serve.mjs</code> script is sufficient. Docs are browsed via <code>file://</code> or the local dev server</td>
+        </tr>
+        <tr>
+          <td>D4</td>
+          <td>npm package registry publishing</td>
+          <td>Spiderweb is designed as a peer repo cloned alongside target repos, not installed as a dependency. A clone-and-copy model avoids versioning conflicts and keeps the toolchain local</td>
+        </tr>
+        <tr>
+          <td>D5</td>
+          <td>CI/CD for spiderweb itself</td>
+          <td>The repo has no application code — only assets, scripts, and templates. Tests run ad-hoc per target repo</td>
+        </tr>
+        <tr>
+          <td>D6</td>
+          <td>Auto-conversion of existing markdown docs during bootstrap</td>
+          <td>Bootstrap creates a fresh HTML Docs/ tree. <code>convert-md-to-html.mjs</code> is available for manual one-time migration but is not automatic</td>
         </tr>
       </tbody>
     </table>
@@ -184,6 +206,25 @@
         <td data-status="completed">Completed</td>
         <td>Sprint 0 + Sprint 1 + Sprint 2</td>
       </tr>
+      <tr>
+        <td rowspan="3"><a href="phase-4/">Phase 4</a></td>
+        <td><a href="phase-4/sprint-0-script-portability/">Sprint 0</a></td>
+        <td>Script Portability</td>
+        <td data-status="completed">Completed</td>
+        <td>Phases 0–3</td>
+      </tr>
+      <tr>
+        <td><a href="phase-4/sprint-1-spiderweb-repo-scaffolding/">Sprint 1</a></td>
+        <td>Spiderweb Repo + Skills</td>
+        <td data-status="completed">Completed</td>
+        <td>Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-4/sprint-2-e2e-verification/">Sprint 2</a></td>
+        <td>E2E Bootstrap &amp; Verification</td>
+        <td data-status="completed">Completed</td>
+        <td>Sprint 1</td>
+      </tr>
     </tbody>
   </table>
 </section>
@@ -252,6 +293,31 @@
 
     <p>All scripts are standalone Node.js ESM modules. No dependency on the Caroline monorepo. DOM parsing via <code>linkedom</code>. Scripts are invoked with <code>node Docs/scripts/&lt;name&gt;.mjs [args]</code>.</p>
   </section>
+
+  <section>
+    <h3>Spiderweb: The Portable Extraction</h3>
+
+    <p>Phase 4 extracts this entire system into a standalone repo — <code>spiderweb</code> — that can be cloned alongside <em>any</em> repo to give it an identical Docs/ tree, agent skills, and toolchain. The key architectural addition is the <strong>skill layer</strong>:</p>
+
+    <table>
+      <thead>
+        <tr><th>Skill</th><th>Script</th><th>Purpose</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>spiderweb</code></td><td>—</td><td>System overview, directory layout, skill map</td></tr>
+        <tr><td><code>spiderweb-query</code></td><td><code>query-open-tasks.mjs</code></td><td>Report open work grouped by epic/phase/sprint</td></tr>
+        <tr><td><code>spiderweb-validate</code></td><td><code>validate-docs.mjs</code></td><td>Check schema, links, breadcrumbs, epic directories</td></tr>
+        <tr><td><code>spiderweb-scaffold</code></td><td>Template copy + <code>generate-index.mjs</code> + <code>populate-data-files.mjs</code></td><td>Create epics, phases, sprints, tasks</td></tr>
+        <tr><td><code>spiderweb-update</code></td><td><code>mark-tasks-complete.mjs</code> + <code>generate-index.mjs</code></td><td>Flip task checkboxes, auto-set completion status</td></tr>
+        <tr><td><code>spiderweb-drift</code></td><td><code>check-doc-drift.mjs</code></td><td>Cross-reference doc state against codebase</td></tr>
+        <tr><td><code>spiderweb-serve</code></td><td><code>serve.mjs</code></td><td>Static file server for human browsing</td></tr>
+      </tbody>
+    </table>
+
+    <p>Each skill is a self-contained <code>SKILL.md</code> file with YAML frontmatter and workflow instructions. The <code>bootstrap.sh</code> script copies the entire <code>.opencode/skills/</code> directory into the target repo, giving agents immediate access to all spiderweb capabilities.</p>
+
+    <p>The CSS is tokenized: <code>docs-base.css</code> loads <code>design-tokens.css</code> via <code>@import</code>. Any repo can replace <code>design-tokens.css</code> to customize its color palette without touching base styles.</p>
+  </section>
 </section>
 
 <section id="conventions">
@@ -291,6 +357,17 @@
     <li><input type="checkbox" checked> No <code>.gemini/</code> or <code>.claude/</code> references remain in the repository</li>
     <li><input type="checkbox" checked> Agent E2E: create sprint → complete task → validate → query shows correct state</li>
     <li><input type="checkbox" checked> <code>pnpm lint</code> and <code>pnpm typecheck</code> pass with no regressions</li>
+    <li><input type="checkbox" checked> <code>generate-index.mjs</code> resolves title from env/config/repo-name (not hardcoded)</li>
+    <li><input type="checkbox" checked> <code>check-doc-drift.mjs</code> finds repo root via <code>.git/</code> detection, accepts <code>--repo-root</code> flag, validates <code>npm</code>/<code>yarn</code>/<code>bun</code> commands</li>
+    <li><input type="checkbox" checked> <code>~/antigrav_repos/spiderweb/</code> exists as a standalone git repo with all CSS, scripts, templates, and 7 skills</li>
+    <li><input type="checkbox" checked> <code>bootstrap.sh</code> creates a complete, valid Docs/ tree in any target repo from zero</li>
+    <li><input type="checkbox" checked> All 7 skills provide complete, autonomous agent workflows (query, validate, scaffold, update, drift, serve, overview)</li>
+    <li><input type="checkbox" checked> CSS tokens are extractable: replacing <code>design-tokens.css</code> changes the entire palette without touching base styles</li>
+    <li><input type="checkbox" checked> <code>AGENTS.md</code> covers all scripts, workflows, and hierarchy conventions in platform-agnostic prose</li>
+    <li><input type="checkbox" checked> <code>README.md</code> covers prerequisites, install, usage, customization, and agent setup for humans</li>
+    <li><input type="checkbox" checked> End-to-end bootstrap into a scratch repo: all 7 scripts exercise correctly, all validations pass</li>
+    <li><input type="checkbox" checked> <code>mark-tasks-complete.mjs</code> auto-sets <code>data-status="completed"</code> when all tasks checked; reverting uncheck reverts status</li>
+    <li><input type="checkbox" checked> <code>serve.mjs</code> serves all bootstrapped pages with correct MIME types</li>
   </ul>
 </section>
 

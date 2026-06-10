@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: MCP-B Daemon Containerization — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: MCP-B Daemon Containerization</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Containerize the <code>@jason.today/webmcp</code> WebSocket daemon as a Docker service and integrate it into the <code>caroline-app</code> deployment stack. The daemon accepts WebSocket connections from the browser widget and exposes an MCP endpoint for the agentic harness.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The <code>@jason.today/webmcp</code> package provides a local WebSocket server that:</p>
+  <ol>
+    <li>Listens for browser widget connections on <code>/register</code> and per-domain channels</li>
+    <li>Exposes an MCP endpoint on <code>/mcp</code> for agentic harnesses (Claude Desktop, Cursor, Cline, or our own MCP client)</li>
+    <li>Manages registration tokens and session tokens for secure browser-agent bridging</li>
+    <li>Auto-generates server configuration in <code>~/.webmcp/</code> (config file, server token, authorized tokens)</li>
+  </ol>
+
+  <p>For Caroline's deployment, this daemon must run as a containerized service alongside the existing stack (postgres, redis, backend, distiller, audio-worker, web). The daemon's WebSocket port must be exposed to the host so the browser widget at <code>localhost:5050</code> can connect to it at <code>ws://localhost:9020</code>.</p>
+
+  <p>The package's dependency on <code>@modelcontextprotocol/sdk</code> and <code>ws</code> (WebSocket) is bundled — the Docker image is self-contained. The daemon stores token state on disk; a Docker volume preserves this across restarts.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create <code>apps/mcp-bridge/Dockerfile</code> — Node.js 22 Alpine image running the webmcp daemon in foreground mode</li>
+      <li>Add <code>mcp-bridge</code> service to <code>docker-compose.yml</code> — port 9020 exposed to host, connected to <code>caroline-app</code> network</li>
+      <li>Add <code>@jason.today/webmcp</code> as a root dev dependency in <code>package.json</code></li>
+      <li>Ensure the daemon starts with the full stack: <code>docker compose up -d --build</code></li>
+      <li>Verify the daemon's WebSocket endpoint is reachable from the host browser</li>
+      <li>Verify the widget can complete the registration handshake (token paste → connect → session established)</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Automated token injection for playbook runs — Sprint 2</li>
+      <li>MCP client integration — Sprint 2</li>
+      <li>Production hardening (TLS, rate limiting, auth bypass prevention) — the webmcp daemon is dev/internal only</li>
+      <li>Kubernetes manifests — the daemon follows the same Docker Compose pattern as the rest of the stack</li>
+      <li>Observability integration (Loki, Mimir) — the daemon is a local bridge, not a production service</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Docker Image</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create Dockerfile for webmcp daemon</strong>
+        <data data-files="apps/mcp-bridge/Dockerfile"></data>
+        <p>Create a minimal Dockerfile at <code>apps/mcp-bridge/Dockerfile</code>:</p>
+        <ul>
+          <li>Base: <code>node:22-alpine</code></li>
+          <li>Install <code>@jason.today/webmcp@latest</code> globally via npm</li>
+          <li>Create a <code>/data</code> volume mount point for persistent token storage</li>
+          <li>Set <code>WEBMCP_PORT=9020</code> and <code>WEBMCP_DATA_DIR=/data</code> environment variables</li>
+          <li>Entrypoint: <code>npx @jason.today/webmcp --foreground</code> (runs the WebSocket server in foreground, no fork/daemonize)</li>
+          <li>Expose port 9020</li>
+        </ul>
+        <p>The <code>--foreground</code> flag keeps the process in the foreground (critical for Docker — a daemonized process would exit immediately and the container would stop).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Docker Compose Integration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add mcp-bridge service to docker-compose.yml</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Add the following service definition to the existing <code>docker-compose.yml</code>:</p>
+        <ul>
+          <li>Service name: <code>mcp-bridge</code></li>
+          <li>Build context: <code>apps/mcp-bridge</code></li>
+          <li>Port mapping: <code>${MCP_BRIDGE_HOST_PORT:-9020}:9020</code></li>
+          <li>Volume: <code>mcp_bridge_data:/data</code> (persists tokens across restarts)</li>
+          <li>Network: <code>caroline-app</code> (internal Docker network)</li>
+          <li>No dependency on other services (standalone bridge)</li>
+          <li>Environment: <code>WEBMCP_PORT=9020</code></li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add volume and port variable to .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Add <code>MCP_BRIDGE_HOST_PORT=9020</code> to <code>.env.example</code> alongside the other host port variables. Add <code>mcp_bridge_data</code> to the volumes section.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Dependency &amp; Scripts</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add @jason.today/webmcp as dev dependency</strong>
+        <data data-files="package.json"></data>
+        <p>Run <code>pnpm add -D -w @jason.today/webmcp</code> at the repo root. This makes the package available for the MCP client (Sprint 2) and keeps it in the lockfile for reproducible builds.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Build and start the mcp-bridge container</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Run <code>docker compose up -d --build mcp-bridge</code>. Verify the container starts without errors and the WebSocket server is listening on port 9020.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Verify WebSocket endpoint is reachable</strong>
+        <data data-files=""></data>
+        <p>From the host: <code>curl -s http://localhost:9020/</code> should return a response (the webmcp server returns an HTTP upgrade response or an error for non-WebSocket requests). Verify the daemon logs show it started successfully.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Verify widget registration handshake</strong>
+        <data data-files="apps/web/public/webmcp.js apps/mcp-bridge/Dockerfile"></data>
+        <p>Manual test:</p>
+        <ol>
+          <li>Generate a registration token: <code>npx @jason.today/webmcp --new</code></li>
+          <li>Open <code>http://localhost:5050</code> in Chrome</li>
+          <li>Click the blue WebMCP widget square → expand → paste token → click Connect</li>
+          <li>Verify the status shows "Connected" and registered tools appear in the widget</li>
+        </ol>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>WebSocket server</td><td><code>@jason.today/webmcp</code> (Node.js, ws library)</td></tr>
+      <tr><td>MCP protocol</td><td><code>@modelcontextprotocol/sdk</code> (stdlib transport)</td></tr>
+      <tr><td>Container</td><td>Docker, Node 22 Alpine</td></tr>
+      <tr><td>Orchestration</td><td>Docker Compose (caroline-app project)</td></tr>
+      <tr><td>Token storage</td><td>Docker named volume (<code>mcp_bridge_data</code>)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>docker compose up -d --build mcp-bridge</code> starts without errors</span>
+      <code>docker compose -p caroline-app logs mcp-bridge</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>WebSocket server listens on port 9020</span>
+      <code>curl -s http://localhost:9020/ 2>&1</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Widget connects and shows tools (manual browser test)</span>
+      <code># Open localhost:5050, generate token, paste, connect</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm test</code> passes with zero regressions</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: MCP-B Daemon Containerization</span>
+</nav>
+
+</article>
+
+</body>
+</html>

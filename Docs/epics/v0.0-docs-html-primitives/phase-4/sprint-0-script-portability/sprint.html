@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Script Portability — Phase 4 — v0.0 Docs HTML Primitives</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.0-docs-html-primitives" data-phase="4" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Script Portability</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phases 0–3</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Generalize two scripts that currently assume they run inside the Caroline monorepo so they work in any repo context. Every other script is already portable by design.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Phases 0–3 built a fully functional docs system inside Caroline. All 8 scripts were designed as standalone ESM with no Caroline dependencies — but two have subtle assumptions baked in:</p>
+
+  <ol>
+    <li><strong><code>generate-index.mjs</code></strong> hardcodes <code>"Caroline Documentation"</code> as the root index title (line 160). In a different repo, that title is wrong.</li>
+    <li><strong><code>check-doc-drift.mjs</code></strong> finds the repo root by walking up from <code>Docs/</code> looking for <code>pnpm-workspace.yaml</code> (line 15–24). Any repo without that file will get <code>null</code> — and all file existence checks will fail. It also only validates <code>pnpm</code> commands in the verification section.</li>
+  </ol>
+
+  <p>Both fixes are mechanical and isolated. No changes to the semantic schema, templates, or other scripts.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Make <code>generate-index.mjs</code> title configurable via env var, config file, and repo-name fallback</li>
+      <li>Generalize <code>check-doc-drift.mjs</code> repo-root detection to work without <code>pnpm-workspace.yaml</code></li>
+      <li>Add <code>--repo-root</code> flag to <code>check-doc-drift.mjs</code> for explicit override</li>
+      <li>Extend <code>check-doc-drift.mjs</code> test-command validation to handle <code>npm</code>, <code>yarn</code>, and <code>bun</code> in addition to <code>pnpm</code></li>
+      <li>Verify all scripts and tests still pass in Caroline after changes</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Changes to any other script — the remaining 6 scripts are already fully portable</li>
+      <li>Template changes — templates don't contain repo-specific logic</li>
+      <li>CSS changes — the CSS is repo-agnostic</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. generate-index.mjs Title Parameterization</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Implement configurable title resolution</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Replace the hardcoded <code>"Caroline Documentation"</code> string in <code>buildRootIndex()</code> with a resolution function:</p>
+        <ol>
+          <li>Check <code>DOCS_TITLE</code> environment variable</li>
+          <li>Check for <code>.spiderweb.json</code> in repo root (field: <code>title</code>)</li>
+          <li>Fall back to the repo root directory basename (e.g., <code>"my-project"</code>)</li>
+          <li>Final fallback: <code>"Documentation"</code></li>
+        </ol>
+        <p>The title appears in the <code>&lt;title&gt;</code> element and the <code>&lt;h1&gt;</code> of the root index. Also update <code>buildRootIndex()</code> to accept a <code>title</code> parameter rather than hardcoding.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Plumb title through generateIndexes internals</strong>
+        <data data-files="Docs/scripts/generate-index.mjs"></data>
+        <p>Pass the resolved title from the <code>generateIndexes()</code> entry point down through <code>buildRootIndex()</code>. No other index builders (epic-index, phase-index) use the title — they derive their titles from epic/phase names which are read from the filesystem.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. check-doc-drift.mjs Repo-Root Generalization</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Generalize findRepoRoot()</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Replace the <code>pnpm-workspace.yaml</code>-only detection with a priority list:</p>
+        <ol>
+          <li><code>--repo-root</code> CLI flag (explicit override)</li>
+          <li><code>SPIDERWEB_REPO_ROOT</code> environment variable</li>
+          <li>Walk up from <code>Docs/</code> until finding <code>.git/</code></li>
+          <li>Walk up from <code>Docs/</code> until finding <code>package.json</code></li>
+          <li>Return <code>null</code> (same as before — caller already handles <code>null</code>)</li>
+        </ol>
+        <p>Also add an optional <code>repoRoot</code> parameter to the <code>checkDocDrift()</code> export for programmatic use.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Generalize test-command validation beyond pnpm</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>The <code>resolveTestCommands()</code> function validates <code>pnpm --filter</code> commands by checking <code>package.json:scripts</code>. Extend this to recognize and validate:</p>
+        <ul>
+          <li><code>npm run &lt;script&gt;</code> — check the nearest <code>package.json</code> from the statement's working directory</li>
+          <li><code>yarn &lt;script&gt;</code> — same pattern</li>
+          <li><code>bun run &lt;script&gt;</code> — same pattern</li>
+          <li><code>pnpm &lt;script&gt;</code> (without <code>--filter</code>) — check root <code>package.json</code></li>
+        </ul>
+        <p>Keep the existing <code>pnpm --filter @scope/name &lt;script&gt;</code> logic but make the package-directory resolution also search <code>apps/</code> and <code>packages/</code> (already present) plus a single-package root (for non-monorepo repos).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add --repo-root CLI flag</strong>
+        <data data-files="Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Parse <code>--repo-root &lt;path&gt;</code> from CLI args and pass it to <code>checkDocDrift()</code> as <code>opts.repoRoot</code>. The flag takes precedence over environment variable and auto-detection.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Regression Guard</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Verify all scripts still work in Caroline</strong>
+        <data data-files="Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Run the full Caroline CI suite: <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test</code>. All must pass. Run the doc scripts directly:</p>
+        <ul>
+          <li><code>node Docs/scripts/generate-index.mjs --dry-run</code> — reports the correct number of epics/phases</li>
+          <li><code>node Docs/scripts/check-doc-drift.mjs</code> — produces the same output as before (no new false positives)</li>
+          <li><code>node Docs/scripts/validate-docs.mjs</code> — zero violations</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime</td><td>Node.js 20+ (ESM, <code>.mjs</code>)</td></tr>
+      <tr><td>DOM parsing</td><td><code>linkedom</code></td></tr>
+      <tr><td>File I/O</td><td><code>node:fs/promises</code>, <code>node:path</code></td></tr>
+      <tr><td>Testing</td><td>Vitest</td></tr>
+      <tr><td>Config file</td><td><code>.spiderweb.json</code> (JSON, optional)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>generate-index.mjs</code> reads title from <code>DOCS_TITLE=MyProject</code> env var</span>
+      <code>DOCS_TITLE=TestProject node Docs/scripts/generate-index.mjs --dry-run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>generate-index.mjs</code> falls back to repo dir name when no env/config set</span>
+      <code>node Docs/scripts/generate-index.mjs --dry-run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>check-doc-drift.mjs</code> finds repo root via <code>.git/</code> detection</span>
+      <code>node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>check-doc-drift.mjs --repo-root /path/to/repo</code> accepts explicit override</span>
+      <code>node Docs/scripts/check-doc-drift.mjs --repo-root /tmp/test</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>check-doc-drift.mjs</code> validates <code>npm run test</code>, <code>yarn test</code>, <code>bun run test</code> commands (not just <code>pnpm</code>)</span>
+      <code>npx vitest run Docs/scripts/check-doc-drift.test.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All existing tests pass with no regressions</span>
+      <code>pnpm test</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm lint</code> and <code>pnpm typecheck</code> pass</span>
+      <code>pnpm build</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>validate-docs.mjs</code> reports zero violations</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.0 Docs HTML Primitives</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Script Portability</span>
+</nav>
+
+</article>
+
+</body>
+</html>

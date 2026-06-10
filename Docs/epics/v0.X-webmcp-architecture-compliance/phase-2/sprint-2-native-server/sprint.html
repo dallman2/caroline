@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Local Relay Integration & MCP Client Rewrite — Phase 2 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="2" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Local Relay Integration &amp; MCP Client Rewrite</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Embed the MCP-B local relay (<code>@mcp-b/webmcp-local-relay</code> + <code>embed.js</code>) into Caroline's frontend and containerize the relay as a Docker service. Rewrite <code>mcp-client.mjs</code> to communicate over stdio MCP — the standard MCP transport — replacing the abandoned <code>@jason.today/webmcp</code> daemon with the production-grade MCP-B local relay.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The MCP-B local relay avoids the Chrome Extension dependency entirely. It is a two-component architecture:</p>
+
+  <ol>
+    <li><strong>embed.js:</strong> Loaded in the web page (NPM import or script tag). Establishes a WebSocket from the browser to the relay. Auto-discovers <code>document.modelContext</code> tools and bridges them to the relay. Fails silently if the relay is unreachable — no error, no impact.</li>
+    <li><strong>webmcp-local-relay:</strong> A standalone MCP server. Accepts WebSocket connections from the browser embed on a configurable port, and speaks stdio MCP (standard JSON-RPC 2.0) for client communication.</li>
+  </ol>
+
+  <pre>Browser (localhost:5050) ──WS──▶ Docker Container (mcp-bridge:RELAY_PORT)
+    embed.js                         │
+                                     │ stdio MCP (JSON-RPC 2.0)
+                                     ▼
+                              MCP Client (mcp-client.mjs)
+                              via docker compose exec -T</pre>
+
+  <p>This is the simplest compliant approach. No Chrome Web Store dependency, no browser lock-in, no external extension to install. The relay is <code>@mcp-b/webmcp-local-relay@3.0.0</code> — same v3 family as our polyfill. The embed works in any browser. The stdio transport is the standard MCP transport — the same one Claude Desktop and Cursor use.</p>
+
+  <p>The existing <code>mcp-client.mjs</code> (from Phase 0 Sprint 2) uses HTTP POST <code>fetch()</code>. The rewrite switches to stdio transport: spawn the relay as a child process (local dev) or pipe JSON-RPC over stdin to the Docker container (deployment). Same JSON-RPC 2.0 protocol — only the transport changes.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>embed.js</code> to the frontend via dynamic import in <code>main.tsx</code> — the embed establishes a WebSocket to the local relay and auto-publishes all <code>document.modelContext</code> tools</li>
+      <li>Add <code>@mcp-b/webmcp-local-relay</code> as a web package dependency (provides the embed module at runtime)</li>
+      <li>Create <code>apps/mcp-bridge/Dockerfile</code> — Node 22 Alpine, global install of <code>@mcp-b/webmcp-local-relay</code>, expose WS bridge port</li>
+      <li>Add <code>mcp-bridge</code> service to <code>docker-compose.yml</code> (WS port exposed, volume, caroline-app network, <code>stdin_open: true</code> for MCP piping)</li>
+      <li>Add <code>MCP_BRIDGE_HOST_PORT</code> to <code>.env.example</code></li>
+      <li>Rewrite <code>apps/web/e2e/mcp-client.mjs</code> for stdio MCP transport — spawn relay as child process (local) or pipe via <code>docker compose exec -T</code> (Docker)</li>
+      <li>Verify the relay starts, embed connects, <code>tools/list</code> discovers tools, <code>tools/call</code> executes through the full stack</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Chrome Extension installation or configuration — not needed for relay approach</li>
+      <li>Chrome-specific features (profile automation, runtime messaging) — relay works in any browser</li>
+      <li>Streamable HTTP MCP transport — relay uses stdio (the standard MCP transport)</li>
+      <li>Multi-tab MCP client support — single tab at a time</li>
+      <li>Production hardening (TLS, rate limiting) — the relay is dev/internal only</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Frontend embed</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add @mcp-b/webmcp-local-relay as web package dependency</strong>
+        <data data-files="apps/web/package.json"></data>
+        <p>Run <code>pnpm --filter @caroline/web add @mcp-b/webmcp-local-relay</code>. This provides the embed module at runtime. Keep as a regular dependency (needed for the embed import in main.tsx). Verify no transitive dependency issues — the relay has only 3 direct deps and is ESM-only.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add embed.js dynamic import to main.tsx</strong>
+        <data data-files="apps/web/src/main.tsx"></data>
+        <p>Add a dynamic import in main.tsx, guarded behind an env flag:</p>
+        <pre>if (import.meta.env.VITE_ENABLE_WEBMCP === 'true') {
+  await import('@mcp-b/webmcp-local-relay/browser/embed');
+}</pre>
+        <p>The embed establishes a WebSocket connection to <code>ws://localhost:&lt;MCP_BRIDGE_HOST_PORT&gt;</code> and auto-publishes all <code>document.modelContext</code> tools to the relay. If the relay isn't running, the embed fails silently — no console error, no broken page.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Docker container</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create Dockerfile for webmcp-local-relay</strong>
+        <data data-files="apps/mcp-bridge/Dockerfile"></data>
+        <p>Create a minimal Dockerfile at <code>apps/mcp-bridge/Dockerfile</code>:</p>
+        <ul>
+          <li>Base: <code>node:22-alpine</code></li>
+          <li>Install <code>@mcp-b/webmcp-local-relay@latest</code> globally via npm</li>
+          <li>Set <code>HOME=/data</code> for persistent config</li>
+          <li>Expose the relay's WebSocket bridge port (default discovered during implementation)</li>
+          <li>CMD: <code>["webmcp-local-relay", "--port", "RELAY_PORT", "--host", "0.0.0.0"]</code> — runs the relay in foreground with a fixed WS port and binds to all interfaces for Docker accessibility</li>
+        </ul>
+        <p>The relay starts a WebSocket server on the specified port (for the browser embed) and a stdio MCP server (for client communication). In Docker, stdin/stdout is used for MCP piping via <code>docker compose exec -T</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add mcp-bridge service to docker-compose.yml</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Add the <code>mcp-bridge</code> service:</p>
+        <ul>
+          <li>Service name: <code>mcp-bridge</code></li>
+          <li>Build context: <code>apps/mcp-bridge</code></li>
+          <li>Port mapping: <code>${MCP_BRIDGE_HOST_PORT:-RELAY_PORT}:RELAY_PORT</code></li>
+          <li>Volume: <code>mcp_bridge_data:/data</code></li>
+          <li>Network: <code>caroline-app</code></li>
+          <li><code>stdin_open: true</code> — required for <code>docker compose exec -T</code> MCP piping</li>
+          <li>No dependency on other services</li>
+        </ul>
+        <p>Also restore the <code>mcp_bridge_data</code> named volume.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add MCP_BRIDGE_HOST_PORT to .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Add <code>MCP_BRIDGE_HOST_PORT=RELAY_PORT</code> back to <code>.env.example</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Build, start, and verify the relay container</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Run <code>docker compose up -d --build mcp-bridge</code>. Check logs for the relay startup message. Verify the embed can connect: open <code>localhost:5050</code>, check relay logs for a new WebSocket connection.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. MCP Client Rewrite</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Rewrite mcp-client.mjs for stdio MCP transport</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>Replace the HTTP <code>fetch()</code> based client with a stdio-based implementation:</p>
+        <ol>
+          <li><strong>Local dev mode:</strong> Spawn <code>npx @mcp-b/webmcp-local-relay</code> as a child process (<code>child_process.spawn</code>). Write JSON-RPC to stdin, read from stdout, one JSON message per line.</li>
+          <li><strong>Docker mode:</strong> Pipe stdin via <code>docker compose exec -T mcp-bridge webmcp-local-relay</code>. This connects the host's stdin/stdout to the container's relay process.</li>
+          <li><strong>Protocol:</strong> Standard JSON-RPC 2.0 — <code>initialize</code>, <code>tools/list</code>, <code>tools/call</code>. Keep the same CLI interface.</li>
+          <li><strong>Keep <code>--port</code> and <code>--host</code> flags:</strong> configure the relay's WS bridge port (for the embed).</li>
+          <li><strong>Timeout:</strong> 30s default for tool calls, 10s for list/initialize.</li>
+        </ol>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify tools/list via relay</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <p>With the relay container running and Caroline open at <code>localhost:5050</code> (embed connected):</p>
+        <code>node apps/web/e2e/mcp-client.mjs tools/list --port RELAY_PORT</code>
+        <p>Expected: JSON array of tools — at least 4 on dashboard, at least 24 in a lobby. Each tool has name, description, inputSchema.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Verify tools/call executes through the full relay stack</strong>
+        <data data-files="apps/web/e2e/mcp-client.mjs"></data>
+        <code>node apps/web/e2e/mcp-client.mjs tools/call get_lobby_state '{}' --port RELAY_PORT</code>
+        <p>Expected: JSON object with <code>id</code>, <code>name</code>, <code>participantCount</code>. Validates: MCP client → relay (stdio) → embed (WS) → <code>document.modelContext</code> → execute callback → response.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Relay server</td><td><code>@mcp-b/webmcp-local-relay@3.0.0</code> — WS bridge + stdio MCP server</td></tr>
+      <tr><td>Browser embed</td><td><code>embed.js</code> — WebSocket client, auto-publishes <code>document.modelContext</code> tools</td></tr>
+      <tr><td>MCP transport</td><td>Stdio (JSON-RPC 2.0 over stdin/stdout) — standard MCP transport</td></tr>
+      <tr><td>Browser bridge</td><td>WebSocket (from embed.js to relay container)</td></tr>
+      <tr><td>Container</td><td>Docker, Node 22 Alpine</td></tr>
+      <tr><td>Orchestration</td><td>Docker Compose (caroline-app project)</td></tr>
+      <tr><td>MCP client</td><td><code>apps/web/e2e/mcp-client.mjs</code> — zero-dependency Node.js CLI, stdio transport</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>docker compose up -d --build mcp-bridge</code> starts without errors</span>
+      <code>docker compose -p caroline-app logs mcp-bridge</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Relay WS bridge listens and embed connects from browser</span>
+      <code># Open localhost:5050, check relay logs for WebSocket connection</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>node mcp-client.mjs initialize --port RELAY_PORT</code> returns server capabilities</span>
+      <code>node apps/web/e2e/mcp-client.mjs initialize --port RELAY_PORT | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('serverInfo',{}).get('name','FAIL'))"</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>node mcp-client.mjs tools/list --port RELAY_PORT</code> returns a JSON array of tools</span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/list --port RELAY_PORT | python3 -c "import sys,json; tools=json.load(sys.stdin).get('tools',[]); print(f'{len(tools)} tools')"</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>node mcp-client.mjs tools/call</code> executes a tool and returns structured result through the full relay stack</span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/call get_lobby_state '{}' --port RELAY_PORT</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm test</code> (web) passes with zero regressions</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span><code>pnpm lint</code> passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Local Relay Integration &amp; MCP Client Rewrite</span>
+</nav>
+
+</article>
+
+</body>
+</html>

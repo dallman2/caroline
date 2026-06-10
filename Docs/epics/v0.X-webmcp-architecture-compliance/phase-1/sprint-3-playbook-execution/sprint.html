@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Playbook Execution &amp; Verification — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="3" data-status="planned">
+
+<header>
+  <h1>Sprint 3: Playbook Execution &amp; Verification</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Execute the full WebMCP test playbook battery against the deployed Caroline stack through the compliant three-layer architecture (Layer A: frontend polyfill → Layer B: webmcp.js bridge → Layer C: MCP client). Cold-run the golden-path and multi-participant playbooks end-to-end, update the playbook-runner skill with the new token-based connection flow, and close the Phase 0 acceptance criterion gap.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>This is the capstone sprint for Phase 1. After Sprints 0-2 build the bridge infrastructure, Sprint 3 validates that the entire three-layer stack works end-to-end. This directly addresses the gap in Phase 0's acceptance criteria: "Golden-path and multi-participant playbooks execute successfully through the compliant stack" was marked complete based on Vitest fallback only — with the bridge now available, we can run them against the live system.</p>
+
+  <p>The playbook execution follows the protocol documented in <code>.opencode/skills/playbook-runner/SKILL.md</code>:</p>
+  <ol>
+    <li>Read the HTML playbook (<code>data-intent</code>, <code>data-expect</code>, <code>data-poll</code>)</li>
+    <li>Discover tools via <code>tools/list</code> over MCP</li>
+    <li>Map intents to tools</li>
+    <li>Execute via <code>tools/call</code></li>
+    <li>Validate responses against expected values</li>
+    <li>Poll async tools (transcript, canvas) on configured intervals</li>
+  </ol>
+
+  <p>Two execution modes are supported:</p>
+  <ol>
+    <li><strong>Via MCP bridge (this sprint):</strong> Daemon running, browser connected, MCP client issuing stdio JSON-RPC. Tests the full compliant stack.</li>
+    <li><strong>Via Vitest fallback (unchanged):</strong> Direct polyfill calls in jsdom. Validates Layer A correctness. CI-friendly, no bridge required.</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Update <code>.opencode/skills/playbook-runner/SKILL.md</code> — document the token-based connection flow, MCP client commands, and two-mode execution (bridge + fallback)</li>
+      <li>Cold-run golden-path playbook (7 steps): authenticate → create lobby → verify panels → toggle video → capture audio → poll transcript → poll canvas shapes</li>
+      <li>Cold-run multi-participant playbook (13 steps): User A setup → User B join → both speak → cross-validate transcripts and canvas</li>
+      <li>Cold-run remaining 6 playbooks (auth-session, lobby-lifecycle, canvas-ops, media-controls, transcription, settings-debug) via MCP bridge</li>
+      <li>Verify all 29 tools are discoverable with correct input/output schemas</li>
+      <li>Verify the 4 debug tools are visible in the full tool list (they are registered with webmcp.js per Sprint 0 decision)</li>
+      <li>Update <code>Docs/architecture/webmcp-architecture.html</code> — note the actual MCP-B bridge used (<code>@jason.today/webmcp</code>) and the migration path to W3C MCP-B extension</li>
+      <li>Update the epic overview and Sprint 3 (Phase 0) to note the gap closure</li>
+      <li>Run doc toolchain: validate-docs, generate-index, check-doc-drift</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Performance benchmarking or load testing</li>
+      <li>CI/CD pipeline integration for MCP bridge tests (Vitest fallback is the CI path)</li>
+      <li>New WebMCP tools or behavioral changes</li>
+      <li>W3C MCP-B extension migration — deferred until that extension is released</li>
+      <li>Backend MCP integration (SSE-based agent protocol) — separate concern</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Skill Update</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Update playbook-runner SKILL.md with token flow and MCP client commands</strong>
+        <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
+        <p>Add/update sections:</p>
+        <ul>
+          <li><strong>Prerequisites:</strong> Verify the webmcp daemon is running (<code>docker compose ps mcp-bridge</code>), the browser has the Caroline page loaded</li>
+          <li><strong>Token injection:</strong> Run <code>node apps/web/e2e/inject-token.mjs --port 9020</code> to generate a token, paste the sessionStorage snippet into the browser console, reload the page. The widget auto-connects.</li>
+          <li><strong>MCP client:</strong> Run <code>node apps/web/e2e/mcp-client.mjs initialize --port 9020</code> to connect, then <code>tools/list</code> and <code>tools/call</code> as before</li>
+          <li><strong>Two-mode execution:</strong> Document both the MCP bridge path (this sprint) and the Vitest fallback path (Phase 0 Sprint 3)</li>
+          <li><strong>Tool mapping:</strong> Same intent-to-tool LLM reasoning as before — unchanged</li>
+          <li><strong>Timing expectations:</strong> Update for MCP round-trip latency (~50ms per tools/call for simple tools, transcription/canvas polling times unchanged)</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Golden-Path Playbook</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Cold-run golden-path playbook via MCP bridge</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
+        <p>Execute all 7 steps against the deployed stack:</p>
+        <ol>
+          <li>Authenticate (already done — human user logged in via Google OAuth)</li>
+          <li>Create lobby named "Compliance Test" — verify id and name in response</li>
+          <li>Get panel state — verify Participants (1) left, Transcript right</li>
+          <li>Toggle video — verify active: true</li>
+          <li>Capture audio from /test-assets/golden-path.wav — verify success: true</li>
+          <li>Poll transcript (2s interval, 60s timeout) — verify entries > 0</li>
+          <li>Poll canvas shapes (3s interval, 120s timeout) — verify shapes > 0 (distiller creates them)</li>
+        </ol>
+        <p>Steps 6-7 require the full AssemblyAI → Redis → distiller pipeline to be operational. If distiller/AssemblyAI is unavailable (e.g., API key not configured), these steps are skipped with a note.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Multi-Participant Playbook</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Cold-run multi-participant playbook via MCP bridge</strong>
+        <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
+        <p>Execute the 13-step two-user collaboration playbook:</p>
+        <ol>
+          <li>User A creates lobby → verify 1 participant</li>
+          <li>User A enables video</li>
+          <li>User A captures audio</li>
+          <li>User B opens separate browser context, authenticates</li>
+          <li>User B joins User A's lobby</li>
+          <li>User B verifies 2 participants in panel</li>
+          <li>User B enables video</li>
+          <li>User B captures audio</li>
+          <li>Cross-validate: transcript has entries from both speakers</li>
+          <li>Cross-validate: canvas has shapes from both participants</li>
+          <li>Cross-validate: participants panel shows 2</li>
+        </ol>
+        <p>Note: Multi-participant requires two separate browser contexts (Chrome profiles or incognito windows) with separate sessionStorage. The MCP client supports only a single connection at a time — use two separate client instances or sequential execution with context switches.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Remaining Playbooks</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Cold-run remaining 6 playbooks via MCP bridge</strong>
+        <data data-files="Docs/playbooks/"></data>
+        <p>Execute auth-session, lobby-lifecycle, canvas-ops, media-controls, transcription, and settings-debug playbooks. Verify all tool contracts match expectations. These 6 playbooks exercise the full 29-tool surface, including declarative forms (authenticate), debug tools (settings-debug), and media control state machines (media-controls).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Documentation &amp; Cleanup</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Update webmcp-architecture.html with actual bridge used</strong>
+        <data data-files="Docs/architecture/webmcp-architecture.html"></data>
+        <p>Update the Layer B section to document:</p>
+        <ul>
+          <li>The actual bridge in use: <code>@jason.today/webmcp</code> + <code>webmcp.js</code> widget (reference implementation, not W3C compliant)</li>
+          <li>The security model: token-based human consent via widget, session tokens scoped per domain</li>
+          <li>Migration path: replace with W3C MCP-B extension when available — our <code>navigator.modelContext</code> polyfill is already compatible</li>
+          <li>The dual-registration pattern: tools registered with both <code>navigator.modelContext</code> (W3C API) and <code>window.webmcp</code> (bridge widget)</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Update epic overview with Phase 1</strong>
+        <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/epic-overview.html"></data>
+        <p>Add Phase 1 to the phase structure table and update the acceptance criteria section to note the Phase 0 gap closure.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.3: Close Phase 0 Sprint 3 acceptance criterion gap</strong>
+        <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/sprint.html"></data>
+        <p>The Phase 0 Sprint 3 verification item "Golden-path and multi-participant playbooks execute successfully through the compliant stack" was previously satisfied only via Vitest fallback. Add a note cross-referencing Phase 1 Sprint 3 as the canonical bridge-based verification. The acceptance criterion is now truly met — both paths (bridge and fallback) are verified.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.4: Run doc toolchain</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Validate all documentation, regenerate index pages, check for drift. All three scripts must pass clean.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Playbook execution</td><td>MCP bridge (stdio JSON-RPC) OR Vitest playbook runner (fallback)</td></tr>
+      <tr><td>Tool discovery</td><td>MCP <code>tools/list</code> via <code>mcp-client.mjs</code></td></tr>
+      <tr><td>Tool execution</td><td>MCP <code>tools/call</code> via <code>mcp-client.mjs</code></td></tr>
+      <tr><td>Polling</td><td>Shell loop with <code>mcp-client.mjs tools/call</code> + <code>sleep</code> + jq predicate</td></tr>
+      <tr><td>Schema validation</td><td><code>@caroline/shared TOOL_DEFINITIONS</code></td></tr>
+      <tr><td>Documentation</td><td>HTML with <code>data-*</code> attributes, doc toolchain</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Golden-path playbook cold run passes through MCP bridge (all steps that don't require AssemblyAI/distiller)</span>
+      <code># Manual execution via MCP client against deployed stack</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Multi-participant playbook cold run passes through MCP bridge (cross-validation steps)</span>
+      <code># Manual execution with two browser contexts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 6 remaining playbooks pass through MCP bridge</span>
+      <code># 6 playbooks × MCP bridge = 6 passes</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All 29 tools discoverable via <code>tools/list</code></span>
+      <code>node apps/web/e2e/mcp-client.mjs tools/list | python3 -c "import sys,json; t=json.load(sys.stdin).tools; print(len(t))" # → 29</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>SKILL.md documents both MCP bridge and Vitest fallback paths</span>
+      <code>grep -c "mcp-client.mjs\|inject-token.mjs\|Vitest fallback" .opencode/skills/playbook-runner/SKILL.md</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>webmcp-architecture.html updated with actual bridge and migration path</span>
+      <code>grep -c "@jason.today/webmcp\|migration path" Docs/architecture/webmcp-architecture.html</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Phase 0 Sprint 3 acceptance criterion gap documented as closed</span>
+      <code>grep "Phase 1" Docs/epics/v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/sprint.html</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes clean</span>
+      <code>node Docs/scripts/validate-docs.mjs && node Docs/scripts/generate-index.mjs && node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code>, <code>pnpm test</code>, <code>pnpm lint</code> all pass</span>
+      <code>pnpm typecheck && pnpm test:ci && pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-webmcp-architecture-compliance</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Playbook Execution &amp; Verification</span>
+</nav>
+
+</article>
+
+</body>
+</html>

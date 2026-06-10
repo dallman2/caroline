@@ -23,16 +23,16 @@ The system consists of three entirely separate layers. The Agentic Harness and t
 
 The frontend (e.g., React, Vue) is responsible for turning its UI state into an API surface.
 
-* **API Used:** navigator.modelContext.registerTool({ name, description, inputSchema, execute }).  
+* **API Used:** document.modelContext.registerTool({ name, description, inputSchema, execute }).  
 * **Stateful Lifecycle:** Tools must be registered dynamically. When a component mounts, register its tools. When it unmounts (or state invalidates the action), unregister the tools. Do not flood the context window with tools for hidden UI elements.  
 * **Execution:** The execute: async (params) callback receives a JSON payload, performs standard fetch() or axios calls to the Dockerized backend API (using existing user auth), and returns a structured JSON response.  
-* **Polyfills:** Because WebMCP is experimental, the frontend must safely polyfill or check if (window.navigator && window.navigator.modelContext) before execution to prevent crashes on unsupported browsers.
+* **Polyfills:** Because WebMCP is experimental, the frontend must safely polyfill or check if (window.document && window.document.modelContext) before execution to prevent crashes on unsupported browsers.
 
 ### **Layer B: The Extension Bridge (The Middleware)**
 
 Because an external terminal/Python agent cannot securely reach into a live Chrome tab, we rely on a standard open-source Bridge (such as MCP-B). **Do not build this; assume it is provided.**
 
-* **The Extension:** A browser extension sits in Chrome, reading navigator.modelContext and executing tools.  
+* **The Extension:** A browser extension (MCP-B, installed from Chrome Web Store) sits in Chrome, reading document.modelContext and executing tools.  
 * **The Server:** A lightweight local Stdio/SSE server runs on the host machine.  
 * **The Role:** The Bridge acts as a blind pipe. It passes JSON schemas out from the browser to the local server, and pipes JSON execution payloads from the local server back into the browser.
 

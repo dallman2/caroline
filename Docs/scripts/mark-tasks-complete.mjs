@@ -77,6 +77,15 @@ export async function markTasks(manifest, opts = {}) {
         article.setAttribute('data-status', 'completed');
         results.push({ doc: docRel, status: 'sprint_completed' });
       }
+    } else {
+      // Revert sprint status when unchecking if it was "completed"
+      const currentStatus = article.getAttribute('data-status');
+      if (currentStatus === 'completed') {
+        const allTasks = article.querySelectorAll('li[data-task-id] input[type="checkbox"]');
+        const hasAnyChecked = [...allTasks].some(cb => cb.hasAttribute('checked'));
+        article.setAttribute('data-status', hasAnyChecked ? 'active' : 'planned');
+        results.push({ doc: docRel, status: `sprint_reverted_to_${hasAnyChecked ? 'active' : 'planned'}` });
+      }
     }
 
     // Serialize back

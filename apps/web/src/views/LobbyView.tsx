@@ -144,6 +144,19 @@ export const LobbyView: React.FC = () => {
     ];
   }, [participants.length]);
 
+  const handleInitiateGlobalMute = useCallback(() => initiateMute() as Promise<unknown>, [initiateMute]);
+  const handleRequestUnmute = useCallback(() => requestUnmute() as Promise<unknown>, [requestUnmute]);
+  const handleConsent = useCallback(() => consent() as Promise<unknown>, [consent]);
+  const handleSetMode = useCallback((m: string) => setMode(m as 'per-mic' | 'shared-mic'), [setMode]);
+  const handleSetLanguage = useCallback((lang: string) => setLanguage(lang), [setLanguage]);
+  const handleSetColorMode = useCallback((m: string) => setColorMode(m as 'dark-whiteboard' | 'light-whiteboard' | 'dark-blackboard' | 'light-blackboard'), [setColorMode]);
+  const handleToggleSnip = useCallback(() => { toggleSnip(); return !snipMode; }, [toggleSnip, snipMode]);
+  const handleToggleVideo = useCallback(() => { toggleVideo(); return !isVideoOn; }, [toggleVideo, isVideoOn]);
+  const getDistillerActions = useCallback(() => distillerActions, [distillerActions]);
+  const getAutomergeState = useCallback(() => automergeState, [automergeState]);
+  const getDistillerQueue = useCallback(() => distillerQueue, [distillerQueue]);
+  const getLobbyMetrics = useCallback(() => lobbyMetrics, [lobbyMetrics]);
+
   useWebMCPTools({
     lobbyId,
     store,
@@ -151,20 +164,20 @@ export const LobbyView: React.FC = () => {
     isAudioMuted: isMuted,
     transcripts,
     onToggleMute: toggleMute,
-    onInitiateGlobalMute: () => initiateMute() as Promise<unknown>,
-    onRequestUnmute: () => requestUnmute() as Promise<unknown>,
-    onConsent: () => consent() as Promise<unknown>,
-    onSetMode: (m: string) => setMode(m as 'per-mic' | 'shared-mic'),
-    onSetLanguage: (lang: string) => setLanguage(lang),
-    onSetColorMode: (m: string) => setColorMode(m as 'dark-whiteboard' | 'light-whiteboard' | 'dark-blackboard' | 'light-blackboard'),
-    onToggleSnip: () => { toggleSnip(); return !snipMode; },
-    onToggleVideo: () => { toggleVideo(); return !isVideoOn; },
+    onInitiateGlobalMute: handleInitiateGlobalMute,
+    onRequestUnmute: handleRequestUnmute,
+    onConsent: handleConsent,
+    onSetMode: handleSetMode,
+    onSetLanguage: handleSetLanguage,
+    onSetColorMode: handleSetColorMode,
+    onToggleSnip: handleToggleSnip,
+    onToggleVideo: handleToggleVideo,
     panelStates: getPanelStates,
-    distillerActions: () => distillerActions,
+    distillerActions: getDistillerActions,
     editor,
-    automergeState: () => automergeState,
-    distillerQueue: () => distillerQueue,
-    lobbyMetrics: () => lobbyMetrics,
+    automergeState: getAutomergeState,
+    distillerQueue: getDistillerQueue,
+    lobbyMetrics: getLobbyMetrics,
     isDebug,
     videoState: useCallback(() => ({
       localCameraActive: videoStream !== null,

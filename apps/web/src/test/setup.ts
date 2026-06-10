@@ -44,9 +44,9 @@ if (typeof navigator !== 'undefined') {
   });
 }
 
-// Mock navigator.modelContext for WebMCP polyfill
-if (typeof navigator !== 'undefined') {
-  Object.defineProperty(navigator, 'modelContext', {
+// Mock document.modelContext for WebMCP polyfill (MCP-B uses document.modelContext as canonical)
+if (typeof document !== 'undefined') {
+  Object.defineProperty(document, 'modelContext', {
     value: undefined,
     configurable: true,
     writable: true,
