@@ -22,7 +22,7 @@ export function AudioDeviceProvider({ children }: { children: React.ReactNode })
   const [selectedDeviceId, setSelectedDeviceIdState] = useState<string>('');
   const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedVideoDeviceId, setSelectedVideoDeviceIdState] = useState<string>('');
-  const [isEnumerating, setIsEnumerating] = useState(true);
+  const [isEnumerating, setIsEnumerating] = useState(navigator.mediaDevices != null);
 
   const setSelectedDeviceId = useCallback((id: string) => {
     setSelectedDeviceIdState(id);
@@ -39,6 +39,8 @@ export function AudioDeviceProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const enumerate = useCallback(async () => {
+    // MediaDevices API unavailable in insecure contexts (non-HTTPS, non-localhost)
+    if (!navigator.mediaDevices) return;
     try {
       const allDevices = await navigator.mediaDevices.enumerateDevices();
       const audioInputs = allDevices.filter(d => d.kind === 'audioinput' && d.deviceId);
@@ -71,6 +73,9 @@ export function AudioDeviceProvider({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
+    // MediaDevices API unavailable in insecure contexts (non-HTTPS, non-localhost)
+    if (!navigator.mediaDevices) return;
+
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void enumerate();
 

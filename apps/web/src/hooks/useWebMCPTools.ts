@@ -43,6 +43,8 @@ interface WebMCPToolsOptions {
     remotePeers: Array<{ userId: string; hasVideoTrack: boolean }>;
   };
   onReplaceAudioTrack: (track: MediaStreamTrack | null) => boolean;
+  lobbyName: string;
+  participantCount: number;
 }
 
 function def(name: string): ToolDefinition {
@@ -76,6 +78,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     isDebug,
     videoState,
     onReplaceAudioTrack,
+    lobbyName,
+    participantCount,
   } = options;
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
@@ -90,8 +94,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         external: d.external,
         execute: () => ({
           id: lobbyId,
-          name: '',
-          participantCount: 0,
+          name: lobbyName,
+          participantCount,
           muted: muteStatus.muted,
         }),
       });
@@ -596,6 +600,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     onSetMode, onSetLanguage, onSetColorMode, onToggleSnip, onToggleVideo,
     panelStates, distillerActions,
     editor, automergeState, distillerQueue, lobbyMetrics, isDebug, videoState,
+    lobbyName, participantCount,
   ]);
 
   useEffect(() => {

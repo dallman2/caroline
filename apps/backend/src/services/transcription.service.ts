@@ -216,6 +216,17 @@ export class TranscriptionService {
         error: { message: error.message },
         extra: { producerId: producer.id, lobbyId }
       });
+      // Clean up the audio worker session that was already started
+      void this.workerClient('/transcribe/stop', {
+        method: 'POST',
+        params: {},
+        body: { producerId: producer.id }
+      }).catch(stopErr => {
+        logger.error('Failed to clean up audio worker after pipe setup failure', {
+          error: { message: stopErr instanceof Error ? stopErr.message : String(stopErr) },
+          extra: { producerId: producer.id }
+        });
+      });
     }
   }
 }

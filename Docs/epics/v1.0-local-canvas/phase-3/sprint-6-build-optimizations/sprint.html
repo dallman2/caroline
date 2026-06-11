@@ -21,6 +21,8 @@
 
 <section id="objective"><h2 id="objective">Objective</h2>
 <p>Reduce the full-stack build time and minimize Docker image sizes by optimizing the build context and isolating native module compilation.</p>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan</h2>
+<p>See the following sections for detailed execution.</p>
 </section><section id="context-optimization-dockerignore"><h2 id="context-optimization-dockerignore">1. Context Optimization (<code>.dockerignore</code>)</h2>
 <p>The Docker build context was reduced from ~25MB per service to &lt;1MB by implementing a global <code>.dockerignore</code> file. This prevents unnecessary files like <code>node_modules</code>, <code>.git</code>, and documentation from being sent to the Docker daemon.</p>
 <p><strong>Key exclusions:</strong></p>

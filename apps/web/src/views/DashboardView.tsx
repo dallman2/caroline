@@ -73,7 +73,7 @@ export const DashboardView: React.FC = () => {
       const newLobby = await AuthService.createLobby(newLobbyName.trim());
       if (newLobby) {
         setIsCreateDialogOpen(false);
-        navigate(`/lobby/${newLobby.id}`);
+        navigate(`/lobby/${newLobby.id}`, { state: { name: newLobby.name || newLobbyName } });
       }
     } catch (error) {
       console.error('Failed to create lobby:', error);

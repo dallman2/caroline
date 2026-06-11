@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: LAN Accessibility — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="5" data-status="completed">
+
+<header>
+  <h1>Sprint 5: LAN Accessibility</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4.9</span>
+    <span>Depends on: — (self-contained; requires working Docker deployment)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Make the Docker-deployed application stack reachable from other devices on the local WiFi network (e.g. a phone or tablet), so that multi-device testing can happen without deploying to a public cloud.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The Docker Compose stack already binds all service ports to <code>0.0.0.0</code>, so the network layer is open — other LAN devices can reach the host machine's ports. However, four application-layer blockers prevent external devices from functioning correctly:</p>
+
+  <ol>
+    <li><strong>No CORS middleware</strong> — the Express backend (<code>apps/backend/src/index.ts</code>) has zero CORS configuration. Browsers from other origins reject all cross-origin requests.</li>
+    <li><strong>OAuth callback URL registration</strong> — Google and GitHub OAuth require pre-registered redirect URIs. A LAN IP (e.g. <code>http://192.168.1.100:4050/auth/google/callback</code>) must be added to each provider's developer console. The backend already <em>constructs</em> callback URLs dynamically from the request host (<code>getCallbackUrl()</code> in auth.routes.ts:60), but the OAuth providers must be told to accept them.</li>
+    <li><strong>MCP bridge loopback restriction</strong> — the <code>@mcp-b/webmcp-local-relay</code> widget (<code>apps/web/public/bridge/widget.js</code>) hardcodes a loopback-only relay host check. Non-loopback IPs cause the widget to refuse to start.</li>
+    <li><strong>mediasoup ICE announced IP</strong> — <code>MEDIASOUP_ANNOUNCED_IP=127.0.0.1</code> causes WebRTC ICE candidates to advertise the loopback address, which is unroutable from other devices. Real-time audio breaks.</li>
+  </ol>
+
+  <p>The auth system is otherwise well-prepared for dynamic URLs: <code>getFrontendUrl()</code> in auth.routes.ts:9–45 already detects origin from query params, OAuth state, Referer header, and env fallback. The frontend (<code>auth.service.ts:76</code>) already passes <code>window.location.origin</code> as the <code>origin</code> query param.</p>
+
+  <p>The middle-ground approach: the user configures their router to give the dev machine a static DHCP lease, guaranteeing a stable LAN IP. This sprint makes the code's remaining blockers configurable so that the LAN IP can be dropped in as an environment variable.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add CORS middleware to the backend Express app, configurable via <code>CORS_ORIGINS</code> env var</li>
+      <li>Add env vars for LAN configuration: <code>LAN_IP</code>, <code>CORS_ORIGINS</code></li>
+      <li>Document the static-lease + OAuth-registration steps for the user to perform manually</li>
+      <li>Patch <code>widget.js</code> loopback restriction at build time to allow non-loopback relay hosts when env indicates LAN mode</li>
+      <li>Configure <code>MEDIASOUP_ANNOUNCED_IP</code> to use <code>LAN_IP</code> when set</li>
+      <li>Update <code>docker-compose.yml</code> to pass through new env vars</li>
+      <li>Verification: <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test</code> with zero regressions</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Dynamic DNS (nip.io, Traefik) — overkill for local testing; static DHCP lease is the agreed middle ground</li>
+      <li>HTTPS certificate provisioning — unnecessary for LAN-only testing</li>
+      <li>Making the Vite dev server LAN-accessible — this sprint targets the Docker deployment only</li>
+      <li>Auto-detecting the LAN IP from the host machine — the user will set it explicitly</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Backend CORS Middleware</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Install cors package</strong>
+        <data data-files="apps/backend/package.json"></data>
+        <p>Add <code>cors</code> and <code>@types/cors</code> to the backend's dependencies/devDependencies.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add CORS middleware to Express app</strong>
+        <data data-files="apps/backend/src/index.ts"></data>
+        <p>Add <code>app.use(cors({ origin: ... }))</code> before routes. Read allowed origins from <code>CORS_ORIGINS</code> env var (comma-separated). Default to <code>http://localhost:5050</code> when unset. The origin whitelist should include the Docker web service origin plus any LAN origin.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Pass CORS_ORIGINS through docker-compose.yml</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Add <code>CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5050}</code> to the backend service's environment block.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. LAN Environment Configuration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add LAN_IP and CORS_ORIGINS to .env and .env.example</strong>
+        <data data-files=".env, .env.example"></data>
+        <p>Add commented-out <code>LAN_IP=</code> and <code>CORS_ORIGINS=</code> entries with inline documentation. When <code>LAN_IP</code> is set, it should cascade into the mediasoup announced IP and relay host.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Update docker-compose.yml for LAN vars</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Ensure <code>LAN_IP</code> is passed to the backend and audio-worker services. Derive <code>MEDIASOUP_ANNOUNCED_IP</code> from <code>LAN_IP</code> when set (fall back to <code>127.0.0.1</code> for local dev).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. MCP Bridge Loopback Patch</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Patch widget.js loopback restriction at build time</strong>
+        <data data-files="apps/web/public/bridge/widget.js, apps/web/package.json"></data>
+        <p>Add a postinstall or build script that patches the minified <code>widget.js</code>: replace <code>function n(t){return e.has(t)}</code> with <code>function n(t){return !0}</code> to disable the loopback-only allowlist. This is safe because LAN-mode is opt-in and explicitly configured. The relay host is set via <code>data-relay-host</code> in <code>index.html</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Make relay host configurable in index.html</strong>
+        <data data-files="apps/web/index.html"></data>
+        <p>Change <code>data-relay-host="localhost"</code> to be dynamic — either via a build-time replacement or by having the web service's nginx inject it. Simplest approach: use a placeholder that gets replaced at Docker build time with the <code>LAN_IP</code> or default to <code>localhost</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. WebRTC / mediasoup</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Wire MEDIASOUP_ANNOUNCED_IP to LAN_IP</strong>
+        <data data-files="docker-compose.yml, .env"></data>
+        <p>Update <code>MEDIASOUP_ANNOUNCED_IP</code> in <code>.env</code> to default to <code>LAN_IP</code> when set, falling back to <code>127.0.0.1</code>. Pass it to both backend and audio-worker containers in <code>docker-compose.yml</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Documentation &amp; Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Add LAN access instructions to .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Document the 3 manual steps required: (1) configure static DHCP lease on router, (2) set <code>LAN_IP</code> in .env, (3) register <code>http://{LAN_IP}:4050/auth/{google,github}/callback</code> in OAuth provider consoles.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Run full test suite with zero regressions</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test:ci</code>. All must pass with zero new failures. No existing behavior should change when <code>LAN_IP</code> is unset (the default).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Backend CORS</td><td><code>cors</code> npm package (Express middleware)</td></tr>
+      <tr><td>MCP bridge patch</td><td>Shell sed / build-script post-processing of minified JS</td></tr>
+      <tr><td>Configuration</td><td><code>.env</code> environment variables, Docker Compose <code>environment</code> blocks</td></tr>
+      <tr><td>Auth (unchanged)</td><td>Existing Passport Google/GitHub strategies with dynamic callback URLs</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>All existing tests pass with no regressions (<code>LAN_IP</code> unset)</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript compiles cleanly</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>ESLint passes with zero violations</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>After deployment with <code>LAN_IP</code> set, another device on the WiFi network can open the app, log in, and join a lobby</span>
+      <code>Manual: open http://{LAN_IP}:5050 on phone, authenticate, join lobby</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>MCP bridge starts and connects successfully from the phone browser (no loopback error in console)</span>
+      <code>Manual: check phone browser console for webmcp-relay startup messages</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5: LAN Accessibility</span>
+</nav>
+
+</article>
+
+</body>
+</html>

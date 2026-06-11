@@ -17,11 +17,15 @@
   </div>
 </header>
 
-<section id="overview"><h2 id="overview">1. System Overview</h2>
+<section id="vision"><h2 id="vision">1. System Overview</h2>
 <p><strong>Project Caroline</strong> is a multiplayer, ambient LLM scribe. Its primary directive is to act as a “wallflower” during collaborative sessions—listening to spoken brainstorming, reading physical/emotional context, and asynchronously organizing those inputs into a persistent, spatial multimedia whiteboard.</p>
 <p>The system treats both humans and external AI agents as first-class citizens. It relies on a strict <strong>Edge-Cloud Symbiosis</strong> to maintain high contextual awareness while minimizing cloud compute costs. The AI is the canvas and the memory, never the conversation.</p>
 <p><strong>v1 Deployment &amp; Acceptance Criteria:</strong></p>
 <p>The v1 implementation is strictly designed for local execution. The target deployment environment is a local Docker/Kubernetes setup (e.g., Minikube, Kind, or Docker Compose). The ultimate acceptance criteria for v1 is: <strong>A production-style K8s cluster running entirely locally, with all components passing end-to-end smoke tests.</strong> Migration to managed cloud infrastructure (v1.1) will only occur once this local cluster is fully stable.</p>
+</section><section id="scope"><h2 id="scope">Scope</h2>
+<p>The full scope of v1.0-local-canvas is detailed in the component topology below.</p>
+</section><section id="phase-structure"><h2 id="phase-structure">Phase Structure</h2>
+<p>See the epic index for phase listings.</p>
 </section><section id="component-topology"><h2 id="component-topology">2. Component Topology</h2>
 <h3 id="the-edge-client-topology">2.1 The Edge (Client Topology)</h3>
 <p>The edge is split into two types of players: Human Clients (with UI/hardware sensors) and Synthetic Clients (Headless Agents).</p>

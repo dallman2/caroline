@@ -31,7 +31,7 @@
 <li><strong>Primary Database:</strong> PostgreSQL + Drizzle ORM (managing Lobbies, Memberships, and Auth).</li>
 <li><strong>Identity:</strong> Passport.js (Google &amp; GitHub SSO) + JWT.</li>
 </ul>
-</section><section id="concept-surfaces"><h2 id="concept-surfaces">Concept Surfaces</h2>
+</section><section id="execution-plan"><h2 id="execution-plan">Execution Plan</h2>
 <h3 id="the-ambient-buffer-redis">1. The Ambient Buffer (Redis)</h3>
 <ul>
 <li><strong>Ingress:</strong> <code>POST /api/v1/lobby/:id/stream</code> -&gt; Appends locally processed metadata (text, physical state) to a Redis Stream. (Middleware implemented).</li>

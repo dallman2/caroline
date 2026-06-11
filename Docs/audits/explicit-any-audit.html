@@ -18,7 +18,7 @@
 <p><strong>Date:</strong> Sunday, May 3, 2026
 <strong>Status:</strong> Audit Complete
 <strong>Total Occurrences:</strong> ~70</p>
-<section id="overview"><h2 id="overview">Overview</h2>
+<section id="summary"><h2 id="summary">Summary</h2>
 <p>This audit was performed to identify all instances of explicit <code>any</code> usage in the Project Caroline codebase. The goal is to transition towards a strictly typed system and eliminate the use of <code>any</code> where possible.</p>
 </section><section id="technical-constraint-note"><h2 id="technical-constraint-note">Technical Constraint Note</h2>
 <p>While the request was to enable this as a “warning” in <code>tsconfig.json</code>, the TypeScript compiler (<code>tsc</code>) currently does not support a native rule for forbidding the <em>explicit</em> use of the <code>any</code> keyword (it only handles <em>implicit</em> <code>any</code> via <code>noImplicitAny</code>). This check is typically the responsibility of a linter (e.g., ESLint). However, this audit provides a comprehensive list of all explicit <code>any</code> sites identified via static analysis.</p>
@@ -120,7 +120,7 @@
 <li><strong>Recommendation:</strong> Use Vitest’s <code>Mock</code> and <code>Mocked</code> types, and <code>vi.stubGlobal</code> for window/navigator manipulation to maintain type safety even in tests.</li>
 </ul>
 <hr>
-</section><section id="next-steps"><h2 id="next-steps">Next Steps</h2>
+</section><section id="recommendations"><h2 id="recommendations">Recommendations</h2>
 <ol>
 <li><strong>Short Term:</strong> Fix “Trivial” cases in <code>TranscriptionService</code> and <code>RedisService</code>.</li>
 <li><strong>Medium Term:</strong> Define the <code>LobbyDoc</code> schema and apply it to <code>AutomergeService</code>.</li>

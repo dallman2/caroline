@@ -22,8 +22,8 @@
 <section id="objective"><h2 id="objective">Objective</h2>
 <p>Implement the Firebase Hosting deploy pattern from the GCP Deployment Protocol for <code>@caroline/ascent</code>, and build a repeatable shell script (<code>deploy.sh</code>) that builds the Vite SPA and pushes it to Google’s global CDN with a single command.</p>
 </section><section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
-<p>Sprint 1.1 established local Docker/nginx deployment for the ascent app. This sprint adds the cloud deployment layer: Firebase Hosting on GCP’s CDN edge network. Per the <a href="../../../Caroline%20Ascent%20Manifesto.html">Caroline Ascent Manifesto</a>, the landing experience lives on Firebase so it can serve globally with instant cold starts, independent of the application backend stack.</p>
-<p>The deploy script encodes the exact sequence from the <a href="../../../GCP%20Deployment%20Protocol.html">GCP Deployment Protocol</a> — build with Vite, push to Firebase Hosting, SPA rewrite rule for client-side routing — so the process is repeatable by any developer or agent.</p>
+<p>Sprint 1.1 established local Docker/nginx deployment for the ascent app. This sprint adds the cloud deployment layer: Firebase Hosting on GCP’s CDN edge network. Per the Caroline Ascent Manifesto, the landing experience lives on Firebase so it can serve globally with instant cold starts, independent of the application backend stack.</p>
+<p>The deploy script encodes the exact sequence from the GCP Deployment Protocol — build with Vite, push to Firebase Hosting, SPA rewrite rule for client-side routing — so the process is repeatable by any developer or agent.</p>
 <p>Only the ascent app is deployed. Backend, web, distiller, and audio-worker remain Docker-only.</p>
 </section><section id="scope"><h2 id="scope">Scope</h2>
 <h3 id="in-scope">In-Scope</h3>
