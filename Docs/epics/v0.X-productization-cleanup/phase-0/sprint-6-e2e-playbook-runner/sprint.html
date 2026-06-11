@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 6: E2E Playbook Runner — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="6" data-status="completed">
+
+<header>
+  <h1>Sprint 6: E2E Playbook Runner</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 6</span>
+    <span>Depends on: Sprint 5 (LAN Accessibility), Sprint 4.5 (WebMCP Tool Completion)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build the CDP bridge and test-helper shell scripts for running WebMCP playbooks against a real browser, fix the <code>get_lobby_state</code> tool returning empty data, and integrate the BlackHole virtual audio driver so the golden-path playbook can exercise the full audio → transcription → distiller pipeline end-to-end.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The WebMCP playbook HTML files (<code>Docs/playbooks/</code>) define intent-based e2e test scenarios, but the agent skill (<code>playbook-runner</code>) references tooling that doesn't exist: <code>cdp-bridge.mjs</code> and <code>test-helpers.sh</code>. Without this tooling, there is no way to run the playbooks against a real deployed instance — only mocked vitest unit-playbooks exist.</p>
+
+  <p>Additionally, the <code>get_lobby_state</code> WebMCP tool (registered in <code>useWebMCPTools.ts</code>) returns hardcoded <code>name: ''</code> and <code>participantCount: 0</code> because the lobby name and participant count are never passed through the options interface. This was caught during real-browser e2e testing.</p>
+
+  <p>Finally, Chrome's <code>--use-fake-device-for-media-stream</code> flag generates silent audio, making the transcription and distiller pipeline stages untestable. The BlackHole virtual audio driver (already installed on the dev machine) provides a real audio loopback: audio played to its output appears on its input, which Chrome can capture as a real microphone.</p>
+
+  <section>
+    <h3>Architecture</h3>
+    <p>The CDP bridge speaks Chrome DevTools Protocol over WebSocket to a Chrome instance launched with <code>--remote-debugging-port</code>. It supports navigate, set-auth (JWT injection via localStorage), execute (WebMCP tool calls via the MCP-B polyfill's <code>modelContext.tools</code> Map), and helper commands (generate-jwt, ensure-users, get-tools, get-url, wait-ready). The test-helpers shell script wraps the CDP bridge in reusable bash functions: <code>launch_chrome</code>, <code>auth_both</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>capture_audio</code>, <code>poll_transcript</code>, <code>poll_canvas</code>, and <code>run_two_player_playbook</code>.</p>
+    <p>For audio, Chrome launches <strong>without</strong> <code>--use-fake-device-for-media-stream</code> and instead uses the system default audio input — which is switched to BlackHole before launch. A <code>route_audio_to_blackhole</code> helper plays WAV files through BlackHole's output, which loops back to its input and feeds Chrome's WebRTC producer.</p>
+    <pre>WAV file → BlackHole output → BlackHole input → Chrome mic → WebRTC → mediasoup → audio-worker → AssemblyAI → Redis → distiller</pre>
+  </section>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Build <code>apps/web/e2e/cdp-bridge.mjs</code> — zero-dependency Node.js CDP client over WebSocket that automates a real Chrome browser: navigate, set-auth, execute tools, generate JWT, seed users</li>
+      <li>Build <code>apps/web/e2e/test-helpers.sh</code> — reusable shell functions wrapping the CDP bridge: <code>launch_chrome</code>, <code>auth_both</code>, <code>create_lobby</code>, <code>join_lobby</code>, <code>capture_audio</code>, <code>poll_transcript</code>, <code>poll_canvas</code>, <code>run_two_player_playbook</code>, <code>run_golden_path</code></li>
+      <li>Fix <code>get_lobby_state</code> tool: add <code>lobbyName</code> and <code>participantCount</code> to the <code>WebMCPToolsOptions</code> interface, wire real values from <code>LobbyView.tsx</code>, pass lobby name via React Router state from <code>DashboardView.tsx</code></li>
+      <li>Integrate BlackHole 2ch virtual audio driver for real microphone input: Chrome launches without fake-device flag, uses BlackHole as system default input, WAV audio played to BlackHole output</li>
+      <li>Verify the golden-path playbook: auth → create lobby → capture_audio → poll transcript → poll canvas</li>
+      <li>Verify the lobby-lifecycle playbook: create → join → query state → query panels → delete → logout</li>
+      <li>Verification: <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test</code> with zero regressions</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Multi-participant playbook execution — this sprint establishes the single-participant golden path</li>
+      <li>Headless Chrome support — Chrome must run with a visible window for media APIs to function</li>
+      <li>CI/CD integration — e2e playbooks are run manually from the dev machine per AGENTS.md</li>
+      <li>CDP bridge as an MCP server — it's a standalone CLI script, not an MCP tool</li>
+      <li>Auto-detection of BlackHole availability — the user must install BlackHole manually; the script checks for it and warns if absent</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. CDP Bridge</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Build cdp-bridge.mjs</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Zero-dependency Node.js script that communicates with Chrome DevTools Protocol over WebSocket. Supports actions: <code>navigate</code>, <code>set-auth</code>, <code>execute</code> (WebMCP tool calls via <code>modelContext.tools</code> Map), <code>get-tools</code>, <code>get-url</code>, <code>wait-ready</code>, <code>generate-jwt</code> (HS256, zero-deps via <code>node:crypto</code>), <code>ensure-users</code>, and <code>eval</code>. Uses <code>--experimental-websocket</code> flag for Node.js built-in WebSocket. Must handle the MCP-B polyfill's Map-based tool registry (<code>ctx.tools</code>) rather than the Array returned by <code>getTools()</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Test Helpers Shell Script</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Build test-helpers.sh</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Reusable bash functions wrapping the CDP bridge. Key functions: <code>launch_chrome</code> (launches with remote debugging, fake media UI, BlackHole input), <code>auth_both</code> (seed users, generate JWT, auth two tabs), <code>create_lobby</code>, <code>join_lobby</code>, <code>execute</code>, <code>get_tools</code>, <code>capture_audio</code> / <code>play_test_audio</code>, <code>poll_transcript</code> (poll until entries &gt; 0), <code>poll_canvas</code> (poll until shapes &gt; 0), <code>panel_state</code>, <code>toggle_mute</code>, <code>toggle_video</code>, <code>run_two_player_playbook</code>, <code>run_golden_path</code>. Uses <code>$NODE_CMD</code> variable for <code>node --experimental-websocket</code>. Sources <code>cdp-bridge.mjs</code> relative to script directory.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. get_lobby_state Tool Fix</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add lobbyName and participantCount to WebMCPToolsOptions</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add <code>lobbyName: string</code> and <code>participantCount: number</code> fields to the <code>WebMCPToolsOptions</code> interface (line 8–46). Extract them from <code>options</code> at the top of the hook callback. Use them in the <code>get_lobby_state</code> executor replacing the hardcoded <code>name: ''</code> and <code>participantCount: 0</code> at lines 93–94. Add both to the <code>useCallback</code> dependency array (line 593).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Pass lobby name via React Router state from DashboardView</strong>
+        <data data-files="apps/web/src/views/DashboardView.tsx"></data>
+        <p>When creating a lobby and navigating to it, pass the lobby name as React Router state: <code>navigate(`/lobby/${id}`, { state: { name } })</code>. Update both the <code>create_lobby</code> form handler (line 50–76) and the dashboard WebMCP tool execute callback to include route state.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Read lobby name and participant count in LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Import <code>useLocation</code> from react-router-dom. Read lobby name from <code>location.state.name</code> (fallback to <code>'Untitled'</code>). Compute <code>participantCount</code> from the existing <code>participants</code> array (<code>participants.length</code>). Pass both to <code>useWebMCPTools({ lobbyName, participantCount, ... })</code> at line 160.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. BlackHole Audio Pipeline</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add BlackHole detection and setup to test-helpers.sh</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Add <code>setup_blackhole_audio</code> function that: (1) checks for BlackHole 2ch driver via <code>system_profiler SPAudioDataType</code>, (2) switches system default audio input to BlackHole via <code>SwitchAudioSource -t input -s "BlackHole 2ch"</code>, (3) restores the original input device on cleanup. Add <code>route_audio_to_blackhole &lt;wav_path&gt;</code> function that plays a WAV file with <code>ffplay -nodisp -autoexit -f wav &lt;path&gt;</code> (audio output already routed to BlackHole).</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Update launch_chrome for BlackHole input</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Modify <code>launch_chrome</code> to: (1) remove <code>--use-fake-device-for-media-stream</code> (so Chrome uses real system devices), (2) keep <code>--use-fake-ui-for-media-stream</code> (auto-grants mic permission without dialog), (3) call <code>setup_blackhole_audio</code> before launch to set BlackHole as default input, (4) restore original audio device after Chrome exits. Add a fallback: if BlackHole is not installed, warn and use the original fake-device flags.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. E2E Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Run golden-path playbook with real audio</strong>
+        <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
+        <p>Execute the full golden-path playbook: launch Chrome with BlackHole → auth → create lobby → verify panels → toggle video → play test audio through BlackHole → poll transcript for entries → poll canvas for distiller shapes. All steps must pass. Transcription should appear within 15s. Distiller shapes within 120s.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Run lobby-lifecycle playbook</strong>
+        <data data-files="Docs/playbooks/lobby-lifecycle.playbook.html"></data>
+        <p>Execute the full lobby lifecycle: auth → create lobby → get_lobby_state (verify real name and count) → get_panel_state → delete lobby → terminate session. Verify <code>get_lobby_state</code> now returns the actual lobby name and participantCount &gt; 0.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Run auth-session playbook</strong>
+        <data data-files="Docs/playbooks/auth-session.playbook.html"></data>
+        <p>Execute auth-session playbook: JWT auth → verify dashboard tools present → terminate session → verify redirect to /login.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4: Run full test suite with zero regressions</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test:ci</code>. All must pass. The existing vitest playbook tests (149 tests, 25 files) must not be affected by the get_lobby_state tool changes.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>CDP bridge</td><td>Node.js built-in WebSocket (<code>--experimental-websocket</code>), <code>node:crypto</code> for JWT, zero npm dependencies</td></tr>
+      <tr><td>Test helpers</td><td>Bash, <code>curl</code>, <code>python3</code> for JSON parsing, <code>ffplay</code> for audio playback</td></tr>
+      <tr><td>Chrome automation</td><td>Chrome DevTools Protocol (CDP) over WebSocket, <code>--remote-debugging-port</code></td></tr>
+      <tr><td>Audio loopback</td><td>BlackHole 2ch virtual audio driver, <code>SwitchAudioSource</code> CLI</td></tr>
+      <tr><td>WebMCP bridge</td><td>MCP-B local relay (Docker container, port 9333), WebMCP polyfill in browser</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>CDP bridge launches Chrome, navigates, sets auth, executes tools, and returns results</span>
+      <code>node apps/web/e2e/cdp-bridge.mjs get-url --port 9222</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>test-helpers.sh sources without errors and all functions are available</span>
+      <code>source apps/web/e2e/test-helpers.sh &amp;&amp; type launch_chrome auth_both create_lobby poll_transcript run_golden_path</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>get_lobby_state</code> returns the actual lobby name and correct participant count</span>
+      <code>node apps/web/e2e/cdp-bridge.mjs execute get_lobby_state '{}' --port 9222 --page-index 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>BlackHole is detected and usable: audio played to its output appears on its input</span>
+      <code>system_profiler SPAudioDataType | grep -q "BlackHole 2ch"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Golden-path playbook completes all 7 steps including transcription and distiller shapes</span>
+      <code>source apps/web/e2e/test-helpers.sh &amp;&amp; run_golden_path</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Lobby-lifecycle playbook completes all 6 steps with real lobby data</span>
+      <code>source apps/web/e2e/test-helpers.sh; launch_chrome 9222 lc; auth_tab 0 "$TOKEN"; create_lobby; ...</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All existing tests pass with no regressions</span>
+      <code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X Productization &amp; Cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 6: E2E Playbook Runner</span>
+</nav>
+
+</article>
+
+</body>
+</html>

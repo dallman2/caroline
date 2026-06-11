@@ -48,10 +48,11 @@ services:
       - REDIS_URL=redis://redis:6379
       - SERVICE_NAME=caroline-backend
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
-      - FRONTEND_URL=http://localhost:5050
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5050}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5050}
       - AUDIO_WORKER_URL=http://audio-worker:4060
       - MEDIASOUP_LISTEN_IP=0.0.0.0
-      - MEDIASOUP_ANNOUNCED_IP=${MEDIASOUP_ANNOUNCED_IP:-127.0.0.1}
+      - MEDIASOUP_ANNOUNCED_IP=${LAN_IP:-127.0.0.1}
     depends_on:
       - postgres
       - redis
@@ -116,6 +117,8 @@ services:
       - "${WEB_HOST_PORT:-5050}:80"
     labels:
       service_name: "caroline-web"
+    environment:
+      - RELAY_HOST=${LAN_IP:-localhost}
     depends_on:
       - backend
     networks:

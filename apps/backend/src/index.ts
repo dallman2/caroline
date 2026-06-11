@@ -1,6 +1,7 @@
 import './env';
 import { logger } from '@caroline/shared';
 import { initTracer } from '@caroline/shared/node';
+import cors from 'cors';
 import express from 'express';
 import passport from 'passport';
 import { AuthService } from './services/auth.service';
@@ -39,6 +40,14 @@ export function createApp(
 
   app.use(express.json());
   app.use(passport.initialize());
+
+  const corsOrigins = process.env['CORS_ORIGINS']
+    ? process.env['CORS_ORIGINS'].split(',').map(s => s.trim())
+    : ['http://localhost:5050'];
+  app.use(cors({
+    origin: corsOrigins,
+    credentials: true,
+  }));
 
   // Initialize Transcription (Delegated to Audio Worker)
   new TranscriptionService(webrtcService, sseService);

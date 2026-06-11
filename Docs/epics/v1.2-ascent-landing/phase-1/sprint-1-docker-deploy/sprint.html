@@ -91,7 +91,8 @@
 <data data-files="apps/ascent/package.json apps/audio-worker/Dockerfile apps/backend/Dockerfile apps/distiller/Dockerfile apps/web/Dockerfile"></data></li>
 <li data-task-id="3.6"><input checked type="checkbox"> Verify: each Dockerfile’s COPY block lists all 7 workspaces (5 apps + 2 packages)</li>
 </ul>
-<h3 id="verification">4. Verification</h3>
+</section>
+<section id="verification"><h2 id="verification">4. Verification</h2>
 <ul>
 <li data-task-id="4.1"><input checked type="checkbox"> <code>docker compose -f docker-compose.yml build ascent</code> — builds successfully (<code>Image caroline-app-ascent Built</code>)</li>
 <li data-task-id="4.2"><input checked type="checkbox"> <code>docker compose -f docker-compose.yml up ascent</code> — serves at <code>http://localhost:5080</code></li>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { useLobbyStore } from '../hooks/tldraw/useLobbyStore';
 import { useAmbientIngress } from '../hooks/useAmbientIngress';
 import { useTranscription } from '../hooks/useTranscription';
@@ -20,6 +20,8 @@ import 'tldraw/tldraw.css';
 export const LobbyView: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const lobbyName = (location.state as { name?: string })?.name || 'Untitled';
   const { user } = useAuth();
   const { setColorMode } = useTheme();
   const { selectedVideoDeviceId, videoDevices, setSelectedVideoDeviceId } = useAudioDeviceContext();
@@ -187,6 +189,8 @@ export const LobbyView: React.FC = () => {
       })),
     }), [videoStream, remoteParticipants]),
     onReplaceAudioTrack: replaceAudioTrack,
+    lobbyName,
+    participantCount: participants.length,
   });
 
   if (status === 'loading') {

@@ -36,10 +36,10 @@
 <li><strong>Noise Sensitivity</strong>: The current <code>whisper-small</code> model is overly sensitive to background noise (fans, hum), even with RMS gating and DC-offset removal.</li>
 </ul>
 <hr>
-<h1>Sprint 3.4: Alternative Transcription Pipelines</h1>
+<h1 id="sprint-34-alternative-transcription-pipelines">Sprint 3.4: Alternative Transcription Pipelines</h1>
 </section><section id="objective"><h2 id="objective">Objective</h2>
 <p>Investigate, implement, and benchmark alternative on-device transcription strategies to replace or augment the current Whisper WebGPU implementation.</p>
-</section><section id="detailed-work-items"><h2 id="detailed-work-items">Detailed Work Items</h2>
+</section><section id="execution-plan"><h2 id="execution-plan">Detailed Work Items</h2>
 <h3 id="research-and-discovery">1. Research &amp; Discovery</h3>
 <ul>
 <li data-task-id="1.1"><input checked type="checkbox"> <strong>Whisper Turbo/Quantized</strong>: Evaluate <code>whisper-base.en</code> and <code>whisper-tiny.en</code> for lower latency/hallucination risk.</li>
@@ -63,6 +63,10 @@
 <li data-task-id="4.1"><input checked type="checkbox"> <strong>Variant Selection UI</strong>: Allow developers/users to toggle between engines in the sidebar.</li>
 <li data-task-id="4.2"><input checked type="checkbox"> <strong>Benchmark Report</strong>: Document the performance (latency vs. accuracy) of each variant.</li>
 </ul>
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<p>Verification criteria are covered within the execution plan above.</p>
 </section>
 
 <nav class="breadcrumb" aria-label="Breadcrumb">

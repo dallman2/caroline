@@ -4,7 +4,7 @@ import { TOOL_DEFINITIONS } from '@caroline/shared';
 import type { WebMCPToolRegistration, ToolDefinition } from '@caroline/shared';
 
 interface DashboardWebMCPToolsOptions {
-  navigate: (path: string) => void;
+  navigate: (to: string, options?: { state?: unknown }) => void;
   logout: () => void;
   createLobby: (name: string) => Promise<{ id: string } | null>;
   deleteLobby: (id: string) => Promise<boolean>;
@@ -48,7 +48,7 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
           const name = (input.name as string) || 'My Whiteboard';
           const result = await createLobby(name);
           if (result) {
-            navigate(`/lobby/${result.id}`);
+            navigate(`/lobby/${result.id}`, { state: { name } });
             return { id: result.id, name, participantCount: 1, muted: false };
           }
           return { id: '', name: '', participantCount: 0, muted: false };
