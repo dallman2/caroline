@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Attribution Hardening — Phase 8 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="8" data-sprint="4" data-status="planned">
+
+<header>
+  <h1>Sprint 4: Attribution Hardening</h1>
+  <div class="meta">
+    <span>Phase: 8</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Sprint 2 (Transcript Diarization), Sprint 3.1 (Testing Gaps)</span>
+  </div>
+</header>
+
+<section id="objective"><h2 id="objective">Objective</h2>
+<p>Eliminate four classes of attribution-loss bugs in the transcription pipeline: duplicate producer pipelines from React StrictMode double-mounts, missing SSE utterance deduplication, fragile participantId fallback behavior, and the redundant/cosmetic <code>speaker</code>–<code>participantId</code> duplication. These fixes ensure that every transcript entry in the UI carries the correct speaker identity with no duplicates.</p>
+</section>
+
+<section id="rationale-and-context"><h2 id="rationale-and-context">Rationale &amp; Context</h2>
+<p>The End Poem stress test surfaced that when React StrictMode double-mounts a lobby view, each browser tab creates two sequential <code>MediaService</code> instances — producing two sets of mediasoup audio producers for the same user. The backend's <code>handleAudioProducer()</code> creates an independent PlainTransport → consumer → audio-worker pipeline per producer with <strong>no per-user deduplication</strong>. This means:</p>
+<ul>
+  <li>N producers from the same user = N parallel AssemblyAI transcription sessions = N duplicate utterances</li>
+  <li>SSE broadcasts all duplicates; the frontend <code>utterance</code> handler has <strong>no dedup</strong> (unlike the <code>history</code> handler which uses <code>seenTranscripts</code>)</li>
+  <li>The <code>participantId</code> fallback in <code>transcription.service.ts:80</code> silently degrades to a random producer UUID if <code>appData['userId']</code> is missing — propagating an un-identifiable speaker through the entire pipeline</li>
+  <li>The <code>speaker</code> field on <code>TranscriptionUtterance</code> is always set equal to <code>participantId</code> (per-mic diarization, no AssemblyAI speaker diarization) — making the two fields functionally identical and hiding the fact that true diarization does not exist</li>
+</ul>
+<p>This sprint implements the four targeted fixes identified in the pipeline trace audit, each addressing one class of attribution loss.</p>
+</section>
+
+<section id="scope"><h2 id="scope">Scope</h2>
+<h3 id="in-scope">In-Scope</h3>
+<ul>
+  <li>Per-user producer-pipeline deduplication in <code>TranscriptionService.handleAudioProducer()</code></li>
+  <li>SSE live-utterance deduplication in <code>MediaService</code> (reuse <code>seenTranscripts</code> pattern)</li>
+  <li>Robust <code>participantId</code> fallback with warning log instead of silent UUID propagation</li>
+  <li>Remove the redundant <code>speaker</code> field or mark it as a <code>participantId</code> alias with explicit documentation</li>
+  <li>Remove unused <code>import { StrictMode }</code> from the React 19 <code>main.tsx</code> entry point (React 19+ StrictMode no longer double-mounts — it was removed in 19.0)</li>
+  <li>Smoke tests verifying each fix: no duplicate pipelines for same user, dedup filters duplicates, fallback emits warning</li>
+</ul>
+<h3 id="out-of-scope">Out-of-Scope</h3>
+<ul>
+  <li>True multi-speaker diarization (AssemblyAI <code>speaker_labels</code>) — requires shared-mic mode, deferred to future phase</li>
+  <li>Producer lifecycle management in <code>MediaService</code> (the StrictMode double-produce is a symptom; the fix is backend dedup, not frontend lifecycle changes)</li>
+  <li>Cross-lobby producer isolation (each lobby's <code>handleAudioProducer</code> already scoped by <code>producer.appData.lobbyId</code>)</li>
+  <li>Audio worker session cleanup for stale producers (separate cleanup concern, deferred)</li>
+</ul>
+</section>
+
+<section id="execution-plan"><h2 id="execution-plan">Execution Plan</h2>
+
+<h3>1. Per-User Producer Pipeline Deduplication</h3>
+<ol>
+  <li data-task-id="1.1">
+    <input type="checkbox">
+    <div>
+      <strong>Task 1.1: Add active-producer tracking per user per lobby</strong>
+      <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+      <p>Add a <code>Map&lt;string, string&gt;</code> (keyed by <code>${lobbyId}:${userId}</code>, value = producerId) to track which producer's pipeline is currently active for a given user in a given lobby. In <code>handleAudioProducer()</code>, before creating a new PlainTransport + consumer + audio-worker session, check this map. If this user already has an active pipeline, close the old one (call <code>/transcribe/stop</code> on the audio worker, close the PlainTransport) and replace it with the new producer. This ensures exactly one transcription pipeline per user per lobby, regardless of how many producers the frontend creates (StrictMode double-mount, reconnection, etc.).</p>
+    </div>
+  </li>
+  <li data-task-id="1.2">
+    <input type="checkbox">
+    <div>
+      <strong>Task 1.2: Add producer-close cleanup to the tracking map</strong>
+      <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+      <p>In the existing <code>producer.on('@close')</code> handler (line 196), remove the entry from the active-pipeline tracking map when a producer closes. Also handle the case where replacement means the old producer's close handler fires after the new one is already registered — the close handler should only clean up if the closing producer's ID matches the currently tracked ID.</p>
+    </div>
+  </li>
+  <li data-task-id="1.3">
+    <input type="checkbox">
+    <div>
+      <strong>Task 1.3: Write unit tests for pipeline deduplication</strong>
+      <data data-files="apps/backend/src/transcription-pipeline.test.ts"></data>
+      <p>Add test cases: (a) second producer for same user replaces first — verify old PlainTransport closed, new one created, audio worker notified. (b) producer close cleans up tracking map. (c) two different users each get independent pipelines. (d) producer close after replacement does not affect the new pipeline. Use the existing mock patterns (mocked mediasoup, mocked audio worker client).</p>
+    </div>
+  </li>
+</ol>
+
+<h3>2. SSE Live-Utterance Deduplication</h3>
+<ol>
+  <li data-task-id="2.1">
+    <input type="checkbox">
+    <div>
+      <strong>Task 2.1: Add dedup to the live utterance SSE handler</strong>
+      <data data-files="apps/web/src/services/MediaService.ts"></data>
+      <p>In the <code>eventSource.addEventListener('utterance', ...)</code> handler (line 644), add a dedup check using the existing <code>this.seenTranscripts</code> set. Key on <code>${data.content}|${data.timestamp}|${data.participantId}</code>. The <code>history</code> handler (line 616) and <code>fetchTranscriptionHistory()</code> (line 574) already use this pattern — extend it to live events. This prevents duplicate transcript entries from duplicate producer pipelines or SSE re-delivery.</p>
+    </div>
+  </li>
+  <li data-task-id="2.2">
+    <input type="checkbox">
+    <div>
+      <strong>Task 2.2: Add dedup key to stop() cleanup</strong>
+      <data data-files="apps/web/src/services/MediaService.ts"></data>
+      <p>Verify that <code>stop()</code> clears <code>seenTranscripts</code> (line 761 already does this with <code>this.seenTranscripts.clear()</code>). Confirm that a new <code>start()</code> after <code>stop()</code> correctly re-initializes with an empty dedup set, avoiding false-positive dedup hits from a prior session.</p>
+    </div>
+  </li>
+  <li data-task-id="2.3">
+    <input type="checkbox">
+    <div>
+      <strong>Task 2.3: Write unit tests for utterance dedup</strong>
+      <data data-files="apps/web/src/services/MediaService.test.ts"></data>
+      <p>Add test cases for the SSE utterance handler: (a) first utterance passes through. (b) duplicate utterance (same content + timestamp + participantId) is filtered. (c) different participantId with same content passes through. (d) dedup set is cleared on stop(). Use mocked EventSource and mocked SSE event dispatch.</p>
+    </div>
+  </li>
+</ol>
+
+<h3>3. Robust participantId Fallback</h3>
+<ol>
+  <li data-task-id="3.1">
+    <input type="checkbox">
+    <div>
+      <strong>Task 3.1: Add warning log on missing userId in appData</strong>
+      <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+      <p>At line 80, change the fallback from a silent <code>|| producer.id</code> to emit a structured warning log when <code>producer.appData['userId']</code> is missing. The fallback to <code>producer.id</code> remains as a safety net, but the warning ensures operators are alerted. Include the producer ID and lobby ID in the log context for debugging.</p>
+    </div>
+  </li>
+  <li data-task-id="3.2">
+    <input type="checkbox">
+    <div>
+      <strong>Task 3.2: Type the appData extraction properly</strong>
+      <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+      <p>Replace the loose <code>producer.appData['userId']</code> access with a properly typed extraction. The <code>appData</code> from mediasoup is <code>Record&lt;string, unknown&gt;</code> — add an inline type guard that checks <code>typeof appData.userId === 'string'</code> and uses it if valid, otherwise falls back with the warning from Task 3.1. This eliminates the implicit <code>any</code> access pattern.</p>
+    </div>
+  </li>
+  <li data-task-id="3.3">
+    <input type="checkbox">
+    <div>
+      <strong>Task 3.3: Write unit test for missing userId fallback</strong>
+      <data data-files="apps/backend/src/transcription-pipeline.test.ts"></data>
+      <p>Add a test case where <code>handleAudioProducer</code> is called with a producer whose <code>appData</code> lacks a <code>userId</code> field. Verify: (a) a warning is logged via the logger mock. (b) the pipeline still operates (producer.id is used as participantId). (c) audio worker is notified with the fallback ID.</p>
+    </div>
+  </li>
+</ol>
+
+<h3>4. Clarify speaker–participantId Relationship</h3>
+<ol>
+  <li data-task-id="4.1">
+    <input type="checkbox">
+    <div>
+      <strong>Task 4.1: Document the per-mic diarization model</strong>
+      <data data-files="packages/shared/src/types/transcription.ts,apps/audio-worker/src/AssemblyAIProvider.ts"></data>
+      <p>Add a comment block in <code>TranscriptionEvent</code> and <code>TranscriptionUtterance</code> explaining that <code>speaker</code> and <code>participantId</code> are always identical under per-mic diarization — each producer's audio is transcribed independently, so the speaker IS the participant. This field exists to support future shared-mic diarization where AssemblyAI would return distinct speaker labels. Mark the field with <code>@deprecated</code> or a prominent comment so future readers understand this is currently redundant.</p>
+    </div>
+  </li>
+  <li data-task-id="4.2">
+    <input type="checkbox">
+    <div>
+      <strong>Task 4.2: Audit downstream consumers of speaker field</strong>
+      <data data-files="apps/web/src/components/lobby/TranscriptSidebar.tsx,apps/web/src/hooks/useTranscription.ts"></data>
+      <p>Verify that no code path depends on <code>speaker</code> being different from <code>participantId</code>. The TranscriptSidebar's <code>[You]</code> vs <code>[Peer]</code> logic works correctly when speaker equals participantId (it compares speaker to the local userId). The <code>useTranscription</code> merge logic (line 59) keys on <code>speaker</code> — confirm this is safe (same-speaker consecutive entries merge correctly, different speakers split correctly). Add a comment noting this dependency.</p>
+    </div>
+  </li>
+  <li data-task-id="4.3">
+    <input type="checkbox">
+    <div>
+      <strong>Task 4.3: Remove React 19 StrictMode import (cosmetic cleanup)</strong>
+      <data data-files="apps/web/src/main.tsx"></data>
+      <p>React 19 removed the StrictMode double-mount behavior — <code>&lt;StrictMode&gt;</code> in React 19 no longer double-invokes effects. Since Caroline uses React 19 (per <code>apps/web/package.json</code>), the StrictMode wrapper is inert. Remove the unused <code>import { StrictMode }</code> and the <code>&lt;StrictMode&gt;</code> wrapper to eliminate confusion about whether double-mounts are occurring. This is a cleanup task, not a behavior change — the pipeline dedup fixes in Group 1 already handle any producer duplication regardless of cause.</p>
+    </div>
+  </li>
+</ol>
+</section>
+
+<section id="tech-stack"><h2 id="tech-stack">Tech Stack</h2>
+<table>
+  <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+  <tbody>
+    <tr><td>Backend pipeline logic</td><td>TypeScript, mediasoup (PlainTransport, Consumer), axios (audio-worker client)</td></tr>
+    <tr><td>Audio worker</td><td>TypeScript, AssemblyAI batch API, Redis pub/sub + streams</td></tr>
+    <tr><td>Frontend SSE handling</td><td>TypeScript, EventSource, React 19, MediaService</td></tr>
+    <tr><td>Shared types</td><td>@caroline/shared (TranscriptionEvent, TranscriptionUtterance)</td></tr>
+    <tr><td>Testing</td><td>Vitest, Supertest (backend), manual E2E via End Poem playbook</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
+<ul>
+  <li>
+    <input type="checkbox">
+    <span>Per-user dedup: running the End Poem stress test produces 0 duplicate transcript entries from the same user</span>
+    <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json | python3 -c "import sys,json; checks=json.load(sys.stdin)['checks']; dup_check=[c for c in checks if c['name']=='No duplicates']; print(dup_check[0]['pass'] if dup_check else 'check missing')"</code>
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>Both speakers appear in transcript with correct interleaving (User A / User B alternating)</span>
+    <code>python3 -c "import json; r=json.load(open('/tmp/end-poem-result.json')); speakers=[e['speaker'][:4] for e in r['transcript']['entries']]; print('speakers:', speakers[:10], '... count:', len(speakers))"</code>
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>No warning logs for missing userId in appData during test</span>
+    <code>docker compose -p caroline-app logs backend --since 1h | grep -c "userId.*missing\|participantId.*fallback"</code> → expect 0
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>Pipeline dedup test passes: two producers for same user → only one active pipeline</span>
+    <code>pnpm --filter @caroline/backend test --run -- transcription-pipeline</code>
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>SSE dedup test passes: duplicate utterance filtered by seenTranscripts</span>
+    <code>pnpm --filter @caroline/web test --run -- MediaService</code>
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>Typecheck passes with zero errors across all packages</span>
+    <code>pnpm typecheck</code>
+  </li>
+  <li>
+    <input type="checkbox">
+    <span>No regression: full End Poem stress test runs to completion with 0 errors</span>
+    <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+  </li>
+</ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 8</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: Attribution Hardening</span>
+</nav>
+
+</article>
+
+</body>
+</html>

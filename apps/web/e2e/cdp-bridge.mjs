@@ -39,18 +39,30 @@ function parseArgs() {
 }
 
 // ─── CDP WebSocket helpers ────────────────────────────────────
-async function cdpFetch(port, path) {
+async function cdpFetch(port, path, retries = 3) {
   const url = `http://localhost:${port}${path}`;
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`CDP fetch failed: ${resp.status} ${resp.statusText}`);
-  return resp.json();
+  let lastErr;
+  for (let attempt = 0; attempt < retries; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, 1000));
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        lastErr = new Error(`CDP fetch failed: ${resp.status} ${resp.statusText}`);
+        continue;
+      }
+      return resp.json();
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('CDP fetch failed after retries');
 }
 
-async function sendCommand(ws, id, method, params = {}) {
+async function sendCommand(ws, id, method, params = {}, cmdTimeout = 15000) {
   const msg = JSON.stringify({ id, method, params });
   ws.send(msg);
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`CDP timeout: ${method}`)), 15000);
+    const timeout = setTimeout(() => reject(new Error(`CDP timeout: ${method}`)), cmdTimeout);
     const handler = (event) => {
       try {
         const resp = JSON.parse(typeof event.data === 'string' ? event.data : event.data.toString());
@@ -87,10 +99,12 @@ async function withPage({ port, pageIndex, timeout }, fn) {
 
   try {
     let id = 1;
-    const result = await fn({
-      send: (method, params) => sendCommand(ws, id++, method, params),
+    const cdpObj = {
+      _timeout: timeout || 15000,
+      send: (method, params) => sendCommand(ws, id++, method, params, timeout || 15000),
       target,
-    });
+    };
+    const result = await fn(cdpObj);
     ws.close();
     return result;
   } catch (e) {
@@ -172,9 +186,32 @@ async function actionGetTools(port, pageIndex) {
   });
 }
 
-async function actionExecute(port, pageIndex, toolName, jsonParams) {
-  return withPage({ port, pageIndex }, async (cdp) => {
+async function actionExecute(port, pageIndex, toolName, jsonParams, timeout, baseUrl = 'http://localhost:5050') {
+  return withPage({ port, pageIndex, timeout }, async (cdp) => {
     const params = jsonParams ? JSON.parse(jsonParams) : {};
+
+    // For capture_audio: pre-fetch the WAV in Node.js and inject it as a
+    // base64 data URL param. The browser tool converts this to a Blob URL
+    // (avoiding the fetch hang and the data: URL canplaythrough stall).
+    if (toolName === 'capture_audio' && params.url && typeof params.url === 'string') {
+      const wavUrl = params.url.startsWith('http')
+        ? params.url
+        : `${baseUrl}${params.url.startsWith('/') ? '' : '/'}${params.url}`;
+      try {
+        const resp = await fetch(wavUrl);
+        if (resp.ok) {
+          const buf = Buffer.from(await resp.arrayBuffer());
+          const b64 = buf.toString('base64');
+          if (b64.length < 2_000_000) {
+            params.data = `data:audio/wav;base64,${b64}`;
+            delete params.url;
+          }
+        }
+      } catch {
+        // Pre-fetch failed — let the browser tool fall back with timeout.
+      }
+    }
+
     const result = await evalInPage(cdp,
       `(async () => {
         const ctx = window.modelContext || document.modelContext;
@@ -185,6 +222,18 @@ async function actionExecute(port, pageIndex, toolName, jsonParams) {
         return await tool.execute(${JSON.stringify(params)});
       })()`
     );
+
+    // Size guard: if a CDP result is unexpectedly large (e.g. distiller dumped
+    // raw Automerge history), truncate to a warning instead of propagating it.
+    try {
+      const serialized = JSON.stringify(result);
+      if (serialized.length > 10_000_000) {
+        const msg = `CDP result too large: ${(serialized.length / 1_000_000).toFixed(1)}MB. Truncated.`;
+        console.error(msg);
+        return { warning: msg, original_bytes: serialized.length };
+      }
+    } catch { /* unstringifiable result — shouldn't happen with returnByValue */ }
+
     return result;
   });
 }
@@ -194,13 +243,27 @@ async function actionWaitReady(port, pageIndex, timeout) {
   while (Date.now() < deadline) {
     try {
       const result = await withPage({ port, pageIndex }, async (cdp) => {
-        return await evalInPage(cdp, '!!((window.modelContext || document.modelContext) && typeof (window.modelContext || document.modelContext).getTools === "function")');
+        const polyfillReady = await evalInPage(cdp,
+          '!!((window.modelContext || document.modelContext) && typeof (window.modelContext || document.modelContext).getTools === "function")'
+        );
+        if (!polyfillReady) return false;
+
+        const tools = await evalInPage(cdp,
+          `(async () => {
+            const ctx = window.modelContext || document.modelContext;
+            try {
+              const tools = await ctx.getTools();
+              return tools ? tools.length : 0;
+            } catch { return 0; }
+          })()`
+        );
+        return tools > 0;
       });
       if (result) return { ready: true };
     } catch { /* page not ready */ }
     await new Promise(r => setTimeout(r, 2000));
   }
-  throw new Error('Timeout waiting for WebMCP polyfill');
+  throw new Error('Timeout waiting for WebMCP polyfill and tool registration');
 }
 
 function base64url(buf) {
@@ -239,8 +302,8 @@ async function actionEnsureUsers(backendUrl = 'http://localhost:4050') {
   return { users: results };
 }
 
-async function actionEval(port, pageIndex, js) {
-  return withPage({ port, pageIndex }, async (cdp) => {
+async function actionEval(port, pageIndex, js, timeout) {
+  return withPage({ port, pageIndex, timeout }, async (cdp) => {
     return await evalInPage(cdp, js);
   });
 }
@@ -273,7 +336,7 @@ async function main() {
       case 'execute': {
         const toolName = cmdArgs[0];
         if (!toolName) throw new Error('Tool name required');
-        result = await actionExecute(port, pageIndex, toolName, cmdArgs[1]);
+        result = await actionExecute(port, pageIndex, toolName, cmdArgs[1], timeout);
         break;
       }
       case 'wait-ready':
@@ -292,7 +355,7 @@ async function main() {
       case 'eval': {
         const js = cmdArgs[0];
         if (!js) throw new Error('JS expression required');
-        result = await actionEval(port, pageIndex, js);
+        result = await actionEval(port, pageIndex, js, timeout);
         break;
       }
       default:

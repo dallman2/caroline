@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { WebRtcService } from './webrtc.service';
+import { MediasoupSupervisor } from './mediasoup-supervisor';
 import * as mediasoup from 'mediasoup';
 
 vi.mock('mediasoup', () => {
@@ -52,8 +53,9 @@ function createMockProducer(id: string, kind: string, userId: string) {
 
 describe('WebRtcService', () => {
   let service: WebRtcService;
+  let supervisor: MediasoupSupervisor;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
 
     // Mock worker: returns a mock router
@@ -77,7 +79,9 @@ describe('WebRtcService', () => {
       return Promise.resolve(t);
     });
 
-    service = new WebRtcService();
+    supervisor = new MediasoupSupervisor();
+    await supervisor.init();
+    service = new WebRtcService(supervisor);
   });
 
   describe('getProducersForLobby', () => {
@@ -86,8 +90,6 @@ describe('WebRtcService', () => {
     });
 
     it('returns only producers from the specified lobby', async () => {
-      await service.init();
-
       const t1 = await service.createTransport('lobby-1', 'user-a');
       const t2 = await service.createTransport('lobby-2', 'user-b');
 
@@ -125,7 +127,6 @@ describe('WebRtcService', () => {
     });
 
     it('returns the producer for a known producerId', async () => {
-      await service.init();
       const t = await service.createTransport('lobby-1', 'user-a');
       (t as any).produce.mockImplementation((opts: { appData?: Record<string, unknown> }) => {
         const p = createMockProducer('prod-1', 'audio', 'user-a');
@@ -143,7 +144,6 @@ describe('WebRtcService', () => {
 
   describe('createTransport', () => {
     it('stores userId on transport appData', async () => {
-      await service.init();
       const t = await service.createTransport('lobby-1', 'user-xyz');
 
       expect((t as any).appData.userId).toBe('user-xyz');
@@ -151,7 +151,6 @@ describe('WebRtcService', () => {
     });
 
     it('emits transportcreated event', async () => {
-      await service.init();
       const listener = vi.fn();
       service.on('transportcreated', listener);
 
@@ -166,7 +165,6 @@ describe('WebRtcService', () => {
 
   describe('transportclose event', () => {
     it('emits transportclosed when transport closes', async () => {
-      await service.init();
       const listener = vi.fn();
       service.on('transportclosed', listener);
 
@@ -182,7 +180,6 @@ describe('WebRtcService', () => {
 
   describe('producer events', () => {
     it('emits newproducer when producer is created', async () => {
-      await service.init();
       const listener = vi.fn();
       service.on('newproducer', listener);
 
@@ -205,7 +202,6 @@ describe('WebRtcService', () => {
     });
 
     it('emits producerclosed when producer closes', async () => {
-      await service.init();
       const listener = vi.fn();
       service.on('producerclosed', listener);
 
@@ -237,7 +233,6 @@ describe('WebRtcService', () => {
 
   describe('consume', () => {
     it('returns a consumer when valid transport and producer exist', async () => {
-      await service.init();
       const t = await service.createTransport('lobby-1', 'user-a');
       const mockConsumer = { id: 'consumer-1', kind: 'audio', producerId: 'prod-1', on: vi.fn(), close: vi.fn() };
       (t as any).consume.mockResolvedValue(mockConsumer);
@@ -259,7 +254,6 @@ describe('WebRtcService', () => {
     });
 
     it('rejects when producer does not exist on router (mediasoup error)', async () => {
-      await service.init();
       const t = await service.createTransport('lobby-1', 'user-a');
       (t as any).consume.mockRejectedValue(new Error('Producer not found'));
 

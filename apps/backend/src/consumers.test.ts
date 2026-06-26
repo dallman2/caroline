@@ -21,7 +21,7 @@ vi.mock('ioredis', () => ({
 }));
 
 describe('Consumer Route Integration', () => {
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof createApp>['app'];
   let mockAuthService: Record<string, ReturnType<typeof vi.fn>>;
   let mockWebRtcService: Record<string, ReturnType<typeof vi.fn>>;
   let mockSseService: Record<string, ReturnType<typeof vi.fn>>;
@@ -78,15 +78,18 @@ describe('Consumer Route Integration', () => {
     const mockAutomergeService = {
       startMaintenanceLoop: vi.fn(),
       loadSnapshot: vi.fn().mockResolvedValue(null),
+      setMaintenanceLockProvider: vi.fn(),
     } as unknown as AutomergeService;
 
     const mockSyncService = {
       kickUser: vi.fn(),
+      acquireMaintenanceLock: vi.fn().mockResolvedValue(vi.fn()),
+      shutdown: vi.fn().mockResolvedValue(0),
     };
 
     const mockMuteService = {} as unknown as MuteService;
 
-    app = createApp(
+    const result = createApp(
       mockAuthService as unknown as AuthService,
       mockRedisService,
       mockAutomergeService,
@@ -95,6 +98,7 @@ describe('Consumer Route Integration', () => {
       mockSseService as unknown as SseService,
       mockMuteService,
     );
+    app = result.app;
   });
 
   describe('GET /api/v1/webrtc/:lobbyId/producers', () => {

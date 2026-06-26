@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.3: Stress Test Hardening — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.3" data-status="active">
+
+<header>
+  <h1>Sprint 7.3: End Poem Stress Test Hardening</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.3</span>
+    <span>Depends on: Sprint 7.1 (coordinator), Sprint 7.2 (verification)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix three classes of bugs discovered during the first full 76-turn End Poem stress test run: (1) JSON parameter mangling in bash causing <code>capture_audio</code> calls to silently fail with parse errors, (2) Tab 1 (lobby joiner) having no active WebRTC audio producer due to React service recreation, and (3) Chrome instability from GCM cascade + unsandboxed macOS process management killing the renderer mid-test. These fixes are blocking the distiller quality verification pipeline.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The first full End Poem stress test run revealed three independent failure modes that together produced a 100% error rate on <code>capture_audio</code> calls (76/76 failures). Individual testing proved each <code>capture_audio</code> call can succeed on its own, but the orchestrated test exposed systematic issues.</p>
+
+  <h3>Bug 1: Bash brace-counting corrupts JSON parameters</h3>
+  <p>The <code>execute</code> bash function in <code>test-helpers.sh</code> uses <code>local params="${2:-{}}"</code> as a default-value pattern. When <code>$2</code> contains JSON (which includes <code>{</code> and <code>}</code> characters), bash's brace-counting parser for <code>${...}</code> expansions spuriously appends an extra <code>}</code> to the parameter string. A valid JSON <code>{"url":"/test-assets/end-poem/turn-001-voice-1.wav"}</code> becomes <code>{"url":"/test-assets/end-poem/turn-001-voice-1.wav"}}</code>, causing <code>JSON.parse()</code> in the CDP bridge to throw.</p>
+  <p>The stress test script compounded this with escaped-quote syntax in double-quoted bash strings (<code>"{\"url\":\"...\"}"</code>), which bash preserves as literal <code>\"</code> sequences rather than bare <code>"</code>, producing JSON not parseable by JavaScript. Combined with the brace bug, every <code>capture_audio</code> call silently failed before reaching the browser.</p>
+
+  <h3>Bug 2: Tab 1 audio producer destroyed by React service recreation</h3>
+  <p><code>AudioDeviceProvider</code> enumerates video devices asynchronously. Tab 1's <code>join_lobby</code> WebMCP tool is synchronous (no network buffering), so <code>LobbyView</code> mounts immediately. When device enumeration completes <em>after</em> mount, <code>selectedVideoDeviceId</code> changes from <code>''</code> to a real device ID. Since <code>selectedVideoDeviceId</code> is in <code>useTranscription</code>'s <code>useMemo</code> dependency array, this recreates the <code>MediaService</code>. React cleanup calls <code>service.stop()</code> on the old instance (destroying the audio producer), but an <code>autoStarted</code> ref guard prevents the new service instance from starting. The result: <code>audioProducer === null</code> for the remainder of the test.</p>
+  <p>Compounding this, <code>onReplaceAudioTrack</code> was missing from <code>getToolsToRegister</code>'s dependency array in <code>useWebMCPTools</code>, so the <code>capture_audio</code> tool could hold a stale reference to the old (destroyed) service's method.</p>
+
+  <h3>Bug 3: Chrome dies at ~3 minutes from GCM cascade + macOS SIGTERM</h3>
+  <p><code>--disable-signin-promo</code> activates Chrome's GCM (Google Cloud Messaging) registration, which retries every ~2 minutes and produces <code>DEPRECATED_ENDPOINT</code> errors. After ~3 minutes, the GCM socket fails with <code>net error: -2</code>, triggering a network service restart. With <code>--no-sandbox</code>, macOS power management (<code>TASK_SUPPRESSION_POLICY</code>) sends <code>SIGTERM</code> to unsandboxed GPU and network subprocesses. The cascade: network service death severs mediasoup WebSocket → audio producer destroyed → CDP WebSocket drops → <code>capture_audio</code> returns <code>"execution failed"</code> for remaining turns.</p>
+  <p>The 1-second <code>silence.wav</code> fake audio source also contributes to device handle cycling across 76 <code>getUserMedia</code> calls.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Fix bash <code>local params="${2:-{}}"</code> brace-counting bug in <code>test-helpers.sh</code> (both <code>execute</code> and <code>poll</code> functions)</li>
+      <li>Fix JSON quoting in <code>end-poem-playbook.sh</code> — replace double-quoted <code>\"</code> pattern with single-quote concatenation</li>
+      <li>Fix <code>useTranscription.ts</code> — remove <code>selectedVideoDeviceId</code> from <code>useMemo</code> deps to prevent spurious service recreation; replace <code>autoStarted</code> ref guard with service-dependent auto-start that restarts when service changes</li>
+      <li>Fix <code>useWebMCPTools.ts</code> — add <code>onReplaceAudioTrack</code> to <code>getToolsToRegister</code> dependency array</li>
+      <li>Replace <code>--disable-signin-promo</code> with <code>--disable-features=SigninPromo</code> + add <code>--disable-background-networking</code> to <code>launch_chrome</code></li>
+      <li>Regenerate <code>silence.wav</code> from 1s to 30s to reduce fake audio device cycling</li>
+      <li>Add cleanup trap to stress test script for audio device restoration on any exit</li>
+      <li>Use <code>nohup</code> + <code>disown</code> in <code>launch_chrome</code> so Chrome survives the controlling shell</li>
+      <li>Pass CLI <code>--timeout</code> through to CDP bridge <code>sendCommand</code> (was hardcoded 15s)</li>
+      <li>CDP bridge pre-fetches WAV files in Node.js and passes as base64 data URLs to bypass browser connection-pool exhaustion</li>
+      <li><code>capture_audio</code> tool: add <code>AbortController</code> with 10s timeout on <code>fetch()</code> + accept pre-loaded <code>data</code> parameter</li>
+      <li>Increase <code>sleep 5</code> to <code>sleep 10</code> after <code>join_lobby</code> for media startup margin</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Distiller quality improvements — that's Sprint 4.8</li>
+      <li>Audio pipeline / AssemblyAI integration fixes — the stress test uses synthetic audio through WebRTC; real transcription fidelity is a separate concern</li>
+      <li>CRDT convergence fixes — Automerge sync is not modified</li>
+      <li>Removing <code>--no-sandbox</code> — kept for Chrome launch reliability on macOS from non-interactive shells; GCM suppression is the primary mitigation</li>
+      <li>Multi-participant canvas sync — that's Sprint 4.7</li>
+      <li>Docker rebuild — all web code changes are served by the host Vite dev server (already running)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. JSON Parameter Corruption Fixes</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Fix bash brace-counting bug in execute/poll functions</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Replace <code>local params="${2:-{}}"</code> with <code>local EMPTY_JSON='{}'; local params="${2:-$EMPTY_JSON}"</code> in both <code>execute()</code> (line 240) and <code>poll()</code> (line 305). bash's <code>${...}</code> parser confuses the <code>{}</code> default value with the JSON content of <code>$2</code>, appending an extra <code>}</code>. Using a variable indirection avoids the brace-counting ambiguity.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Fix JSON quoting in stress test script</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Replace <code>"{\"url\":\"/test-assets/end-poem/$FILE\"}"</code> with <code>'{"url":"/test-assets/end-poem/'"$FILE"'"}'</code> on line 117. bash double quotes preserve <code>\"</code> as literal backslash-quote sequences rather than bare <code>"</code>, producing invalid JSON. Single-quote concatenation avoids this.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Tab 1 Audio Producer Fixes</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Remove selectedVideoDeviceId from useMemo deps</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Remove <code>selectedVideoDeviceId</code> from the <code>useMemo</code> dependency array at line 34. The video device ID is only used by <code>startVideo()</code> (called explicitly later), not by <code>start()</code>. Including it in deps causes unnecessary service recreation when the async device enumeration resolves after initial mount, triggering the destroy-and-never-restart cycle.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Replace autoStarted ref guard with service-dependent restart</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Replace the <code>useRef</code>-based <code>autoStarted</code> guard with a <code>useEffect</code> dependent on <code>[service]</code>. When the service instance changes (e.g., due to <code>lobbyId</code> or <code>userId</code> change), the new service starts fresh. The existing cleanup in the subscription effect (line 130-139) already calls <code>service.stop()</code> on the old instance. Remove the now-unused <code>useRef</code> import.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add onReplaceAudioTrack to getToolsToRegister deps</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Add <code>onReplaceAudioTrack</code> to the <code>useCallback</code> dependency array at line 609-616. Without it, <code>getToolsToRegister</code> holds a stale reference to the old service's <code>replaceAudioTrack</code> after service recreation, causing the <code>capture_audio</code> tool to call the wrong method.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Chrome Stability Fixes</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Suppress GCM with --disable-background-networking</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Replace <code>--disable-signin-promo</code> with <code>--disable-features=SigninPromo</code> and add <code>--disable-background-networking</code> to both Chrome launch paths in <code>launch_chrome()</code>. <code>--disable-background-networking</code> suppresses GCM registration entirely, preventing the <code>DEPRECATED_ENDPOINT</code> accumulation → socket failure → network restart cascade. <code>--disable-features=SigninPromo</code> is a more targeted suppression than the blanket flag.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Regenerate silence.wav to 30 seconds</strong>
+        <data data-files="apps/web/public/test-assets/silence.wav"></data>
+        <p>Replace the 1-second <code>silence.wav</code> with a 30-second version. The original file was 48kHz 16-bit mono PCM, 1.000s. The new version is the same format at 30s. A longer file reduces the frequency of Chrome's fake audio device cycling across 76 <code>getUserMedia</code> calls, lowering the chance of device handle exhaustion.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. CDP Bridge &amp; Tool Hardening</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Pass CLI timeout to sendCommand</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>In <code>withPage()</code>, pass the CLI <code>--timeout</code> value through to both <code>sendCommand</code> (as the 4th parameter) and the <code>cdp</code> object's <code>_timeout</code> property. Previously <code>sendCommand</code> used hardcoded 15s and <code>_timeout</code> was unset. The stress test passes <code>--timeout 60000</code>, so CDP commands now have 60s before timing out, accommodating large WAV pre-fetches and slow <code>canplaythrough</code> events.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: CDP bridge pre-fetches WAVs as base64 data URLs</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>In <code>actionExecute()</code>, when the tool is <code>capture_audio</code> and <code>url</code> is provided, pre-fetch the WAV file in Node.js (where fetch always works), convert to a base64 data URL, and inject as a <code>data</code> parameter. This bypasses the browser's HTTP/1.1 connection-pool exhaustion on the lobby page (SSE + page load saturate the 6-connection limit to localhost:5050).</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Add AbortController timeout + data URL support to capture_audio tool</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>In the <code>capture_audio</code> tool's execute function: (1) Add <code>AbortController</code> with 10s timeout on the <code>fetch()</code> call, returning <code>{success:false}</code> instead of hanging indefinitely. (2) Check for a <code>data</code> parameter (base64 data URL injected by the CDP bridge) and use it directly, skipping <code>fetch()</code> entirely. This provides defense-in-depth: the CDP bridge handles pre-fetch in the happy path, and the AbortController prevents hangs if fetch is ever used directly.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Stress Test Script Polish</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Add cleanup trap for audio device restoration</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Add a bash <code>trap cleanup EXIT</code> after <code>set -euo pipefail</code> that calls <code>restore_audio_device</code>. Ensures audio routing is restored even if the script is killed mid-run (SIGTERM from bash timeout, user Ctrl+C, etc.). The existing manual <code>restore_audio_device</code> call at the end becomes a no-op in the normal path.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Increase post-join sleep from 5s to 10s</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Increase <code>sleep 5</code> to <code>sleep 10</code> after <code>join_lobby</code> to give Tab 1 more time for WebRTC media startup (<code>getUserMedia</code>, mediasoup transport creation, audio producer registration). Chrome throttles background tabs, so the 5s margin was marginal for slower initialization paths.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Use nohup + disown for Chrome launch</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Wrap Chrome launch in <code>nohup ... &amp;</code> with <code>disown</code> so Chrome survives the controlling shell (previously just <code>&amp;</code>). The child process is detached from the job table — it won't die when the parent bash process exits or is killed by a timeout.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Bash scripting</td><td>Bash 5.x (macOS zsh-compatible), <code>set -euo pipefail</code></td></tr>
+      <tr><td>CDP bridge</td><td>Node.js 20+, <code>--experimental-websocket</code>, Chrome DevTools Protocol</td></tr>
+      <tr><td>Browser tools</td><td>React 19, TypeScript 5.x, WebMCP polyfill</td></tr>
+      <tr><td>WebRTC</td><td>mediasoup client, <code>MediaService</code> class</td></tr>
+      <tr><td>Audio generation</td><td>ffmpeg (silence.wav)</td></tr>
+      <tr><td>Testing</td><td>Vitest 4.x, React Testing Library, jsdom</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>Typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>All 151 web tests pass (no regressions)</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>No <code>"execution failed"</code> JSON parse errors — all <code>capture_audio</code> calls receive valid params</span>
+      <code>grep -c "Unexpected non-whitespace character after JSON" /tmp/chrome-stderr-end-poem.log</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Tab 1 (even turns, Voice 2) succeeds — no "no active audio producer" errors</span>
+      <code>grep -c "no active audio producer" /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Chrome survives the full 76-turn playback (~18 min) without renderer freeze</span>
+      <code>grep -c "execution failed" /tmp/end-poem-result.json</code> → expect 0
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full stress test runs to completion (76 turns, result bundle written, summary printed)</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller produces non-empty shapes and actions from the End Poem transcript</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code> — score ≥ 8/12
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain: validate-docs and generate-index pass</span>
+      <code>node Docs/scripts/validate-docs.mjs && node Docs/scripts/generate-index.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.3: Stress Test Hardening</span>
+</nav>
+
+</article>
+
+</body>
+</html>

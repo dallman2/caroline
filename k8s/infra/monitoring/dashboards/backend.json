@@ -64,6 +64,70 @@
       ],
       "title": "Backend Logs",
       "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1 }
+            ]
+          },
+          "unit": "bool"
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Worker Alive" },
+            "properties": [
+              { "id": "unit", "value": "bool" },
+              { "id": "displayName", "value": "Worker Alive" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Restart Rate" },
+            "properties": [
+              { "id": "unit", "value": "ops" },
+              { "id": "displayName", "value": "Restart Rate (per sec)" }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "id": 2,
+      "options": {
+        "legend": { "calcs": ["lastNotNull"], "displayMode": "table", "placement": "bottom" },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "mimir" },
+          "editorMode": "code",
+          "expr": "mediasoup_worker_alive",
+          "legendFormat": "Worker Alive",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "mimir" },
+          "editorMode": "code",
+          "expr": "rate(mediasoup_worker_restarts_total[5m])",
+          "legendFormat": "Restart Rate",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "mediasoup Worker Health",
+      "type": "timeseries"
     }
   ],
   "refresh": "5s",

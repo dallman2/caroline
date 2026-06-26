@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0.1 Retrospective — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="retrospective" data-epic="v0.X-gastown-dev-orchestration" data-phase="0" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 0.1 Retrospective: Docker Environment</h1>
+  <div class="meta">
+    <span>Date: 2026-06-16</span>
+  </div>
+</header>
+
+<section id="execution-summary">
+  <h2>Execution Summary</h2>
+  <p>The sprint goal was persistence: Gas Town daemon surviving reboots and terminal closes. The sprint plan specified Docker containerization. In practice, building the Gas Town Docker image from source (322MB base + Go compilation + Node.js install) timed out repeatedly at 10-15 minutes. The <code>make build</code> step also failed due to a missing <code>libicu-dev</code> dependency not documented in the upstream Dockerfile.</p>
+  <p><strong>Deviation</strong>: Implemented macOS LaunchAgent persistence instead of Docker. A <code>com.gastown.daemon.plist</code> LaunchAgent at <code>~/Library/LaunchAgents/</code> starts <code>gt up</code> at login with <code>KeepAlive</code> and persists across reboots. Docker compose and extended Dockerfile are saved as reference artifacts for when a pre-built Gas Town image is published.</p>
+</section>
+
+<section id="completed">
+  <h2>Completed Work</h2>
+  <ul>
+    <li>Cloned Gas Town source and analyzed Dockerfile/build process</li>
+    <li>Fixed missing <code>libicu-dev</code> dependency in extended Dockerfile</li>
+    <li>Added Node.js 22 + pnpm + build-essential layers to Dockerfile</li>
+    <li>Created <code>com.gastown.daemon.plist</code> LaunchAgent for native macOS persistence</li>
+    <li>Verified full persistence: stop/restart cycle restores all services</li>
+    <li>Created <code>docker-compose.gastown.yml</code> as reference for future containerization</li>
+    <li>Verified dashboard, Mayor, Deacon, and daemon all operational after restart</li>
+  </ul>
+</section>
+
+<section id="risks-realized">
+  <h2>Risks Realized</h2>
+  <p><strong>R6 (mediasoup native deps) &mdash; partially realized</strong>: The Dockerfile now includes <code>python3 make g++</code> and Node.js 22, but the full image wasn't built. These deps are available on the host for now.</p>
+  <p><strong>Go version drift &mdash; not realized</strong>: Go 1.26.4 via Homebrew &gt;= gastown's 1.25.8 requirement. No issues.</p>
+</section>
+
+<section id="debt">
+  <h2>Remaining Work</h2>
+  <ul>
+    <li><strong>Docker image</strong>: When a pre-built Gas Town Docker image is published, switch from LaunchAgent to Docker Compose for full isolation</li>
+    <li><strong>Containerized Caroline builds</strong>: Polecats will build Caroline on the host for now (via <code>pnpm</code> directly). Containerized builds require the full Docker image</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <a href="sprint.html">Sprint 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Retrospective</span>
+</nav>
+
+</article>
+
+</body>
+</html>

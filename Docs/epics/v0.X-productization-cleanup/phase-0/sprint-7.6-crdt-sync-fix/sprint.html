@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.6: CRDT Sync Fix — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.6" data-status="active">
+
+<header>
+  <h1>Sprint 7.6: CRDT Automerge Sync Fix</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.6</span>
+    <span>Depends on: Sprint 7.5 (progress instrumentation), Sprint 4.8 (distiller quality), Phase 10 (distiller model pivot)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the Automerge CRDT sync pipeline so that distiller-created shapes reliably propagate from the backend Automerge document to the frontend tldraw canvas through the SSE sync channel. The end-poem stress test with DeepSeek V4-Flash revealed 65 shapes in the backend but only 3 on the frontend.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>DeepSeek V4-Flash produces significantly more output than gpt-oss-120b (29 shapes/cycle vs ~1/cycle). This exposed a latent bug in the Automerge sync protocol implementation: <strong><code>sendSyncMessage()</code> calls <code>generateSyncMessage()</code> once instead of looping until null</strong>, as required by the Automerge documentation. For small batches, one call sufficed. For V4-Flash's large batches, only the first ~3 shapes sync before the protocol stalls.</p>
+
+  <p>Additionally, the in-memory <code>activeDocs</code> cache has a read-modify-write race between <code>applyDistillation</code> (distiller writes shapes) and <code>receiveUpdate</code> (client sync ACK replies). Without <code>Automerge.merge()</code>, concurrent modifications silently overwrite each other.</p>
+
+  <h3>Root Cause Summary</h3>
+  <table>
+    <thead><tr><th>Severity</th><th>Issue</th><th>File</th><th>Impact</th></tr></thead>
+    <tbody>
+      <tr><td><strong>HIGH</strong></td><td><code>generateSyncMessage</code> not looped until null</td><td><code>sync.service.ts:122</code> (backend), <code>sync.service.ts:102</code> (frontend)</td><td>Large distiller batches only partially sync (~3/29 shapes)</td></tr>
+      <tr><td><strong>MEDIUM</strong></td><td><code>activeDocs.set()</code> without merge in <code>applyDistillation</code> / <code>receiveUpdate</code></td><td><code>sync.service.ts:177, :104</code> (backend)</td><td>Concurrent cache writes lose shapes</td></tr>
+      <tr><td><strong>LOW</strong></td><td>No <code>res.flushHeaders()</code> before SSE writes</td><td><code>sync.routes.ts:28</code> (backend)</td><td>Initial SSE frame may be buffered/delayed</td></tr>
+      <tr><td><strong>LOW</strong></td><td><code>automergeState</code> debug tool always returns <code>{}</code></td><td><code>LobbyView.tsx:87</code>, <code>useLobbyStore.ts</code> (web)</td><td>Can't inspect Automerge doc from frontend during debugging</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Loop <code>generateSyncMessage</code></strong> — Backend <code>sendSyncMessage()</code> must call <code>Automerge.generateSyncMessage()</code> in a while-loop until it returns null. This ensures all pending changes are sent, not just the first batch.</li>
+      <li><strong>Loop <code>generateSyncMessage</code> (client)</strong> — Frontend <code>maybeSendSyncMessage()</code> must also loop. While client changes are rare (mostly ACKs), matching the protocol ensures correctness.</li>
+      <li><strong>Merge <code>activeDocs</code> cache entries</strong> — Both <code>applyDistillation</code> and <code>receiveUpdate</code> must use <code>Automerge.merge(current, newDoc)</code> when writing back to <code>activeDocs</code>, instead of <code>.set()</code> which silently drops concurrent changes.</li>
+      <li><strong>Flush SSE headers</strong> — Call <code>res.flushHeaders()</code> in the SSE connect route after setting headers to ensure immediate transmission.</li>
+      <li><strong>Wire <code>automergeState</code> debug tool</strong> — Expose raw Automerge records from <code>useLobbyStore</code> and flow them into <code>LobbyView</code>'s <code>automergeState</code> so <code>get_automerge_state</code> returns live data.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Full LobbyView.tsx refactor — the file has pre-existing type errors (missing hooks) unrelated to sync. These will be fixed in a separate sprint.</li>
+      <li>Multi-client sync testing beyond 2 tabs.</li>
+      <li>Automerge snapshot compaction or retention policy changes.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Backend Sync Protocol Fixes</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.1: Loop generateSyncMessage in sendSyncMessage</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>Replace single <code>generateSyncMessage()</code> call with a while-loop that generates messages until null. Store <code>__preSyncState</code> for debug logging. The loop ensures all pending Automerge patches are encoded across potentially multiple sync messages.</p>
+        <pre><code>private async sendSyncMessage(client: SSEClient) {
+  const doc = await this.getDoc(client.lobbyId);
+  let syncState = client.syncState;
+  while (true) {
+    const [newSyncState, syncMessage] = Automerge.generateSyncMessage(doc, syncState);
+    syncState = newSyncState;
+    if (!syncMessage) break;
+    const base64 = Buffer.from(syncMessage).toString('base64');
+    client.res.write(`data: ${base64}\n\n`);
+  }
+  client.syncState = syncState;
+}</code></pre>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.2: Merge activeDocs in receiveUpdate to prevent race</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>Replace <code>this.activeDocs.set(lobbyId, newDoc)</code> with <code>Automerge.merge(current, newDoc)</code> to preserve concurrent distiller writes. Without this, if the distiller writes shapes between <code>getDoc()</code> and the <code>.set()</code> in <code>receiveUpdate</code>, those shapes are lost.</p>
+        <pre><code>const current = this.activeDocs.get(lobbyId);
+const merged = current ? Automerge.merge(newDoc, current) : newDoc;
+this.activeDocs.set(lobbyId, merged);</code></pre>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.3: Merge activeDocs in applyDistillation to prevent race</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>Same fix as 1.2, applied to the distiller write path. If a client sync ACK writes to <code>activeDocs</code> between the distiller's <code>getDoc()</code> and <code>.set()</code>, the ACK's sync state update is lost.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.4: Flush SSE headers on connect</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.ts"></data>
+        <p>Add <code>res.flushHeaders()</code> after setting SSE headers. Without this, Node.js may buffer headers until the first <code>res.write()</code>, causing initial sync messages to be delayed.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Frontend Sync Protocol Fixes</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.1: Loop generateSyncMessage in maybeSendSyncMessage</strong>
+        <data data-files="apps/web/src/services/sync.service.ts"></data>
+        <p>Mirror the backend fix on the client side. While client-to-server messages are typically small ACKs, looping ensures the protocol never silently drops messages regardless of batch size.</p>
+        <pre><code>private async maybeSendSyncMessage() {
+  let syncState = this.syncState;
+  while (true) {
+    const [newSyncState, syncMessage] = Automerge.generateSyncMessage(this.doc, syncState);
+    syncState = newSyncState;
+    if (!syncMessage) break;
+    const base64 = btoa(String.fromCharCode(...syncMessage));
+    await apiClient('/api/v1/sync/lobby/:id/sync', { ... });
+  }
+  this.syncState = syncState;
+}</code></pre>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.2: Expose raw Automerge records from useLobbyStore</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data>
+        <p>Add <code>automergeRecords</code> state that tracks <code>doc.whiteboard.records</code> on every sync cycle. Expose via hook return value. This enables the <code>get_automerge_state</code> WebMCP debug tool to return live data instead of <code>{}</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.3: Wire automergeState in LobbyView</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Replace <code>useState({})</code> with the live records from <code>useLobbyStore</code>. The <code>get_automerge_state</code> callback already reads from <code>automergeState</code> — now it returns real data.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.1: Typecheck backend and shared packages</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts,apps/backend/src/routes/sync.routes.ts"></data>
+        <p>Run <code>pnpm typecheck</code>. Backend and shared pass clean. Web has pre-existing LobbyView.tsx errors (missing hook references) unrelated to this sprint — those are separately tracked.</p>
+        <code>pnpm typecheck</code>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Rebuild and redeploy distiller with fixes</strong>
+        <data data-files="apps/distiller/src/llm.ts,apps/distiller/src/context.ts,apps/backend/src/services/sync.service.ts"></data>
+        <p>Build distiller and restart all services (pnpm dev). Verify backend starts cleanly with no SSE/sync errors. Check distiller logs for DeepSeek API calls.</p>
+        <code>pnpm --filter @caroline/distiller build && pnpm dev</code>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Rerun End Poem stress test (short mode)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Run via v4-flash subagent. Expected outcomes:</p>
+        <ul>
+          <li>Frontend shape count matches backend (no more 65-vs-3 discrepancy)</li>
+          <li>CRDT convergence check (#9) passes — both tabs show same shapes</li>
+          <li>No STALLED abort false positive</li>
+          <li>Rubric score ≥ 9/12 (maintaining V4-Flash quality gains)</li>
+          <li>Arrows, frames, and update_shape calls visible on canvas (not just in backend)</li>
+        </ul>
+        <code>bash apps/web/e2e/end-poem-playbook.sh && node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>CRDT library</td><td>@automerge/automerge (sync protocol: generateSyncMessage / receiveSyncMessage)</td></tr>
+      <tr><td>Transport</td><td>Server-Sent Events (text/event-stream) with base64-encoded binary</td></tr>
+      <tr><td>Client ingress</td><td>POST /api/v1/sync/lobby/:id/sync (base64 body)</td></tr>
+      <tr><td>In-memory cache</td><td>Map&lt;string, Automerge.Doc&gt; with 30s DB persistence</td></tr>
+      <tr><td>Backend runtime</td><td>Node.js + Express, single-threaded event loop</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>Backend typecheck passes (zero errors in sync.service.ts, sync.routes.ts)</span>
+      <code>pnpm --filter @caroline/backend exec tsc --noEmit</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Shared package typecheck passes</span>
+      <code>pnpm --filter @caroline/shared exec tsc --noEmit</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Services restart cleanly with no SSE/sync errors in logs</span>
+      <code>pnpm dev</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End Poem stress test (short mode): frontend shape count matches backend (no 65-vs-3 discrepancy)</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CRDT convergence: Tab 0 and Tab 1 show identical shape counts</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No STALLED abort false positive during stress test</span>
+      <code>grep STALLED /tmp/end-poem-progress.jsonl</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Rubric score ≥ 9/12 with all structural checks passing (arrows, frames, convergence)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.6: CRDT Automerge Sync Fix</span>
+</nav>
+
+</article>
+
+</body>
+</html>

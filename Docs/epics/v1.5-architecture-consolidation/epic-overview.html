@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v1.5 — Architecture Consolidation</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v1.5-architecture-consolidation" data-status="active">
+
+<header>
+  <h1>Epic Overview: v1.5 — Architecture Consolidation</h1>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+
+  <p>Structurally fix the architectural shortcomings surfaced by the v0.X quad-model architectural review. Sprint 8.0 (in <code>v0.X-productization-cleanup</code>) wires the tactical seams — auth, durable shutdown, circuit breakers, observability mandates, and the first end-to-end contract test. <strong>This epic attacks the structural patterns themselves</strong>: the dual mutation authority, the hand-rolled Redis queueing, the four-service split for one feature, the unsupervised mediasoup worker death, the data contract that lives in two places, the dual SSE streams, and the dead code that misleads.</p>
+
+  <p>The epic is decided — every architectural pattern below has an explicit call recorded in the <a href="#decisions">Decisions</a> section. Sprints execute those calls; they don't relitigate them. Where a call is "prototype then commit" (the distiller→backend consolidation), the prototype sprint carries an explicit decision gate: validate, then migrate or abandon.</p>
+
+  <p>Success looks like: one mutation authority, one SSE stream per client, exactly-once queueing with native Redis primitives, three or four services (decision-gated), a supervised WebRTC worker, one typed tldraw↔Automerge boundary, real-seam contract tests across every boundary, and a codebase free of dead modules. The "data flow keeps breaking" class of failure becomes reproducible in tests and observable in production.</p>
+</section>
+
+<section id="decisions">
+  <h2>Decisions (Locked)</h2>
+  <p>Each architectural pattern from the review was framed as a decision and a call was made. These are binding for this epic.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Pattern</th><th>Decision</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>D1</td><td>Inverted test pyramid; mocked-away seams</td><td>Real seam contract tests per boundary; demote mocked-boundary tests to low-signal</td><td>Phase 3 / Sprint 1</td></tr>
+      <tr><td>D2</td><td>AGENTS.md mandates that aren't built</td><td>Build runtime ones in sprint 8.0; strike the embedding novelty pre-filter (unplanned) until backlog</td><td>Sprint 8.0 + Phase 4 / Sprint 0</td></tr>
+      <tr><td>D3</td><td>Hand-rolled queueing over Redis primitives</td><td>Adopt Redis consumer groups (XREADGROUP/XACK/XPENDING)</td><td>Phase 1 / Sprint 0</td></tr>
+      <tr><td>D4</td><td>Four services for one feature</td><td>Prototype distiller→backend consolidation (4→3); decision gate before migration</td><td>Phase 1 / Sprint 1</td></tr>
+      <tr><td>D5</td><td>mediasoup native C++ + process.exit(1) on worker death</td><td>Keep mediasoup; add worker supervision (restart + router migration + degraded mode)</td><td>Phase 2 / Sprint 0</td></tr>
+      <tr><td>D6</td><td>Two parallel agent surfaces mutating one Automerge doc</td><td>Single authority via <code>applyDistillation</code>; WebMCP tools proxy mutations through it</td><td>Phase 0 / Sprint 0</td></tr>
+      <tr><td>D7</td><td>Automerge CRDT vs LWW</td><td>Keep Automerge — multi-tab convergence works because of it. No action.</td><td>—</td></tr>
+      <tr><td>D8</td><td>tldraw↔Automerge bridge contract in two places</td><td>One typed boundary in <code>@caroline/shared</code> (<code>toTLRecord</code>/<code>fromTLRecord</code>), tested against real tldraw validator</td><td>Phase 3 / Sprint 0</td></tr>
+      <tr><td>D9</td><td>Dual SSE streams per client</td><td>Merge peer-presence + transcript events into the sync SSE — one stream</td><td>Phase 0 / Sprint 1</td></tr>
+      <tr><td>D10</td><td>Bespoke tooling (Docs CMS, Gas Town, ApiContract)</td><td><strong>Defer</strong> — no action this epic. Revisit as a separate hygiene epic.</td><td>—</td></tr>
+      <tr><td>D11</td><td>Dead/stub code accumulation</td><td>Full sweep — delete dead modules, expose-or-remove snapshot rotation, decide mcp-bridge</td><td>Phase 4 / Sprint 0</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Structural change</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>Mutation authority consolidation — route WebMCP canvas mutations through the same <code>applyDistillation</code> path the distiller uses</td></tr>
+        <tr><td>P1</td><td>SSE transport consolidation — one stream per client carrying CRDT sync + transcripts + peer-presence</td></tr>
+        <tr><td>P2</td><td>Redis consumer groups for the distiller — exactly-once, lag metrics, horizontally scalable</td></tr>
+        <tr><td>P3</td><td>Distiller→backend consolidation prototype with decision gate (validate before committing to 4→3)</td></tr>
+        <tr><td>P4</td><td>mediasoup worker supervision — supervised restart, router migration, health signal</td></tr>
+        <tr><td>P5</td><td>Typed tldraw↔Automerge boundary in <code>@caroline/shared</code> — single source of truth for prop normalization</td></tr>
+        <tr><td>P6</td><td>Real-seam contract tests across every service boundary; mocked-boundary tests demoted to low-signal</td></tr>
+        <tr><td>P7</td><td>Dead code sweep + AGENTS.md mandate reconciliation (strike unbuilt/ unplanned mandates)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Item</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>D0</td>
+          <td>Bespoke tooling unwind (Docs CMS, Gas Town, ApiContract)</td>
+          <td>D10 deferred. Revisit as a separate hygiene epic — large churn, low reliability impact, Gas Town is intentional CI per AGENTS.md.</td>
+        </tr>
+        <tr>
+          <td>D1</td>
+          <td>Replacing Automerge with LWW</td>
+          <td>D7 — keep the CRDT. Multi-tab convergence depends on it.</td>
+        </tr>
+        <tr>
+          <td>D2</td>
+          <td>mediasoup replacement (managed SFU / browser MediaRecorder)</td>
+          <td>D5 — keep mediasoup, supervise it. SFU replacement is a larger product decision deferred to a future epic.</td>
+        </tr>
+        <tr>
+          <td>D3</td>
+          <td>Embedding-based novelty pre-filter (mandate strike only)</td>
+          <td>The filter itself is deferred until the distiller-quality backlog wants it. Phase 4 only <em>strikes</em> the unimplemented mandate from AGENTS.md.</td>
+        </tr>
+        <tr>
+          <td>D4</td>
+          <td>Audio-worker consolidation (4→2)</td>
+          <td>D4 keeps the audio-worker for now; only the distiller is evaluated for consolidation.</td>
+        </tr>
+        <tr>
+          <td>D5</td>
+          <td>Migrating AssemblyAI batch → streaming websocket</td>
+          <td>Provider SDK research; sprint 8.0 handles retries/alerting on the batch path. Streaming migration deferred.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="2"><a href="phase-0/">Phase 0 — Mutation Authority &amp; Transport</a></td>
+        <td><a href="phase-0/sprint-0-single-mutation-authority/">Sprint 0</a></td>
+        <td>Single Mutation Authority</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 8.0 (productization)</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-1-sse-stream-consolidation/">Sprint 1</a></td>
+        <td>SSE Stream Consolidation</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td rowspan="2"><a href="phase-1/">Phase 1 — Queueing &amp; Service Consolidation</a></td>
+        <td><a href="phase-1/sprint-0-redis-consumer-groups/">Sprint 0</a></td>
+        <td>Redis Consumer Groups</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 8.0 (productization), Phase 0 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-1/sprint-1-distiller-consolidation-prototype/">Sprint 1</a></td>
+        <td>Distiller→Backend Consolidation Prototype</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-2/">Phase 2 — mediasoup Supervision</a></td>
+        <td><a href="phase-2/sprint-0-mediasoup-supervision/">Sprint 0</a></td>
+        <td>mediasoup Worker Supervision</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 8.0 (productization)</td>
+      </tr>
+      <tr>
+        <td rowspan="2"><a href="phase-3/">Phase 3 — Bridge Contract &amp; Test Pyramid</a></td>
+        <td><a href="phase-3/sprint-0-typed-tldraw-boundary/">Sprint 0</a></td>
+        <td>Typed tldraw↔Automerge Boundary</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 8.0 (productization)</td>
+      </tr>
+      <tr>
+        <td><a href="phase-3/sprint-1-seam-contract-tests/">Sprint 1</a></td>
+        <td>Real-Seam Contract Tests</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 3 / Sprint 0, Phase 1 / Sprint 0, Phase 0 / Sprint 1</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-4/">Phase 4 — Hygiene &amp; Mandate Reconciliation</a></td>
+        <td><a href="phase-4/sprint-0-dead-code-sweep/">Sprint 0</a></td>
+        <td>Dead Code Sweep &amp; Mandate Reconciliation</td>
+        <td data-status="planned">Planned</td>
+        <td>—</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <p>Target topology after this epic (subject to Phase 1 / Sprint 1 decision gate):</p>
+  <ul>
+    <li><strong>Backend</strong> (Express + Automerge + Redis) — sole mutation authority via <code>applyDistillation</code>; exposes SSE stream carrying CRDT sync + transcripts + peer-presence; emits <code>/metrics</code>; supervised mediasoup worker</li>
+    <li><strong>Distiller</strong> — either a backend background worker (if Phase 1 / Sprint 1 commits) or a standalone worker consuming Redis consumer groups (XREADGROUP/XACK)</li>
+    <li><strong>Audio Worker</strong> (unchanged) — mediasoup RTP → AssemblyAI; bounded retries on transient failures</li>
+    <li><strong>Web</strong> — one SSE connection per client; canvas mutations proxy through <code>applyDistillation</code>; uses the shared <code>toTLRecord</code>/<code>fromTLRecord</code> boundary</li>
+    <li><strong>Shared</strong> — typed tldraw boundary; <code>AppError</code>; logger with <code>correlation_id</code></li>
+  </ul>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li><strong>Decisions are locked</strong> — sprints execute the recorded call; they don't reopen it. The one exception is Phase 1 / Sprint 1, which carries an explicit validate-or-abandon gate.</li>
+    <li>Every sprint re-runs <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> with zero regressions, plus the doc toolchain.</li>
+    <li>Structural sprints must update or add real-seam contract tests for the boundary they touch (see Phase 3 / Sprint 1).</li>
+    <li>No <code>as unknown as</code> introduced in production code except at pre-approved tldraw↔Automerge boundaries; the typed boundary sprint (Phase 3 / Sprint 0) shrinks that surface.</li>
+    <li>Sprint 8.0 (in <code>v0.X-productization-cleanup</code>) is a hard prerequisite for most phases — its auth, logger, <code>correlation_id</code>, <code>AppError</code>, <code>/metrics</code>, and first contract test are the substrate this epic builds on.</li>
+  </ol>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"> Exactly one mutation path can write to a lobby's Automerge doc (distiller via <code>applyDistillation</code>; WebMCP proxied through the same endpoint)</li>
+    <li><input type="checkbox"> Exactly one SSE connection per client carries CRDT sync, transcripts, and peer-presence</li>
+    <li><input type="checkbox"> Distiller consumption uses Redis consumer groups with <code>XACK</code>; no hand-rolled <code>lastId</code> cursor; lag is observable via <code>XPENDING</code></li>
+    <li><input type="checkbox"> mediasoup worker death triggers supervised restart, not <code>process.exit(1)</code></li>
+    <li><input type="checkbox"> One typed tldraw↔Automerge boundary in <code>@caroline/shared</code> — <code>useLobbyStore.ts</code> contains no prop-stripping logic</li>
+    <li><input type="checkbox"> At least one real-seam contract test exists per service boundary; mocked-boundary tests carry a low-signal marker</li>
+    <li><input type="checkbox"> Dead code (executor.ts, orphaned Whisper modules, mcp-bridge stub) removed or explicitly retained with a deadline</li>
+    <li><input type="checkbox"> AGENTS.md contains no unimplemented mandates (struck or moved to explicit backlog)</li>
+    <li><input type="checkbox"> <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green</li>
+    <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">v1.5 Architecture Consolidation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

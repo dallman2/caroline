@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.9: Distiller Prompt Tuning & Quality Exploration — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.9" data-status="completed">
+
+<header>
+  <h1>Sprint 7.9: Distiller Prompt Tuning &amp; Quality Exploration</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.9</span>
+    <span>Depends on: Sprint 7.8 (Test Coverage), Sprint 1 (v1.4 Bug Fixes — data flow hardening, CRDT sync fix)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Improve the End Poem stress test rubric score from the current 6/12 to 9–11/12 through systematic distiller prompt tuning, structural tool enhancements, and quality measurement loops. The infrastructure pipeline (audio → ASR → distiller → Automerge → SSE → tldraw → CRDT sync) is now reliable. Focus shifts to output quality.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The most recent stress test (after Sprint 1 Bug Fixes) scored <strong>6/12</strong> with 166 shapes converging on both tabs (0 turn errors, 15s first-shape latency). The six failing checks fall into two categories:</p>
+
+  <h3>Prompt-driven failures (4 checks)</h3>
+  <table>
+    <tr><th>#</th><th>Check</th><th>Current</th><th>Target</th><th>Root cause</th></tr>
+    <tr><td>5</td><td>Conciseness</td><td>166 shapes / 25 turns (ratio 6.64)</td><td>≤ 14 shapes (ratio ≤ 0.56)</td><td>No per-turn shape limit instruction; LLM extracts verbatim snippets instead of summarizing</td></tr>
+    <tr><td>7</td><td>Update actions</td><td>0 update_shape (200 creates)</td><td>≥ 1 refinement</td><td>LLM never told to refine existing shapes; always creates new ones</td></tr>
+    <tr><td>10</td><td>Intent quality</td><td>184/200 empty descriptions</td><td>≤ 20 empty</td><td>No requirement in prompt to populate the <code>intent</code> field</td></tr>
+    <tr><td>6</td><td>No duplicates</td><td>1 duplicate pair</td><td>0 duplicates</td><td>No dedup instruction; no existing-shape awareness in context</td></tr>
+  </table>
+
+  <h3>Structural / tool schema failures (2 checks)</h3>
+  <table>
+    <tr><th>#</th><th>Check</th><th>Current</th><th>Target</th><th>Root cause</th></tr>
+    <tr><td>2</td><td>Relationship density</td><td>0 arrow/line shapes</td><td>≥ 3 arrows</td><td>LLM creates arrow calls (31 in action log), but arrows don't survive to canvas. Two possible causes: (a) tldraw v3 schema rejection — arrow props need investigation, (b) arrow placement logic discards directional intent, making them invisible. Also: no prompt instruction to create arrows.</td></tr>
+    <tr><td>3</td><td>Structural grouping</td><td>0 frame shapes</td><td>≥ 1 frame</td><td><code>frame</code> not in LLM tool schema (<code>WHITEBOARD_FACTORY_TOOLS</code> enum in <code>schemas.ts</code>). No frame factory exists in <code>factories/</code>. Both need to be built.</td></tr>
+  </table>
+
+  <h3>Already passing (6 checks — baseline is solid)</h3>
+  <table>
+    <tr><td>1</td><td>Concept coverage</td><td>14/15 key phrases</td><td>✅ Strong</td></tr>
+    <tr><td>4</td><td>Noise filtering</td><td>Clean</td><td>✅ No ASR artifacts</td></tr>
+    <tr><td>8</td><td>Completion</td><td>166 shapes ≥ 5</td><td>✅ Populated</td></tr>
+    <tr><td>9</td><td>CRDT convergence</td><td>166 == 166</td><td>✅ Perfect sync</td></tr>
+    <tr><td>11</td><td>Monotonic growth</td><td>Never decreased</td><td>✅ Stable</td></tr>
+    <tr><td>12</td><td>Latency</td><td>15s ≤ 120s</td><td>✅ Fast</td></tr>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Prompt iteration</strong> — Experiment with system prompt changes in <code>apps/distiller/src/context.ts</code> to address conciseness, update actions, intent descriptions, and dedup</li>
+      <li><strong>Arrow root-cause investigation</strong> — Trace why 31 arrow create actions don't produce visible arrows. Test arrow factory output against tldraw v3 store validation in isolation</li>
+      <li><strong>Frame shape support</strong> — Add <code>frame</code> to <code>_type</code> enum in <code>factories/schemas.ts</code> and create a <code>frame</code> factory in <code>factories/frame.ts</code></li>
+      <li><strong>Stress test re-runs</strong> — At least 2 rounds: baseline (current prompt) → tuned prompt. Measure score delta per change</li>
+      <li><strong>Quality logging</strong> — Add per-extraction-cycle metrics logging (shape count, type breakdown, intent fill rate) to distiller</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Multi-LLM provider comparison (DeepSeek-only for now)</li>
+      <li>End Poem content-specific prompt optimization (generic quality improvements only)</li>
+      <li>Audio pipeline or ASR accuracy changes</li>
+      <li>Canvas rendering or tldraw styling changes</li>
+      <li>Automated A/B testing harness (manual re-run + rubric scoring)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Prompt Tuning Pass (Conciseness + Descriptions + Updates + Dedup)</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add conciseness constraint</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "Extract at most 1 shape per conversation turn. Prefer combining related ideas into a single shape. Focus on deeper conceptual extraction rather than surface transcription." Measure: shapes/turn ratio must drop below 0.56 (≤ 14 shapes for 25 turns).</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Enforce intent/description field</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "Every tool call MUST include a non-empty 'intent' field — a one-sentence human-readable description of what you are creating and why it matters to understanding the conversation." Measure: intent fill rate must reach ≥ 80%.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Encourage update_shape for refinements</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "When you encounter new information that relates to an existing concept already on the whiteboard, use update_shape to refine the existing shape rather than creating a new one." Measure: update_shape count must be ≥ 1.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Add dedup / existing-shape awareness</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "Before creating a new shape, check if a conceptually similar shape already exists. If so, update it rather than creating a duplicate." Measure: duplicate count must be 0.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Re-run stress test — prompt baseline</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Run full stress test with the tuned system prompt. Score all 12 rubric checks. Compare against previous 6/12 baseline. Target: ≥ 9/12 (at minimum conciseness + intent + updates must pass).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Arrow Survival Investigation</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Trace arrow lifecycle end-to-end</strong>
+        <data data-files="packages/shared/src/distiller/factories/arrow.ts, packages/shared/src/distiller/index.ts, apps/web/src/hooks/tldraw/useLobbyStore.ts"></data>
+        <p>Add logging to verify: (a) arrow factory produces valid v3 shapes, (b) Automerge.change stores them, (c) SSE delivers them, (d) useLobbyStore receives them, (e) store.put accepts them. The LLM creates 31 arrow calls but none appear on canvas. Pinpoint where they're lost.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add arrow creation instruction</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "Create arrow shapes connecting related concepts. For every pair of shapes representing connected ideas (cause→effect, parent→child, sequence), draw a labeled arrow between them." Measure: arrow count must reach ≥ 3.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Frame Shape Support</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add frame to LLM tool schema</strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Add <code>'frame'</code> to the <code>_type</code> enum in <code>WHITEBOARD_FACTORY_TOOLS</code> and <code>FactoryShapeSchema</code> discriminated union.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Create frame shape factory</strong>
+        <data data-files="packages/shared/src/distiller/factories/frame.ts"></data>
+        <p>Create <code>createFrameShape()</code> that produces a tldraw v3 frame record with children references. Add to <code>factories/index.ts</code> switch. Include a <code>FactoryFrameInput</code> type in <code>types.ts</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Add frame grouping instruction</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add to system prompt: "Group related shapes into named frame shapes by thematic category (e.g., 'Cosmic Origins', 'The Player', 'Scientific Concepts'). Use frames to organize the whiteboard." Measure: frame count must reach ≥ 1.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Quality Measurement &amp; Logging</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add per-cycle quality metrics logging</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>After each distillation batch, log: shape count, type breakdown (text/note/geo/arrow/frame counts), intent fill rate, coercion warnings count, validation failures count. This enables trend analysis across the stress test duration without waiting for post-hoc rubric scoring.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Final stress test re-run with all fixes</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Run full stress test with all prompt changes + frame support + arrow fixes. Score all 12 rubric checks. Target: ≥ 10/12 (conciseness, arrows, frames, intent, updates, no-dupes, convergence, latency, coverage, completion, monotonic, noise).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Prompt</td><td>DeepSeek function-calling system prompt in <code>apps/distiller/src/context.ts</code></td></tr>
+    <tr><td>Factories</td><td>TypeScript factory functions producing tldraw v3 shape records</td></tr>
+    <tr><td>Validation</td><td>Zod schemas, tldraw ObjectValidator (v3 schema compliance)</td></tr>
+    <tr><td>Testing</td><td>Stress test playbook (bash + CDP), 12-point rubric verifier (Node.js)</td></tr>
+    <tr><td>Logging</td><td>@caroline/shared structured logger</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Prompt pass (Task 1.5): Rubric score ≥ 9/12 with conciseness + intent + updates all passing</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Arrow investigation (Task 2.1): Root cause identified for 31 arrows not surviving to canvas</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Frame support (Tasks 3.1–3.3): At least 1 frame shape appears on canvas during stress test</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Final stress test (Task 4.2): Rubric score ≥ 10/12, all 6 previously-failing checks addressed</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Typecheck clean — all packages</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All tests pass — Backend 123/123, Web 180/180, Shared 135/135</span>
+      <code>pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.9: Distiller Prompt Tuning &amp; Quality Exploration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

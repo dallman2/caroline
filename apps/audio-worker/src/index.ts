@@ -12,7 +12,7 @@ initTracer('caroline-audio-worker');
 const app = express();
 app.use(express.json());
 
-const PORT = process.env['PORT'] || 4060;
+const PORT = process.env['AUDIO_WORKER_PORT'] || 4060;
 
 let transcriptionManager: TranscriptionManager;
 
@@ -77,3 +77,15 @@ init().catch(err => {
   logger.error('Failed to initialize Audio Worker', { error: { message: err.message } });
   process.exit(1);
 });
+
+// Graceful shutdown
+const shutdown = async (signal: string) => {
+  logger.info(`${signal} signal received: shutting down`, { signal });
+  if (transcriptionManager) {
+    await transcriptionManager.shutdown();
+  }
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

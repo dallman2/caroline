@@ -1,70 +1,100 @@
 import * as mediasoup from 'mediasoup';
 import { logger } from '@caroline/shared';
-import os from 'os';
 import { EventEmitter } from 'events';
+import type { MediasoupSupervisor, SupervisorRestartedPayload } from './mediasoup-supervisor';
+
+// Per Phase 2 out-of-scope, this service manages a single mediasoup worker
+// supervised by MediasoupSupervisor. Multi-worker load balancing is deferred.
 
 export class WebRtcService extends EventEmitter {
-  private workers: mediasoup.types.Worker[] = [];
   private routers: Map<string, mediasoup.types.Router> = new Map();
   private transports: Map<string, mediasoup.types.WebRtcTransport> = new Map();
   private producers: Map<string, mediasoup.types.Producer> = new Map();
-  private nextWorkerIdx = 0;
 
-  constructor() {
+  constructor(private supervisor: MediasoupSupervisor) {
     super();
+    this.supervisor.on('restarted', (payload: SupervisorRestartedPayload) =>
+      this.handleWorkerRestart(payload),
+    );
   }
 
-  async init() {
-    const numWorkers = os.cpus().length;
-    logger.info(`Initializing ${numWorkers} mediasoup workers`);
+  private async handleWorkerRestart(payload: SupervisorRestartedPayload): Promise<void> {
+    const { correlation_id } = payload;
+    const oldRouters = new Map(this.routers);
+    this.routers.clear();
+    this.transports.clear();
+    this.producers.clear();
 
-    for (let i = 0; i < numWorkers; i++) {
-      const worker = await mediasoup.createWorker({
-        logLevel: 'warn',
-        rtcMinPort: 40000,
-        rtcMaxPort: 40100,
+    const affectedLobbyIds = Array.from(oldRouters.keys());
+    logger.info('WebRtcService cleared router/transport state after worker restart', {
+      correlation_id,
+      affectedLobbies: affectedLobbyIds.length,
+    });
+
+    // Proactively recreate routers on the new worker
+    const mapping: Array<{ lobbyId: string; oldRouterId: string; newRouterId: string }> = [];
+    for (const [lobbyId, oldRouter] of oldRouters) {
+      try {
+        const newRouter = await this.createRouter(lobbyId);
+        mapping.push({
+          lobbyId,
+          oldRouterId: oldRouter.id,
+          newRouterId: newRouter.id,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        logger.error('Failed to recreate router after worker restart', {
+          correlation_id,
+          lobbyId,
+          oldRouterId: oldRouter.id,
+          error: { message },
+        });
+      }
+    }
+
+    if (mapping.length > 0) {
+      logger.info('Router migration complete', {
+        correlation_id,
+        migrated: mapping.length,
+        mapping,
       });
+    }
 
-      worker.on('died', () => {
-        logger.error('mediasoup worker died, exiting...', { workerId: worker.pid });
-        process.exit(1);
-      });
-
-      this.workers.push(worker);
+    if (affectedLobbyIds.length > 0) {
+      this.emit('renegotiate', { lobbyIds: affectedLobbyIds, correlation_id });
     }
   }
 
-  private getNextWorker(): mediasoup.types.Worker {
-    const worker = this.workers[this.nextWorkerIdx];
-    if (!worker) throw new Error('No mediasoup workers available');
-    this.nextWorkerIdx = (this.nextWorkerIdx + 1) % this.workers.length;
-    return worker;
+  private async createRouter(lobbyId: string): Promise<mediasoup.types.Router> {
+    const worker = this.supervisor.getWorker();
+    const router = await worker.createRouter({
+      mediaCodecs: [
+        {
+          kind: 'audio',
+          mimeType: 'audio/opus',
+          clockRate: 48000,
+          channels: 2,
+        },
+        {
+          kind: 'video',
+          mimeType: 'video/VP8',
+          clockRate: 90000,
+          parameters: {
+            'x-google-start-bitrate': 1000,
+          },
+        },
+      ],
+    });
+    this.routers.set(lobbyId, router);
+    logger.info('Created mediasoup router for lobby', { lobbyId });
+    return router;
   }
 
   async getOrCreateRouter(lobbyId: string): Promise<mediasoup.types.Router> {
     let router = this.routers.get(lobbyId);
     if (!router) {
-      const worker = this.getNextWorker();
-      router = await worker.createRouter({
-        mediaCodecs: [
-          {
-            kind: 'audio',
-            mimeType: 'audio/opus',
-            clockRate: 48000,
-            channels: 2,
-          },
-          {
-            kind: 'video',
-            mimeType: 'video/VP8',
-            clockRate: 90000,
-            parameters: {
-              'x-google-start-bitrate': 1000,
-            },
-          },
-        ],
-      });
-      this.routers.set(lobbyId, router);
-      logger.info('Created mediasoup router for lobby', { lobbyId });
+      await this.supervisor.whenReady();
+      router = await this.createRouter(lobbyId);
     }
     return router;
   }
@@ -133,7 +163,6 @@ export class WebRtcService extends EventEmitter {
       this.emit('producerclosed', { producerId: producer.id, lobbyId, kind });
     });
 
-    // Notify listeners about the new producer (e.g., the TranscriptionService)
     this.emit('newproducer', { producer, lobbyId });
 
     return producer;

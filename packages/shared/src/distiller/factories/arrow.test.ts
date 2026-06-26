@@ -38,8 +38,10 @@ describe('createArrowShape', () => {
     expect(props.end).toEqual({ x: 200, y: 100 });
     expect(props.bend).toBe(0);
     expect(props.labelColor).toBe('black');
-    expect(props.fontSizeAdjustment).toBe(0);
-    expect(props.richText).toBeDefined();
+    expect(props.text).toBe('');
+    expect(props.kind).toBe('arc');
+    expect(props.labelPosition).toBe(0.5);
+    expect(props.elbowMidPoint).toBe(0.5);
   });
 
   it('translates coordinates into start/end relative to bounding box', () => {
@@ -152,7 +154,7 @@ describe('createArrowShape', () => {
     expect(Object.keys(output.records)).toHaveLength(1);
   });
 
-  it('includes arrow text in richText', () => {
+  it('includes arrow text as string prop', () => {
     const input: FactoryArrowInput = {
       ...defaultInput,
       shapeId: 'labeled-arrow',
@@ -160,9 +162,107 @@ describe('createArrowShape', () => {
     };
     const output = createArrowShape(input);
     const props = (output.records['shape:labeled-arrow'] as Record<string, unknown>).props as Record<string, unknown>;
-    const richText = props.richText as Record<string, unknown>;
-    const content = (richText.content as Array<Record<string, unknown>>)[0]!.content as Array<Record<string, unknown>>;
 
-    expect(content[0]!.text).toBe('Arrow label');
+    expect(props.text).toBe('Arrow label');
+  });
+
+  describe('edge-relative anchors', () => {
+    it('computes edge anchor when target shape exists in records', () => {
+      const existingRecords: Record<string, any> = {
+        'shape:source-shape': {
+          id: 'shape:source-shape',
+          typeName: 'shape',
+          type: 'rectangle',
+          x: 0,
+          y: 0,
+          props: { w: 200, h: 100 },
+        },
+      };
+      const input: FactoryArrowInput = {
+        ...defaultInput,
+        shapeId: 'edge-start',
+        fromId: 'source-shape',
+        x1: 300,
+        y1: 50,
+        x2: 400,
+        y2: 60,
+      };
+
+      const output = createArrowShape(input, existingRecords);
+      const binding = output.records['binding:edge-start:start'] as Record<string, unknown>;
+      expect(binding).toBeDefined();
+
+      const bindingProps = binding.props as Record<string, unknown>;
+      const edgeAnchor = bindingProps.normalizedAnchor as { x: number; y: number };
+      // Should be on the right edge, near center vertically
+      expect(edgeAnchor.x).toBeCloseTo(0.9, 1);
+      expect(edgeAnchor.y).toBeCloseTo(0.5, 1);
+      expect(bindingProps.isExact).toBe(true);
+      expect(bindingProps.isPrecise).toBe(true);
+    });
+
+    it('falls back to center anchor when target shape not in records', () => {
+      const existingRecords: Record<string, any> = {};
+      const input: FactoryArrowInput = {
+        ...defaultInput,
+        shapeId: 'missing-target',
+        fromId: 'nonexistent',
+      };
+
+      const output = createArrowShape(input, existingRecords);
+      const binding = output.records['binding:missing-target:start'] as Record<string, unknown>;
+      expect(binding).toBeDefined();
+
+      const bindingProps = binding.props as Record<string, unknown>;
+      expect(bindingProps.normalizedAnchor).toEqual({ x: 0.5, y: 0.5 });
+      expect(bindingProps.isExact).toBe(true);
+      expect(bindingProps.isPrecise).toBe(true);
+    });
+
+    it('uses center anchor when records not provided at all', () => {
+      const input: FactoryArrowInput = {
+        ...defaultInput,
+        shapeId: 'no-records',
+        fromId: 'source-shape',
+      };
+
+      const output = createArrowShape(input);
+      const binding = output.records['binding:no-records:start'] as Record<string, unknown>;
+      expect(binding).toBeDefined();
+
+      const bindingProps = binding.props as Record<string, unknown>;
+      expect(bindingProps.normalizedAnchor).toEqual({ x: 0.5, y: 0.5 });
+      expect(bindingProps.isExact).toBe(false);
+      expect(bindingProps.isPrecise).toBe(false);
+    });
+
+    it('computes anchor for toId in same way as fromId', () => {
+      const existingRecords: Record<string, any> = {
+        'shape:target-shape': {
+          id: 'shape:target-shape',
+          typeName: 'shape',
+          type: 'ellipse',
+          x: 500,
+          y: 100,
+          props: { w: 150, h: 80 },
+        },
+      };
+      const input: FactoryArrowInput = {
+        ...defaultInput,
+        shapeId: 'edge-end',
+        toId: 'target-shape',
+      };
+
+      const output = createArrowShape(input, existingRecords);
+      const binding = output.records['binding:edge-end:end'] as Record<string, unknown>;
+      expect(binding).toBeDefined();
+
+      const bindingProps = binding.props as Record<string, unknown>;
+      expect(bindingProps.isExact).toBe(true);
+      expect(bindingProps.isPrecise).toBe(true);
+      const toAnchor = bindingProps.normalizedAnchor as { x: number; y: number };
+      // Endpoint is (200, 100) which is to the left of the target at (500, 100)
+      expect(toAnchor.x).toBeCloseTo(0.1, 1);
+    });
   });
 });

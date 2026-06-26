@@ -1,18 +1,32 @@
 import { 
   createTLStore, 
   defaultShapeUtils, 
+  isShape,
   type TLRecord,
 } from 'tldraw';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AutomergeSyncService } from '../../services/sync.service';
-import { validateBridgeState, repairShape, logger } from '@caroline/shared';
+import { validateBridgeState, repairShape, toTLRecord, fromTLRecord, logger } from '@caroline/shared';
 import type { ShapeRecord } from '@caroline/shared';
+
+export interface DistillerAction {
+  id: string;
+  type: string;
+  description: string;
+  timestamp: number;
+  patchId: string;
+}
 
 /**
  * Hook to manage a tldraw store with Automerge persistence.
  */
-export function useLobbyStore(lobbyId: string) {
+export function useLobbyStore(lobbyId: string, onDistillerAction?: (action: DistillerAction) => void) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [automergeRecords, setAutomergeRecords] = useState<Record<string, unknown>>({});
+  const onActionRef = useRef(onDistillerAction);
+  useLayoutEffect(() => {
+    onActionRef.current = onDistillerAction;
+  });
   
   const store = useMemo(() => {
     return createTLStore({ shapeUtils: defaultShapeUtils });
@@ -25,7 +39,10 @@ export function useLobbyStore(lobbyId: string) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus('loading');
-    syncService.connect();
+    syncService.connect().catch((err) => {
+      logger.error('Failed to connect sync service', { lobbyId, error: { message: err instanceof Error ? err.message : String(err) } });
+      setStatus('error');
+    });
 
     // 1. Sync Automerge -> tldraw
     const unsubscribeSync = syncService.subscribe((doc) => {
@@ -47,6 +64,11 @@ export function useLobbyStore(lobbyId: string) {
 
       // Bulk update tldraw store with records from Automerge
       const rawRecords = doc.whiteboard.records;
+      setAutomergeRecords(rawRecords as Record<string, unknown>);
+      const recordCount = Object.keys(rawRecords).length;
+      if (recordCount > 0) {
+        logger.info('Bridge: processing Automerge records', { lobbyId, recordCount });
+      }
       const validation = validateBridgeState(rawRecords);
 
       if (validation.errors.length > 0 || validation.warnings.length > 0) {
@@ -80,24 +102,53 @@ export function useLobbyStore(lobbyId: string) {
           }
         }
         if (processed !== null) {
-          // Strip Automerge-internal props that tldraw rejects
-          const cleaned = structuredClone(processed) as Record<string, unknown>;
-          if (cleaned.props && typeof cleaned.props === 'object') {
-            const p = cleaned.props as Record<string, unknown>;
-            if (cleaned.type === 'text') {
-              delete p.labelColor;
-            }
-            if ('textAlign' in p && !p.textAlign) {
-              p.textAlign = 'middle';
-            }
-          }
-          recordsToPut.push(cleaned as unknown as TLRecord);
+          recordsToPut.push(toTLRecord(processed));
         }
       }
 
       if (recordsToPut.length > 0) {
-        store.mergeRemoteChanges(() => {
-          store.put(recordsToPut);
+        logger.info('Bridge: putting records into tldraw store', { lobbyId, putCount: recordsToPut.length });
+        for (const record of recordsToPut) {
+          if (!isShape(record)) continue;
+          // props access on TLShape union — logging boundary
+          const props = record.props as Record<string, unknown>;
+          onActionRef.current?.({
+            id: record.id,
+            type: record.type,
+            description: String(props?.text || props?.name || ''),
+            timestamp: Date.now(),
+            patchId: `sync-${record.id}`,
+          });
+        }
+        try {
+          store.mergeRemoteChanges(() => {
+            for (const record of recordsToPut) {
+              try {
+                store.put([record]);
+              } catch (recordErr) {
+                logger.error('tldraw store rejected individual record', {
+                  lobbyId,
+                  recordId: record.id,
+                  recordType: record.typeName,
+                  error: { message: recordErr instanceof Error ? recordErr.message : String(recordErr) },
+                });
+              }
+            }
+          });
+        } catch (e) {
+          logger.error('tldraw store rejected records — batch dropped', {
+            lobbyId,
+            error: { message: e instanceof Error ? e.message : String(e) },
+            rejectedCount: recordsToPut.length,
+            firstRecord: recordsToPut[0] ? { id: recordsToPut[0].id, type: recordsToPut[0].typeName } : undefined,
+          });
+        }
+      } else {
+        logger.warn('Bridge: no records to put after validation/repair', {
+          lobbyId,
+          rawCount: recordCount,
+          errorCount: validation.errors.length,
+          warningCount: validation.warnings.length,
         });
       }
       
@@ -116,11 +167,11 @@ export function useLobbyStore(lobbyId: string) {
         // Handle additions and updates — skip internal tldraw record types
         Object.values(event.changes.added).forEach((record) => {
           if (record.id === 'document:document' || record.id === 'page:page') return;
-          doc.whiteboard.records[record.id] = structuredClone(record) as unknown as ShapeRecord;
+          doc.whiteboard.records[record.id] = fromTLRecord(record);
         });
         Object.values(event.changes.updated).forEach(([, to]) => {
           if (to.id === 'document:document' || to.id === 'page:page') return;
-          doc.whiteboard.records[to.id] = structuredClone(to) as unknown as ShapeRecord;
+          doc.whiteboard.records[to.id] = fromTLRecord(to);
         });
         // Handle removals
         Object.values(event.changes.removed).forEach((record) => {
@@ -138,5 +189,5 @@ export function useLobbyStore(lobbyId: string) {
     };
   }, [lobbyId, syncService, store]);
 
-  return { store, status };
+  return { store, status, automergeRecords, syncService };
 }

@@ -2,17 +2,30 @@ import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 
 // Mock EventSource for SSE testing
-class MockEventSource {
+export class MockEventSource {
   static instances: MockEventSource[] = [];
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
   listeners: Record<string, (ev: Event) => void> = {};
   onopen: (() => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
-  close = vi.fn();
+  readyState: number = 0;
+  close = vi.fn(function(this: MockEventSource) {
+    this.readyState = MockEventSource.CLOSED;
+  });
   url: string;
 
   constructor(url: string) {
     this.url = url;
+    this.readyState = MockEventSource.CONNECTING;
     MockEventSource.instances.push(this);
+    // Simulate async connection
+    setTimeout(() => {
+      this.readyState = MockEventSource.OPEN;
+      this.onopen?.();
+    }, 0);
   }
 
   addEventListener(type: string, listener: (ev: Event) => void) {

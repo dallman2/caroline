@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: Tool Partitioning — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="5" data-status="completed">
+
+<header>
+  <h1>Sprint 5: Tool Partitioning</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 5</span>
+    <span>Depends on: Sprint 4 (Prompt &amp; Parameter Fixes — establishes whether Tier 1 alone suffices)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Split the monolithic 17-property <code>create_shape</code> tool into three focused tools — <code>create_concept</code> (text/note/geo), <code>create_arrow</code> (arrow with only arrow-relevant fields), and <code>create_frame</code> (frame with only frame-relevant fields) — so the LLM faces small, obvious schemas instead of a single overloaded bag of mutually-exclusive optional properties.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The current <code>create_shape</code> tool exposes 17 properties with only <code>_type</code> and <code>shapeId</code> required. The rules about which fields apply to which shape type live entirely in inline <code>description</code> text ("REQUIRED for text, note, and geo shapes. DO NOT use for arrows/lines."). A 284B MoE model with 13B active parameters struggles to juggle this — it either omits required fields or populates irrelevant ones (e.g. <code>fromId</code> on a text shape).</p>
+  <p>By splitting into three focused tools, each with 6–10 properties and no cross-type ambiguity, the LLM's tool-selection decision becomes simpler: "am I creating a concept, connecting ideas, or organizing a group?" rather than "which of 17 properties do I populate for this <code>_type</code> value?"</p>
+  <h3>Tool schema comparison</h3>
+  <table>
+    <tr><th>Tool</th><th>Properties</th><th>Required</th><th>Purpose</th></tr>
+    <tr><td><code>create_shape</code> (current)</td><td>17</td><td>2 (<code>_type</code>, <code>shapeId</code>)</td><td>All shape types — overloaded</td></tr>
+    <tr><td><code>create_concept</code> (new)</td><td>~10</td><td>2 (<code>_type</code>, <code>shapeId</code>)</td><td>Text, note, and geo shapes — concept extraction</td></tr>
+    <tr><td><code>create_arrow</code> (new)</td><td>~7</td><td>3 (<code>shapeId</code>, <code>fromId</code>, <code>toId</code>)</td><td>Arrow shapes only — connection building</td></tr>
+    <tr><td><code>create_frame</code> (new)</td><td>~7</td><td>2 (<code>shapeId</code>, <code>name</code>)</td><td>Frame shapes only — structural grouping</td></tr>
+  </table>
+  <p>The <code>create_arrow</code> tool makes <code>fromId</code> and <code>toId</code> <strong>required</strong> rather than optional — you cannot create a meaningful arrow without both endpoints. The existing <code>update_shape</code> and <code>delete_shape</code> tools remain unchanged.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>New tool schemas</strong> — Define <code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code> as separate OpenAI function definitions with focused property sets.</li>
+      <li><strong>Factory dispatcher update</strong> — Route the three new tool names to the existing <code>createTextShape</code>, <code>createNoteShape</code>, <code>createGeoShape</code>, <code>createArrowShape</code>, <code>createFrameShape</code> factories. Map tool name → factory type internally.</li>
+      <li><strong>Coercion update</strong> — Add the three new tool names to <code>KNOWN_TOOL_NAMES</code> and the normalization logic in <code>coerce.ts</code>.</li>
+      <li><strong>Validation update</strong> — Add <code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code> cases to <code>validateToolCall()</code> in <code>index.ts</code>. Create Zod schemas for each tool's args (discriminated by tool name, not <code>_type</code>).</li>
+      <li><strong>Executor update</strong> — Extend <code>applyToolCall()</code> to handle the three new tool names alongside the existing <code>update_shape</code> and <code>delete_shape</code>.</li>
+      <li><strong>Backend route update</strong> — Update the distiller route's tool-name validation to accept the new names.</li>
+      <li><strong>Remove old <code>create_shape</code> tool</strong> — After the new tools are wired and tested, remove the monolithic <code>create_shape</code> from <code>WHITEBOARD_FACTORY_TOOLS</code>.</li>
+      <li><strong>Update all existing tests</strong> — Migrate every test that calls <code>create_shape</code> to use the appropriate new tool name.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>System prompt rewrite to reference the new tool names — Sprint 6.</li>
+      <li>Few-shot examples for the new tools — Sprint 6.</li>
+      <li>Stress test validation — Sprint 6.</li>
+      <li>Splitting <code>update_shape</code> into <code>update_concept</code> / <code>update_arrow</code> — the update tool's schema is already small (7 optional fields) and doesn't suffer from the same overload problem.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Tool Schema Design</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Define <code>create_concept</code> tool schema</strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Create a new <code>create_concept</code> function definition with properties: <code>intent</code> (string), <code>_type</code> (enum: text, note, rectangle, ellipse, triangle, diamond, hexagon, pill, cloud, x-box, check-box, heart, pentagon, octagon, star, parallelogram-right, parallelogram-left, trapezoid, fat-arrow-right, fat-arrow-left, fat-arrow-up, fat-arrow-down — NOT arrow or line), <code>shapeId</code> (string), <code>x</code> (number), <code>y</code> (number), <code>text</code> (string), <code>color</code> (enum), <code>w</code> (number), <code>h</code> (number), <code>fill</code> (enum), <code>note</code> (string), <code>anchor</code> (enum, for text), <code>fontSize</code> (number, optional), <code>maxWidth</code> (number, nullable). Required: <code>intent</code>, <code>_type</code>, <code>shapeId</code>. This removes arrow/line-specific fields (<code>x1</code>, <code>y1</code>, <code>x2</code>, <code>y2</code>, <code>fromId</code>, <code>toId</code>) from the concept tool entirely.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Define <code>create_arrow</code> tool schema</strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Create a new <code>create_arrow</code> function definition with properties: <code>intent</code> (string), <code>shapeId</code> (string), <code>fromId</code> (string — REQUIRED), <code>toId</code> (string — REQUIRED), <code>text</code> (string, optional label for the arrow), <code>color</code> (enum, optional), <code>note</code> (string, optional). Required: <code>intent</code>, <code>shapeId</code>, <code>fromId</code>, <code>toId</code>. This tool has only 7 properties — no <code>x</code>, <code>y</code>, <code>w</code>, <code>h</code>, <code>fill</code>, <code>anchor</code>, <code>_type</code>, or coordinate fields. The arrow's geometric endpoints are computed by the factory from the bound shapes' positions (Sprint 2 edge-anchor infrastructure). Note: <code>fromId</code>/<code>toId</code> are REQUIRED, not nullable — the LLM must specify both endpoints. If it wants an unconnected arrow, it should use <code>update_shape</code> to set them to null afterward.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Define <code>create_frame</code> tool schema</strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Create a new <code>create_frame</code> function definition with properties: <code>intent</code> (string), <code>shapeId</code> (string), <code>name</code> (string — REQUIRED), <code>x</code> (number, optional), <code>y</code> (number, optional), <code>w</code> (number, optional), <code>h</code> (number, optional), <code>color</code> (enum, optional), <code>note</code> (string, optional). Required: <code>intent</code>, <code>shapeId</code>, <code>name</code>. This tool has only 8 properties — no <code>_type</code> (always frame), no arrow fields, no text content fields.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Replace <code>create_shape</code> with 3 new tools in <code>WHITEBOARD_FACTORY_TOOLS</code></strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Remove the old <code>create_shape</code> entry from the <code>WHITEBOARD_FACTORY_TOOLS</code> array. Add <code>create_concept</code>, <code>create_arrow</code>, and <code>create_frame</code> as three separate entries. Keep <code>update_shape</code> and <code>delete_shape</code> unchanged. The LLM now sees 5 tools instead of 3, but each is smaller and more obvious.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Zod Validation Schemas</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create Zod schemas for <code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code></strong>
+        <data data-files="packages/shared/src/distiller/DistillerShapeSchema.ts"></data>
+        <p>Define <code>CreateConceptActionSchema</code> (wraps the existing <code>DistillerShapeSchema</code> minus arrow/line types), <code>CreateArrowActionSchema</code> (with required <code>fromId</code>, <code>toId</code> as non-nullable strings), and <code>CreateFrameActionSchema</code> (with required <code>name</code>). Export the inferred types. The existing <code>FactoryCreateActionSchema</code> (which wraps <code>FactoryShapeSchema</code>) can be kept for backward compatibility during migration but should eventually be removed.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Dispatcher, Coercion, Validation &amp; Executor</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Update factory dispatcher to handle new tool names</strong>
+        <data data-files="packages/shared/src/distiller/factories/index.ts"></data>
+        <p>The <code>createShape()</code> dispatcher currently switches on <code>input._type</code>. For <code>create_concept</code>, the <code>_type</code> field already discriminates text/note/geo. For <code>create_arrow</code> and <code>create_frame</code>, there is no <code>_type</code> field in the tool args — the tool name itself discriminates. Add a wrapper or mapping layer that converts tool name + args into the existing <code>FactoryShapeInput</code> format before calling the dispatcher. E.g. <code>create_arrow</code> args → <code>{ _type: 'arrow', shapeId, fromId, toId, ... }</code>, <code>create_frame</code> args → <code>{ _type: 'frame', shapeId, name, ... }</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Add new tool names to coercion normalizer</strong>
+        <data data-files="packages/shared/src/distiller/coerce.ts"></data>
+        <p>Add <code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code> to the <code>KNOWN_TOOL_NAMES</code> set and the <code>normalizeToolName</code> function. Support case normalization (e.g. <code>CreateConcept</code> → <code>create_concept</code>, <code>create-concept</code> → <code>create_concept</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Add new tool name cases to <code>validateToolCall()</code></strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>Extend the <code>switch (coercedToolName)</code> in <code>validateToolCall()</code> with cases for <code>create_concept</code>, <code>create_arrow</code>, and <code>create_frame</code>. Each case parses against its dedicated Zod schema (from Task 2.1). Update the <code>ValidatedToolCall</code> and <code>ToolCallArgs</code> types to include the new action types. Remove the <code>create_shape</code> case (or keep it as a deprecated alias that maps to <code>create_concept</code> for backward compatibility during migration).</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Extend <code>applyToolCall()</code> for new tool names</strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>Add cases for <code>create_concept</code>, <code>create_arrow</code>, and <code>create_frame</code> to the <code>switch (name)</code> in <code>applyToolCall()</code>. Each case converts the tool-specific args to the existing <code>FactoryShapeInput</code> format and delegates to <code>createShape()</code> with <code>doc.records</code> (for edge-anchor computation on arrows). Remove the <code>create_shape</code> case (or keep as a deprecated alias).</p>
+      </div>
+    </li>
+    <li data-task-id="3.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.5: Update backend distiller route tool-name validation</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts"></data>
+        <p>Update any tool-name allowlist or validation in the backend distiller route to accept the three new tool names. The route currently passes tool calls through to <code>validateToolCall()</code> + <code>applyToolCall()</code>, so this may be a no-op if the route doesn't filter by name. Verify with a test.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Test Migration</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Migrate shared distiller tests from <code>create_shape</code> to new tool names</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts,packages/shared/src/distiller/coerce.test.ts"></data>
+        <p>Update every test in <code>index.test.ts</code> and <code>coerce.test.ts</code> that calls <code>validateToolCall('create_shape', ...)</code> or <code>applyToolCall(doc, 'create_shape', ...)</code>. Map each to the correct new tool: text/note/geo → <code>create_concept</code>, arrow → <code>create_arrow</code>, frame → <code>create_frame</code>. Update assertions accordingly. Verify all tests pass with <code>pnpm --filter @caroline/shared test --run</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Migrate backend distiller-pipeline tests</strong>
+        <data data-files="apps/backend/src/distiller-pipeline.test.ts"></data>
+        <p>Update every integration test in <code>distiller-pipeline.test.ts</code> that sends <code>create_shape</code> tool calls via the API. Map each to the correct new tool name. Verify all tests pass with <code>pnpm --filter @caroline/backend test --run</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Migrate distiller unit tests</strong>
+        <data data-files="apps/distiller/src/index.test.ts,apps/distiller/src/context.test.ts"></data>
+        <p>Update any distiller package tests that reference <code>create_shape</code>. The context tests may need updating if they assert on tool names. Verify with <code>pnpm --filter @caroline/distiller test --run</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4: Add unit tests for new tool dispatch and validation</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts"></data>
+        <p>Add tests for: (a) <code>validateToolCall('create_concept', { intent, _type: 'text', shapeId, ... })</code> succeeds, (b) <code>validateToolCall('create_arrow', { intent, shapeId, fromId, toId })</code> succeeds, (c) <code>validateToolCall('create_arrow', { intent, shapeId })</code> fails (missing required fromId/toId), (d) <code>validateToolCall('create_frame', { intent, shapeId, name })</code> succeeds, (e) <code>validateToolCall('create_frame', { intent, shapeId })</code> fails (missing required name), (f) coercion normalizes <code>CreateConcept</code> → <code>create_concept</code>. Verify all pass.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Tool schemas</td><td>JSON Schema for OpenAI function definitions (factories/schemas.ts)</td></tr>
+      <tr><td>Validation</td><td>Zod discriminated unions (DistillerShapeSchema.ts)</td></tr>
+      <tr><td>Dispatcher</td><td>TypeScript switch + factory mapping (factories/index.ts)</td></tr>
+      <tr><td>Coercion</td><td>TypeScript normalizer (coerce.ts)</td></tr>
+      <tr><td>Executor</td><td>TypeScript switch (index.ts applyToolCall)</td></tr>
+      <tr><td>Backend route</td><td>Express + supertest (distiller.routes.ts)</td></tr>
+      <tr><td>Tests</td><td>Vitest (shared, backend, distiller packages)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors (new types for all 3 tools)</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero errors</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All shared distiller tests pass (migrated + new)</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All backend distiller-pipeline tests pass (migrated)</span>
+      <code>pnpm --filter @caroline/backend test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All distiller package tests pass (migrated)</span>
+      <code>pnpm --filter @caroline/distiller test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No references to <code>create_shape</code> remain in production code (only in deprecated alias if kept)</span>
+      <code>rg "create_shape" packages/shared/src apps/ --include="*.ts" | grep -v test | grep -v '.d.mts'</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>The old monolithic create_shape tool is removed from WHITEBOARD_FACTORY_TOOLS</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>create_arrow requires fromId and toId (Zod rejects without them)</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5: Tool Partitioning</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Add Caroline as a Rig — Phase 1 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="1" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Add Caroline as a Rig</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Add the Caroline repository as a Gas Town rig. This clones Caroline into the town, creates a Dolt database for the rig, and sets up the crew workspace for human development.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>A "rig" is Gas Town's project container — it wraps a git repository and provides per-rig agent sandboxes (git worktrees), databases, and configuration. Caroline will be the first rig in the town. The rig's canonical clone lives at <code>~/gt/caroline/mayor/rig/</code> and is the source of truth that polecats branch from. This is separate from your existing working copies in <code>~/antigrav_repos/caroline/</code> — those remain for manual development.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><code>gt rig add caroline &lt;repo-url&gt;</code> — clones Caroline into the town</li>
+      <li>Verify rig appears in dashboard and <code>gt feed</code></li>
+      <li>Create crew workspace: <code>gt crew add &lt;yourname&gt; --rig caroline</code></li>
+      <li>Test: <code>gt sling &lt;bead-id&gt; caroline</code> creates and dispatches a test bead</li>
+      <li>Verify polecat sandbox worktree is created under <code>~/gt/caroline/polecats/</code></li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Caroline-specific directives (Sprint 1.1)</li>
+      <li>Molecule definitions (Sprint 1.2)</li>
+      <li>Agent configuration (Phase 2)</li>
+      <li>Running Caroline builds inside the rig (molecules handle this)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Rig Setup</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add Caroline rig</strong>
+        <data data-files="~/gt/caroline/"></data>
+        <p><code>gt rig add caroline &lt;github-url&gt;</code>. If the remote is private, ensure SSH keys or GH token are available inside the container. This clones into <code>~/gt/caroline/mayor/rig/</code> and creates a per-rig Dolt database.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify rig registration</strong>
+        <p><code>gt rig list</code> shows caroline. Dashboard at <code>:8080</code> displays the rig. <code>gt feed</code> includes it in the TUI.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Crew Workspace</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create crew workspace</strong>
+        <p><code>gt crew add &lt;yourname&gt; --rig caroline</code>. Creates a human workspace under <code>~/gt/caroline/crew/&lt;yourname&gt;/</code> for manual development.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Test Dispatch</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create test bead</strong>
+        <p>Create a simple bead (e.g., "echo hello world") via <code>bd</code> CLI or the Gas Town dashboard.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Sling bead to polecat</strong>
+        <p><code>gt sling &lt;bead-id&gt; caroline</code>. Verify the Mayor assigns it to a polecat.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Verify polecat sandbox</strong>
+        <data data-files="~/gt/caroline/polecats/"></data>
+        <p>Check that a git worktree was created at <code>~/gt/caroline/polecats/&lt;name&gt;/caroline/</code>. This is the polecat's sandbox — a Git worktree (not a full clone) based on the canonical clone.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Verify bead completion</strong>
+        <p>The polecat should execute the bead and report back. Verify in <code>gt feed</code> that the bead transitions from active to completed.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Rig storage</td><td>Git (canonical clone at mayor/rig/) + Dolt (beads DB)</td></tr>
+      <tr><td>Polecat sandboxes</td><td>Git worktrees (not full clones)</td></tr>
+      <tr><td>Crew workspaces</td><td>Full git clones (human development)</td></tr>
+      <tr><td>Bead prefix routing</td><td><code>routes.jsonl</code> in town root</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>gt rig list</code> shows caroline</span><code>gt rig list</code></li>
+    <li><input type="checkbox"><span>Dashboard at <code>:8080</code> displays the Caroline rig</span></li>
+    <li><input type="checkbox"><span>Canonical clone exists at <code>~/gt/caroline/mayor/rig/</code></span><code>ls ~/gt/caroline/mayor/rig/package.json</code></li>
+    <li><input type="checkbox"><span><code>gt crew list --rig caroline</code> shows the created workspace</span></li>
+    <li><input type="checkbox"><span>A test bead can be slung and completed by a polecat</span><code>gt sling &lt;bead-id&gt; caroline</code></li>
+    <li><input type="checkbox"><span>Polecat sandbox worktree created on dispatch</span><code>ls ~/gt/caroline/polecats/</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Add Caroline as a Rig</span>
+</nav>
+
+</article>
+
+</body>
+</html>

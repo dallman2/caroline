@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 8.0: Data Flow Reliability Foundations — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="8.0" data-status="completed">
+
+<header>
+  <h1>Sprint 8.0: Data Flow Reliability Foundations</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 8.0</span>
+    <span>Depends on: Sprint 7.9 (Distiller Prompt Tuning), Sprint 7.6 (CRDT Sync Fix) — addresses architectural review findings</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Bind the seams of the four-service data flow (audio → transcription → Redis → distiller → Automerge → SSE → frontend) with one end-to-end contract test, an authorization patch, durable shutdown handling, circuit breakers for external APIs, and observability-compliance fixes (logger, <code>correlation_id</code>, <code>/metrics</code>, <code>AppError</code>). These five surgical changes convert the system from "individually well-tested, holistically unverified" into "verifiable as a system."</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>A four-model differential architectural review (DeepSeek V4 Pro, Kimi K2.7, Nemotron 3 Ultra, GLM 5.2 — synthesized) converged on the root cause of the team's recurring "the data flow keeps breaking" symptom: <strong>every test mocks away the very service boundaries that fail in production</strong>. 52 test files verify units with rigor, but no test exercises the chain that turns a spoken utterance into a whiteboard mutation. Compounding this:</p>
+
+  <ul>
+    <li><strong>Audit mandates are unimplemented</strong> — <code>correlation_id</code> absent from all log calls, <code>AppError</code> mandated in AGENTS.md but absent from source, backend has no <code>/metrics</code> endpoint (only the audio-worker does), and <code>MediaService.ts</code> uses 35 raw <code>console.*</code> calls with <code>/* eslint-disable no-restricted-syntax */</code>.</li>
+    <li><strong>Durability mandates are bypassed</strong> — <code>SyncService.shutdown()</code> is unreachable from the <code>SIGTERM</code> handler (<code>apps/backend/src/index.ts:160-163</code> just <code>process.exit(0)</code>), so up to 30s of CRDT changes vanish on every restart. Mute state is in-memory only.</li>
+    <li><strong>One route has no auth at all</strong> — <code>apps/backend/src/routes/canvas.routes.ts:8</code> mounts <code>/promote</code> on a router with no <code>authMiddleware</code> and no membership check, feeding <code>syncService.applyDistillation</code> directly. Any caller can inject a <code>create_shape</code> tool call into any lobby.</li>
+    <li><strong>External APIs fail silently</strong> — AssemblyAI errors return <code>[]</code> (<code>AssemblyAIProvider.ts:67-75</code>); the distiller has no retry counter for LLM failures (only for backend HTTP POST); the distiller uses <code>redis.keys('lobby:*:stream')</code> (O(N) blocking) per 15s loop.</li>
+  </ul>
+
+  <p>This sprint is <strong>tactical</strong>: it does not redesign the four-service architecture or replace mediasoup/CRDT choices. Those architectural-level patterns are surfaced and ranked separately as <code>reference</code> docs in this epic for longer-term deliberation. Sprint 8.0 closes the highest-leverage reliability and security gaps identified by the review.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>End-to-end contract test</strong> — one happy-path integration test across all four services using real Redis + real Automerge, with AssemblyAI and the LLM stubbed at the HTTP boundary</li>
+      <li><strong>Lobby authorization hardening</strong> — membership middleware on <code>/lobby/:id/*</code> routes, auth on the canvas <code>/promote</code> route, rotate the <code>DISTILLER_PSK</code> default off the literal</li>
+      <li><strong>Durable CRDT persistence</strong> — wire <code>SyncService.shutdown()</code> into <code>SIGTERM</code>, serialize <code>compactMaster</code> against <code>persistDirtyDocs</code>, flush on shutdown</li>
+      <li><strong>Circuit breakers + structured retries</strong> — bounded retries for AssemblyAI transient/429, distinct LLM-retry counter in the distiller, replace <code>redis.keys</code> with <code>SCAN</code> or a maintained lobby-index set, add <code>transcription_failures_total</code> and <code>distiller_llm_failures_total</code> Prometheus metrics</li>
+      <li><strong>Sync-reset + observability compliance</strong> — Automerge snapshot request on SSE reconnect, replace <code>console.*</code> in <code>MediaService.ts</code> with the shared logger, add <code>correlation_id</code> middleware via <code>AsyncLocalStorage</code>, add backend <code>/metrics</code>, implement <code>AppError</code> and wire the global handler</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Four-service → fewer-service consolidation (deferred to architectural-pattern backlog)</li>
+      <li>mediasoup worker supervision / restart (Nemotron P2) — substantial; tracked as a separate candidate sprint</li>
+      <li>Redis stream consumer groups with <code>XREADGROUP</code>/<code>XACK</code> (Nemotron P3) — larger refactor; revisit in a follow-up sprint after Task 4.3 lands</li>
+      <li>Migrating AssemblyAI from batch to streaming websocket API (G S1) — requires provider SDK research; defer</li>
+      <li>Eliminating all production <code>as unknown as</code> escape hatches (Nemotron P5) — production-file count is small; fold into the existing type-safety-auditor routine</li>
+      <li>Embedding-based novelty pre-filter (mandated in AGENTS.md, absent in code) — deferred to a distiller-quality follow-up</li>
+      <li>Status UI for silent SSE disconnect (K 1.8) — small follow-up after the sync-reset lands</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. End-to-End Contract Test</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Spin up an isolated test Redis + real Automerge harness</strong>
+        <data data-files="apps/backend/src/e2e/pipeline.integration.test.ts, packages/testing/src/redis-mock.ts"></data>
+        <p>Create <code>apps/backend/src/e2e/pipeline.integration.test.ts</code>. Use a real test-instance Redis (ioredis against a test DB index, not a mock) and the real Automerge WASM. Skip under <code>pnpm test:ci</code> only if Redis is unavailable; otherwise run on every <code>pnpm test</code>. This is the substrate for Tasks 1.2–1.5.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Seed an audio-worker utterance into the Redis stream</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts, apps/backend/src/services/redis.service.ts"></data>
+        <p>Drive <code>TranscriptionManager.emitChunk</code> with a synthetic PCM buffer (or write directly to <code>lobby:&lt;id&gt;:stream</code> using the same envelope the audio-worker emits) and assert the entry appears in the stream. Stub the AssemblyAI transcription provider to return a canned utterance — do NOT mock Redis.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Verify the distiller consumes the stream and produces a tool call</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Run a single iteration of the distiller worker loop against the seeded stream. Stub the LLM <code>fetch</code> to return a canned <code>create_shape</code> tool call. Assert the cursor advances and the tool call is POSTed to the backend internal endpoint. Verify the existing retry/dead-letter logic is NOT exercised (happy path only for Task 1.x).</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Verify backend applyDistillation commits and broadcasts via SSE</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts, apps/backend/src/routes/distiller.routes.ts, apps/backend/src/services/sse.service.ts"></data>
+        <p>Attach a real <code>EventSource</code>-style SSE test client (supertest with <code>res.flush</code> or a raw socket reader). Assert the broadcast payload contains the <code>receiveSyncMessage</code>-compatible bytes the distiller produced. Verify the Automerge doc in <code>activeDocs</code> now contains the new shape record.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Verify the web store applies the patch to tldraw</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts, apps/web/src/services/sync.service.ts"></data>
+        <p>Feed the captured sync bytes into the real <code>AutomergeSyncService.receiveUpdate</code> + <code>useLobbyStore</code> bridge (running in jsdom is fine for this link). Assert the real tldraw store (not a mocked one) ends up containing the new shape. This final link is the one most likely to surface a real schema-rejection bug.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Lobby Authorization Hardening</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add <code>requireLobbyMembership</code> middleware</strong>
+        <data data-files="apps/backend/src/middleware/lobby-membership.ts, apps/backend/src/services/lobby-membership.service.ts"></data>
+        <p>Create a middleware that verifies the authenticated user is a member of the <code>:id</code> lobby (query membership from the existing lobby/persistence layer, cache per-request). Return <code>403</code> on mismatch. Add a unit test for the allow/deny paths.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Wire membership middleware into ingress data-flow routes</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.ts, apps/backend/src/routes/transcript.routes.ts, apps/backend/src/routes/ingress.routes.ts, apps/backend/src/routes/webrtc.routes.ts"></data>
+        <p>Add the membership check after <code>authMiddleware</code> on every <code>/lobby/:id/*</code> route. Audit existing route tests to ensure none relied on cross-lobby access — fix any that did.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Auth the canvas <code>/promote</code> route</strong>
+        <data data-files="apps/backend/src/routes/canvas.routes.ts"></data>
+        <p>Mount <code>authMiddleware</code> + membership on the <code>/promote</code> router. Add a size limit on the <code>imageDataUrl</code> body and a rate limit per lobby. This closes the unauthenticated CRDT-write backdoor flagged as the most severe security finding in the review.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Rotate <code>DISTILLER_PSK</code> default off the literal</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts, .env.example, apps/distiller/src/env.ts"></data>
+        <p>Remove the <code>|| 'caroline-internal-secret'</code> fallback. Fail fast at startup if <code>DISTILLER_PSK</code> is unset. Update <code>.env.example</code> with a placeholder. This prevents shipping the documented default secret.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Durable CRDT Persistence</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Return service handles from <code>createApp()</code></strong>
+        <data data-files="apps/backend/src/index.ts"></data>
+        <p>Refactor <code>createApp</code> to return the <code>syncService</code> (and <code>automergeService</code>) instance so the entrypoint can call <code>shutdown()</code> on <code>SIGTERM</code>. Preserve the existing DI signature used by tests — return handles in addition to the Express app, not instead of it.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Wire <code>SIGTERM</code> to a final <code>persistDirtyDocs</code> flush</strong>
+        <data data-files="apps/backend/src/index.ts, apps/backend/src/services/sync.service.ts"></data>
+        <p>On <code>SIGTERM</code>/<code>SIGINT</code>: call <code>syncService.shutdown()</code>, then await one final <code>persistDirtyDocs()</code> with a bounded timeout (5s), then exit. Log the number of flushed docs. This closes the 30s data-loss window on every restart.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Serialize <code>compactMaster</code> against <code>persistDirtyDocs</code></strong>
+        <data data-files="apps/backend/src/services/automerge.service.ts, apps/backend/src/services/sync.service.ts"></data>
+        <p>Acquire the per-lobby lock before <code>compactMaster</code> reads the DB snapshot, and pause the dirty-flush interval for that lobby while compacting (or compact-then-flush atomically). Add a test that runs <code>compactMaster</code> concurrent with a burst of <code>persistDirtyDocs</code> and asserts the squashed doc is not overwritten by a stale active doc.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Notify the audio-worker to stop active transcriptions on backend shutdown</strong>
+        <data data-files="apps/backend/src/index.ts, apps/backend/src/services/transcription.service.ts, apps/audio-worker/src/index.ts"></data>
+        <p>Loop active pipelines and POST <code>/transcribe/stop</code> to the audio-worker before exiting. Add a <code>SIGTERM</code> handler in the audio-worker that closes UDP sockets and clears <code>flushTimer</code> intervals (fixes its currently missing graceful teardown).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Circuit Breakers + Structured Retries</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Bounded retries for AssemblyAI transient failures</strong>
+        <data data-files="apps/audio-worker/src/AssemblyAIProvider.ts"></data>
+        <p>Replace the bare <code>catch → return []</code> with exponential backoff (max 3 attempts) on 429 / network transient. After exhausting retries, still return <code>[]</code> but publish a <code>transcription:utterance</code> event with <code>isFinal: false</code> and an <code>error</code> field so SSE clients can surface the loss to the user instead of silently dropping speech.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Distiller LLM-retry counter + failure metric</strong>
+        <data data-files="apps/distiller/src/index.ts, apps/distiller/src/metrics.ts"></data>
+        <p>Distinguish LLM-call failures from backend-POST failures in <code>workerLoop</code>. Add a per-batch LLM retry counter (≤2) with backoff. Add <code>distiller_llm_failures_total</code> and <code>distiller_batches_dead_lettered_total</code> Prometheus counters. Surface permanent failures as warn logs with <code>lobby_id</code> + <code>correlation_id</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Replace <code>redis.keys</code> with a maintained lobby-index set</strong>
+        <data data-files="apps/distiller/src/index.ts, apps/backend/src/services/redis.service.ts"></data>
+        <p>Maintain a Redis <code>SET</code> of active lobby IDs (e.g. <code>distiller:active-lobbies</code>) updated when a lobby is created/destroyed. The distiller reads the set with <code>SMEMBERS</code> (O(1) per member) instead of <code>KEYS 'lobby:*:stream'</code> (O(N) blocking). Delete <code>redis.keys</code> usage in the distiller loop and the lobby-deletion cleanup path.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4: Add <code>transcription_failures_total</code> + backend <code>/metrics</code></strong>
+        <data data-files="apps/audio-worker/src/metrics.ts, apps/backend/src/index.ts, apps/backend/src/metrics.ts"></data>
+        <p>Add <code>transcription_failures_total{reason}</code> to the audio-worker. Add a backend <code>/metrics</code> endpoint with <code>prom-client</code> exposing: <code>sync_clients</code> (gauge per lobby), <code>sync_lock_wait_seconds</code>, <code>automerge_doc_size_bytes</code>, <code>distiller_apply_failures_total</code>, <code>sse_write_drops_total</code>. Update the Mimir/Grafana scrape config to include the backend.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Sync-Reset + Observability Compliance</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Automerge snapshot request on SSE reconnect</strong>
+        <data data-files="apps/web/src/services/sync.service.ts, apps/backend/src/routes/sync.routes.ts"></data>
+        <p>On <code>onerror</code> reconnection, request <code>GET /api/v1/lobby/:id/snapshot</code>, load the snapshot into the local Automerge doc, reset <code>syncState</code>, then resume incremental sync. Add a backend endpoint (or extend the existing connect endpoint) that returns the full current doc. This prevents the missed-mutation gap during the 5s reconnect window.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Replace <code>console.*</code> in <code>MediaService.ts</code> with shared logger</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Remove <code>/* eslint-disable no-restricted-syntax */</code>. Replace all 35 <code>console.log/warn/error</code> calls with <code>logger.info/warn/error</code> from <code>@caroline/shared</code>, including <code>lobby_id</code> and <code>user_id</code> context. Verify the lint rule now passes. This enables Loki-based frontend monitoring.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Add <code>correlation_id</code> middleware via <code>AsyncLocalStorage</code></strong>
+        <data data-files="apps/backend/src/middleware/correlation-id.ts, packages/shared/src/observability/logger.ts"></data>
+        <p>Create Express middleware that assigns a <code>req.correlationId</code> (from header or fresh UUID) and stamps every logger call in the request lifecycle via <code>AsyncLocalStorage</code> (needed because logger calls span async <code>Promise</code> chains in services). Propagate the <code>correlation_id</code> into Redis stream entries and distiller POST bodies so the full data flow can be stitched.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4: Implement <code>AppError</code> and wire the global handler</strong>
+        <data data-files="packages/shared/src/errors/AppError.ts, apps/backend/src/index.ts"></data>
+        <p>Create <code>packages/shared/src/errors/AppError.ts</code> with <code>status: number</code> + <code>code: string</code>. Update the global handler at <code>apps/backend/src/index.ts:119</code> to read <code>AppError.status</code> directly (replacing the ad-hoc <code>'status' in err</code> narrowing). Migrate the highest-traffic route handlers to throw <code>AppError</code>. If not fully migrating this sprint, document remaining route handlers as a follow-up.</p>
+      </div>
+    </li>
+    <li data-task-id="5.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.5: Fix <code>initTracer</code> <code>console.log</code> in SIGTERM handler</strong>
+        <data data-files="packages/shared/src/observability/tracer.ts"></data>
+        <p>Replace the two <code>console.log</code> calls at <code>tracer.ts:23-27</code> with the shared logger. Small but removes a self-defeating observability violation in the observability package itself.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>Express, <code>prom-client</code>, <code>AsyncLocalStorage</code>, Automerge WASM, ioredis</td></tr>
+    <tr><td>Distiller</td><td>Existing OpenAI client + custom worker loop + Prometheus counters</td></tr>
+    <tr><td>Audio Worker</td><td>Existing AssemblyAI SDK + retry/backoff wrapper</td></tr>
+    <tr><td>Web</td><td>React 19, <code>@caroline/shared</code> logger, real tldraw/ Automerge bridge in the contract test</td></tr>
+    <tr><td>Testing</td><td>Vest + supertest for the contract test; real test-instance Redis; canned AssemblyAI/LLM stubs at HTTP boundary</td></tr>
+    <tr><td>Observability</td><td>Loki, Mimir, Grafana — backend <code>/metrics</code> newly scraped</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>End-to-end contract test (Tasks 1.1–1.5) passes with a real Redis instance and the real Automerge/tldraw bridge — <code>pnpm --filter @caroline/backend test --run</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Unauthenticated POST to <code>/api/v1/lobby/:id/promote</code> returns <code>401</code>; authenticated non-member returns <code>403</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Backend <code>SIGTERM</code> logs a final <code>persistDirtyDocs</code> flush count and exits within 5s — manual verify via <code>docker compose stop backend</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>transcription_failures_total</code> and <code>distiller_llm_failures_total</code> appear in <code>curl localhost:4060/metrics</code> and <code>curl localhost:4050/metrics</code> respectively after a forced failure</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>correlation_id</code> field appears in backend log events and is propagated into at least one Redis stream entry + one distiller POST body</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero <code>console.*</code> calls remain in <code>apps/web/src/services/MediaService.ts</code> — <code>rg -c "console\." apps/web/src/services/MediaService.ts</code> returns 0</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Typecheck clean — all packages</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All tests pass (no regressions — existing mocked unit tests remain intact)</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain passes</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 8.0: Data Flow Reliability Foundations</span>
+</nav>
+
+</article>
+
+</body>
+</html>

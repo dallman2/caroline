@@ -138,6 +138,12 @@ global.EventSource = vi.fn().mockImplementation(function() {
 
 const LOBBY_ID = 'test-lobby';
 
+function mockSyncService() {
+  return {
+    onEvent: vi.fn().mockReturnValue(vi.fn()),
+  };
+}
+
 describe('MediaService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -145,7 +151,7 @@ describe('MediaService', () => {
   });
 
   it('should initialize and start audio and video production', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
@@ -153,7 +159,7 @@ describe('MediaService', () => {
   });
 
   it('should toggle mute state', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     expect(service.isPerUserMuted()).toBe(false);
@@ -166,7 +172,7 @@ describe('MediaService', () => {
   });
 
   it('should not toggle mute when globally muted', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     service.setGlobalMuteState({
@@ -181,7 +187,7 @@ describe('MediaService', () => {
   });
 
   it('should stop and clean up all resources', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     service.stop();
@@ -190,7 +196,7 @@ describe('MediaService', () => {
 
   it('creates RecvTransport during start (verified via axios POST)', async () => {
     const axios = await import('axios');
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     expect(axios.default.post).toHaveBeenCalledWith(
@@ -201,7 +207,7 @@ describe('MediaService', () => {
   });
 
   it('consumeRemoteProducer calls POST /consume and fires onRemoteVideoTrack', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     const trackCallback = vi.fn();
@@ -226,7 +232,7 @@ describe('MediaService', () => {
   });
 
   it('stop cleans up remote consumers and clears maps', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const service = new MediaService(LOBBY_ID, mockSyncService() as any);
     await service.start();
 
     // Directly inject mocked consumers into the service

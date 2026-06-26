@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: SSE Stream Consolidation — Phase 0 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="0" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: SSE Stream Consolidation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 0 / Sprint 0 (single mutation authority)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Merge the two per-client SSE connections (<code>sync.routes</code> for Automerge CRDT sync and <code>transcript.routes</code> for transcripts + peer-presence) into one stream. One connection per client means one reconnection path and one failure mode for a user session.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D9 (locked):</strong> Merge peer-presence + transcript events into the sync SSE. Today a client opens two SSE streams that reconnect independently — one can lag or die while the other stays alive, producing split-brain UI (whiteboard syncs, transcripts frozen, or vice-versa). Sprint 8.0 adds a sync-reset on the sync stream's reconnect; consolidating means one reset covers everything.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Define a single SSE event protocol: typed events (<code>sync</code>, <code>transcript</code>, <code>peer-joined</code>, <code>peer-left</code>, <code>peer-producer</code>, <code>error</code>) with a discriminated <code>type</code> field</li>
+      <li>Merge <code>transcript.routes</code> broadcasting into the sync SSE service behind the new event types</li>
+      <li>Add backend write-backpressure handling (from sprint 8.0's SSE fix) to the merged stream</li>
+      <li>Update the web client to subscribe once and dispatch by event type</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Changing the <em>content</em> of any event payload — this is a transport merge, not a schema change</li>
+      <li>Removing the transcript history endpoint (REST); only the live SSE transcript stream is merged</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Define the merged SSE event schema</strong>
+        <data data-files="packages/shared/src/types/sse-event.ts"></data>
+        <p>Add a discriminated union <code>SseEvent</code> in <code>@caroline/shared</code> covering sync, transcript, peer-*, and error. Document the wire format. This is the single contract between backend broadcast and client dispatch.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Merge transcript/peer broadcasting into the sync SSE</strong>
+        <data data-files="apps/backend/src/services/sse.service.ts, apps/backend/src/services/sync.service.ts, apps/backend/src/routes/transcript.routes.ts, apps/backend/src/routes/sync.routes.ts"></data>
+        <p>Have peer-presence and transcript events emit on the sync connection's clients using the new <code>SseEvent</code> union. Keep the REST transcript-history route. Remove the separate transcript SSE route (or keep as deprecated alias for one release).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Web client single-subscription dispatcher</strong>
+        <data data-files="apps/web/src/services/sync.service.ts, apps/web/src/services/transcription/transcription.service.ts, apps/web/src/hooks/useLobbyStore.ts"></data>
+        <p>Replace the second <code>EventSource</code> with dispatch-by-<code>type</code> in the single sync handler. Transcript events feed the existing transcript store; peer events feed participants UI. Both reconnect as one with sprint 8.0's sync-reset.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Contract test for merged stream + reconnect</strong>
+        <data data-files="apps/backend/src/e2e/sse-merge.test.ts"></data>
+        <p>Verify a single SSE client receives a sync frame, then a transcript event, then a peer-joined event over one connection. Verify a forced disconnect + reconnect re-establishes all three via the sync-reset path.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>Express SSE, <code>SseService</code>, discriminated <code>SseEvent</code></td></tr>
+    <tr><td>Shared</td><td><code>SseEvent</code> union (canonical home)</td></tr>
+    <tr><td>Web</td><td><code>EventSource</code>, single dispatcher</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input checked type="checkbox"><span>Exactly one <code>EventSource</code> per client — <code>rg "new EventSource" apps/web/src</code> returns one call site (sync.service.ts:101)</span></li>
+    <li><input checked type="checkbox"><span>The merged stream carries sync, transcript, peer, and mute events via <code>SseEvent</code> typed union from <code>@caroline/shared</code></span></li>
+    <li><input checked type="checkbox"><span>Contract test (Task 1.4) passes — 8 tests covering sync frames, utterance, peer-joined, mute, history, excludeUserId, write-backpressure (dead client removal), and reconnect</span></li>
+    <li><input checked type="checkbox"><span>Typecheck + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code> (566 tests, 0 type errors, 0 lint errors)</li>
+  </ul>
+</section>
+
+<section id="closure-notes">
+  <h2>Closure Notes</h2>
+  <p><strong>Transcript route removed:</strong> <code>apps/backend/src/routes/transcript.routes.ts</code> is no longer mounted — the separate <code>/api/v1/transcript/:lobbyId/stream</code> SSE endpoint is gone. All SSE clients connect through <code>GET /api/v1/sync/lobby/:id/connect</code> (unchanged URL, now carries everything). The transcript route file remains on disk for reference but is not imported by <code>index.ts</code>.</p>
+  <p><strong>Mute events merged:</strong> <code>useMute.ts</code> no longer opens its own EventSource — it subscribes to <code>lobby:mute-requested</code>, <code>lobby:unmute-requested</code>, <code>lobby:consent-update</code>, and <code>lobby:unmuted</code> events via the shared <code>AutomergeSyncService.onEvent()</code> API.</p>
+  <p><strong>Write-backpressure added:</strong> <code>broadcastEvent()</code> now wraps <code>res.write</code> in try/catch + client removal, matching the pattern in <code>broadcast()</code>. A dead socket in a multi-client lobby no longer aborts the broadcast for remaining clients.</p>
+  <p><strong>SseEvent type unified:</strong> The backend's local <code>SseEvent</code> type in <code>sse.service.ts</code> replaced with <code>import type { SseEvent } from '@caroline/shared'</code>. The shared type is now the canonical source (13 variants including mute signals and error).</p>
+  <p><strong>Server-side history replay:</strong> The sync SSE connect handler now replays transcript history via <code>RedisService.getBufferWindow</code> after initial Automerge sync, so the client receives history as an SSE <code>event: history</code> frame.</p>
+  <p><strong>Regression fixed:</strong> <code>packages/shared/src/types/index.ts</code> accidentally lost the <code>export * from './api.client'</code> during an edit — restored.</p>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: SSE Stream Consolidation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

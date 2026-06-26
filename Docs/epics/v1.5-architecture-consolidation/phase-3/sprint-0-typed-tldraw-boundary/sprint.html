@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Typed tldraw↔Automerge Boundary — Phase 3 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="3" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Typed tldraw↔Automerge Boundary</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Sprint 8.0 (productization)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Move the tldraw↔Automerge prop normalization that currently lives in <code>useLobbyStore.ts:104-133</code> (manual <code>delete p.labelColor</code> / <code>snap</code> / arrow/binding defaults) into a single typed boundary in <code>@caroline/shared</code>: <code>toTLRecord(shape)</code> / <code>fromTLRecord(record)</code>. One source of truth, tested against the real tldraw validator — not jsdom.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D8 (locked):</strong> One typed boundary in <code>@caroline/shared</code>. Today the shape contract lives in two places: <code>@caroline/shared/distiller/factories</code> (canonical) AND the 60-line strip block in <code>useLobbyStore.ts</code>. Every new shape type or tldraw version needs a frontend patch, and tldraw v3 schema rejection only surfaces in the browser — never in tests. Consolidating into a shared boundary means one regression test catches drift, and the tldraw↔Automerge <code>as unknown as</code> escape hatches shrink to that one boundary.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><code>toTLRecord(shape: ShapeRecord): TLRecord</code> and <code>fromTLRecord(record): ShapeRecord</code> in <code>@caroline/shared</code></li>
+      <li>All prop normalization (labelColor, fontSizeAdjustment, richText, arrow/binding defaults, <code>snap: 'none'</code>) moves into these functions</li>
+      <li>Regression tests run the output through the real tldraw <code>ObjectValidator</code> (not jsdom mocks)</li>
+      <li><code>useLobbyStore.ts</code> calls the boundary; its strip block is deleted</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Changing the <code>ShapeRecord</code> schema itself — only the conversion moves</li>
+      <li>Eliminating all <code>as unknown as</code> across the repo (Nemotron P5) — this sprint removes the largest cluster; remaining instances fold into the type-safety-auditor routine</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create the boundary module</strong>
+        <data data-files="packages/shared/src/canvas/tldraw-boundary.ts, packages/shared/src/canvas/index.ts"></data>
+        <p>Implement <code>toTLRecord</code> / <code>fromTLRecord</code>. Consolidate every prop mutation currently in <code>useLobbyStore.ts:104-133</code>. Use the pre-approved tldraw↔Automerge <code>as unknown as</code> boundary HERE only — justified with the AGENTS.md comment format.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Real-validator regression tests</strong>
+        <data data-files="packages/shared/src/canvas/tldraw-boundary.test.ts"></data>
+        <p>For each factory shape type, run <code>toTLRecord</code> output through tldraw's real <code>ObjectValidator</code>. Fail on schema rejection. Add a golden-set covering every shape the distiller can produce. This is what jsdom tests could never catch.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Repoint <code>useLobbyStore</code> at the boundary</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data>
+        <p>Delete the inline strip block; call <code>toTLRecord</code>/<code>fromTLRecord</code>. Verify the existing <code>useLobbyStore</code> test still passes once it no longer mocks the conversion (or update the test to use the real boundary).</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Document the boundary as the sole escape-hatch site</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Update AGENTS.md: the tldraw↔Automerge <code>as unknown as</code> is permitted ONLY in <code>packages/shared/src/canvas/tldraw-boundary.ts</code>. The <code>useLobbyStore.ts</code> and <code>serializer.ts</code> entries in the mandate become "use the boundary function" (done in Phase 4 / Sprint 0 if still present).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Shared</td><td>TypeScript, tldraw v3 <code>ObjectValidator</code>, <code>ShapeRecord</code></td></tr>
+    <tr><td>Web</td><td><code>useLobbyStore</code> uses the boundary; strip block removed</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>No prop-stripping logic in <code>useLobbyStore.ts</code> — <code>rg "delete p\.|labelColor|snap:" apps/web/src/hooks/tldraw/useLobbyStore.ts</code> returns 0</span></li>
+    <li><input type="checkbox"><span>Real-validator regression tests (Task 1.2) pass for every factory shape type</span></li>
+    <li><input type="checkbox"><span>AGENTS.md names <code>packages/shared/src/canvas/tldraw-boundary.ts</code> as the sole boundary escape-hatch site</span></li>
+    <li><input type="checkbox"><span>Typecheck + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Typed tldraw↔Automerge Boundary</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 6: Prompt Rewrite for Partitioned Tools + Stress Test — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="6" data-status="completed">
+
+<header>
+  <h1>Sprint 6: Prompt Rewrite for Partitioned Tools + Stress Test</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 6</span>
+    <span>Depends on: Sprint 5 (Tool Partitioning — create_concept, create_arrow, create_frame tools live)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Rewrite the distiller system prompt to leverage the three partitioned tools (<code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code>), add tool-specific few-shot examples, and verify via the end-poem stress test that arrow and frame generation reaches target thresholds. This sprint closes the loop: Sprint 4 fixed the prompt for the old tool structure, Sprint 5 restructured the tools, and Sprint 6 aligns the prompt with the new tool structure and validates end-to-end.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>After Sprint 5 splits <code>create_shape</code> into three focused tools, the system prompt must be rewritten to reference the new tool names directly. The tier 1 prompt fixes from Sprint 4 (few-shot examples, minimum-action directive, <code>tool_choice: 'required'</code>, temperature 0.3) were applied to the old monolithic tool and may need adjustment for the new structure.</p>
+  <p>The key advantage of partitioned tools for prompt design is that each instruction can reference a specific tool name: "Use <code>create_concept</code> to extract a new idea. Use <code>create_arrow</code> to connect two existing concepts by their shape IDs. Use <code>create_frame</code> to group related shapes." This is far more actionable than "Use <code>create_shape</code> with <code>_type: 'arrow'</code>" — the LLM doesn't need to remember which fields belong to which shape type because the tool itself enforces that.</p>
+  <p>The few-shot examples can also be simplified: an arrow example only shows the 4 required fields (<code>intent</code>, <code>shapeId</code>, <code>fromId</code>, <code>toId</code>) instead of navigating the 17-property schema.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Rewrite system prompt</strong> — Update instructions to reference <code>create_concept</code>, <code>create_arrow</code>, <code>create_frame</code> by name instead of <code>create_shape</code> with <code>_type</code> discriminator.</li>
+      <li><strong>Add tool-specific few-shot examples</strong> — One example per tool showing correct usage with real shape IDs from a serialized whiteboard state.</li>
+      <li><strong>Adjust invocation parameters</strong> — Verify <code>tool_choice: 'required'</code>, <code>parallel_tool_calls: true</code>, and <code>temperature: 0.3</code> still work with 5 tools (3 create + 1 update + 1 delete).</li>
+      <li><strong>Stress test iteration</strong> — Run the end-poem stress test, analyze the rubric score, and iterate on the prompt if targets are not met. At least 2 iterations.</li>
+      <li><strong>Add arrow metrics to verification script</strong> — Extend <code>end-poem-verification.mjs</code> with arrow binding integrity checks (deferred from Sprint 3 Task 3.1).</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Further tool schema changes — Sprint 5 is the structural split; this sprint only adjusts the prompt.</li>
+      <li>Model switching (V4 Pro, etc.) — if the score is still below target after this sprint, model comparison is a separate decision.</li>
+      <li>Automated prompt optimization / DSPy integration — manual iteration only.</li>
+      <li>Multi-LLM A/B testing harness — manual single-run comparison only.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Prompt Rewrite</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite instructions to reference new tool names</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Rewrite the 5 instruction groups to reference the new tool names directly:</p>
+        <ul>
+          <li><strong>EXTRACT</strong>: "Use <code>create_concept</code> to extract at most 1 genuinely new concept per turn. Arrow and frame creation do NOT count against this limit."</li>
+          <li><strong>CONNECT</strong>: "Use <code>create_arrow</code> to connect two existing concepts. The <code>fromId</code> and <code>toId</code> fields are REQUIRED — provide the shape IDs shown in the whiteboard state (e.g. <code>concept-a</code>). After creating a new concept, immediately check if it relates to any existing shape and create an arrow connecting them in the same turn."</li>
+          <li><strong>ORGANIZE</strong>: "Use <code>create_frame</code> to group related shapes by thematic category. Provide a <code>name</code> for the frame."</li>
+          <li><strong>REFINE</strong>: "Use <code>update_shape</code> to refine existing shapes." (unchanged)</li>
+          <li><strong>CLEAN</strong>: "Use <code>delete_shape</code> to remove obsolete information." (unchanged)</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add tool-specific few-shot examples</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Add a "## Examples" section with one example per tool:</p>
+        <ul>
+          <li><strong>create_concept example</strong>: Show a transcript snippet → <code>create_concept</code> with <code>_type: "text"</code>, a <code>shapeId</code>, and <code>text</code>.</li>
+          <li><strong>create_arrow example</strong>: Show the current whiteboard state (2 shapes with IDs) + transcript → <code>create_arrow</code> with <code>fromId</code> and <code>toId</code> referencing those IDs. This is the most critical example — it must show the exact mapping from serialized <code>[concept-a]</code> to <code>fromId: "concept-a"</code>.</li>
+          <li><strong>create_frame example</strong>: Show 3 existing shapes + transcript → <code>create_frame</code> with <code>name: "Scientific Concepts"</code>. (The factory auto-includes child shapes based on the frame's position; no child list in the tool call.)</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Adjust the "minimum action" directive for 5 tools</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Update the directive from Sprint 4 to account for the 3 create tools: "If the transcript contains no substantive new information, look for opportunities to connect existing shapes with <code>create_arrow</code> or organize them with <code>create_frame</code>. Only return no tool calls if the whiteboard is already fully connected and organized."</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Invocation Parameter Verification</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Verify <code>tool_choice: 'required'</code> works with 5 tools</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Confirm that the <code>tool_choice: 'required'</code> setting from Sprint 4 still forces at least one tool call per turn when 5 tools are available (was 3). If the LLM still stays silent, investigate whether the provider is not honoring <code>'required'</code> and consider <code>tool_choice: { type: 'function', function: { name: 'create_concept' } }</code> as a rotating default.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify <code>parallel_tool_calls: true</code> enables multi-tool responses</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>After the stress test, check the distiller logs for responses that include both <code>create_concept</code> and <code>create_arrow</code> in the same batch. If multi-tool responses aren't appearing, investigate whether the provider limits parallel tool calls and consider chaining (create concept, then next turn create arrow).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification Script Enhancement</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add arrow binding metrics to end-poem verification</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Extend the 12-point rubric with arrow-specific metrics (deferred from Sprint 3 Task 3.1): (a) total arrow shapes, (b) arrows with both start and end bindings (fully connected), (c) arrows with only one binding (partially connected), (d) arrows with no bindings (unconnected), (e) orphaned binding records. Add these to the JSON report output. Optionally add a 13th check: "Arrow connection quality" with pass = ≥ 50% fully connected.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Stress Test Iteration</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Stress test iteration 1 — baseline with partitioned tools</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Rebuild, redeploy, and run the end-poem stress test. Analyze: arrow count (target ≥ 3), frame count (target ≥ 1), update actions (target ≥ 1), rubric score (target ≥ 8/12). Check distiller logs for: (a) which tool names the LLM selected, (b) whether multi-tool responses appear, (c) whether <code>create_arrow</code> calls include valid <code>fromId</code>/<code>toId</code> referencing existing shape IDs.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Stress test iteration 2 — prompt adjustments</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Based on iteration 1 results, adjust the prompt. Common adjustments: (a) if the LLM creates concepts but not arrows, strengthen the "after creating a concept, immediately create an arrow" directive; (b) if arrows have wrong <code>fromId</code>/<code>toId</code> values, add more examples showing the ID mapping; (c) if frames aren't created, add a frame example showing 3 shapes grouped by theme. Run the stress test again and compare.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Document results and decide on follow-up</strong>
+        <data data-files="Docs/epics/v1.0-local-canvas/phase-11/sprint-6-prompt-rewrite-validation/stress-test-results.html"></data>
+        <p>Write a reference doc summarizing: (a) final rubric score, (b) arrow count and connection quality, (c) frame count, (d) which prompt changes had the most impact, (e) whether Tier 2 (tool partitioning + prompt rewrite) improved over Tier 1 alone (Sprint 4). If the score is still below 8/12, recommend next steps (model comparison, DSPy/automated prompt optimization, or accepting the current quality level for v1.0).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>System prompt</td><td>TypeScript string template (apps/distiller/src/context.ts)</td></tr>
+      <tr><td>LLM invocation</td><td>OpenAI-compatible chat.completions.create (apps/distiller/src/index.ts)</td></tr>
+      <tr><td>Model</td><td>deepseek-v4-flash (284B MoE, 13B active)</td></tr>
+      <tr><td>Verification</td><td>Node.js rubric script (apps/web/e2e/end-poem-verification.mjs)</td></tr>
+      <tr><td>Stress test</td><td>Bash playbook + CDP automation (apps/web/e2e/end-poem-playbook.sh)</td></tr>
+      <tr><td>Results doc</td><td>Semantic HTML with data-doc-type="reference"</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero errors</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All distiller unit tests pass (including updated prompt tests)</span>
+      <code>pnpm --filter @caroline/distiller test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 3 arrows (target: ≥ 5)</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 1 frame</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 1 update action</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Arrows have ≥ 50% fully-connected bindings (both fromId and toId resolve to existing shapes)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem rubric score ≥ 8/12 (was 3/12 at Phase 11 baseline)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero orphaned binding records (delete cleanup verified in stress test output)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CRDT convergence still passes (shapes equal on both tabs)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Stress test results documented in reference HTML doc</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 6: Prompt Rewrite for Partitioned Tools + Stress Test</span>
+</nav>
+
+</article>
+
+</body>
+</html>

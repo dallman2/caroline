@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Distiller Model Pivot &amp; Prompt Generalization — Phase 10 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="10" data-sprint="0" data-status="active">
+
+<header>
+  <h1>Sprint 0: Distiller Model Pivot &amp; Prompt Generalization</h1>
+  <div class="meta">
+    <span>Phase: 10</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 9 (Lobby Layout Overhaul, WebMCP Playbook Update)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the distiller's Baseten-hosted gpt-oss-120b model with DeepSeek V4-Flash (284B MoE, 13B active) via the DeepSeek API. Rewrite the distiller system prompt to be fully domain-agnostic, removing all End Poem / Minecraft-specific framing. Introduce multi-provider support with an env-var switch to enable A/B testing of models against the end-poem stress test rubric.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The end-poem stress test revealed that gpt-oss-120b produces 0 arrows, 0 frames, 0 update actions, and 3 duplicates despite explicit instructions for all four. With 25 shapes for 25 turns (1:1 ratio) and only 6/15 key concepts covered, the model's weak tool-calling capability was the primary bottleneck — not the prompt quality.</p>
+  <p>DeepSeek V4-Flash was chosen for three reasons:</p>
+  <ol>
+    <li><strong>Cost</strong>: $0.14/M input (cache miss), $0.0028/M input (cache hit = 98% discount), $0.28/M output. The distiller's fixed system prompt + incrementally growing transcripts form ideal prefix-caching workloads. Estimated ~$0.02/hour of continuous distilling.</li>
+    <li><strong>Tool calling</strong>: Full OpenAI-compatible function calling with strict mode (beta) for guaranteed JSON schema adherence. Same model family as V4-Pro (the Mayor), inheriting its structured-output lineage.</li>
+    <li><strong>Open-weight</strong>: 284B total, 13B active — no closed-weight dependency. Fits the project's BYOK / open-model philosophy.</li>
+  </ol>
+  <p>The prompt was also generalized: domain-specific language ("cosmic/scientific/philosophical terms", "Cosmic Origins" frame example) was replaced with universal, role-labeled instructions (EXTRACT, CONNECT, ORGANIZE, REFINE, CLEAN) that work identically for any conversation topic.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Provider switch</strong> — Move from Baseten (<code>inference.baseten.co/v1</code>, <code>BASETEN_API_KEY</code>) to DeepSeek API (<code>api.deepseek.com</code>, <code>DEEPSEEK_API_KEY</code>) as the default provider.</li>
+      <li><strong>Multi-provider config</strong> — Add <code>DISTILLER_PROVIDER</code> env var with a config map supporting <code>deepseek</code> and <code>baseten</code> providers. Allows A/B testing without code changes.</li>
+      <li><strong>Model string</strong> — Replace hardcoded <code>'openai/gpt-oss-120b'</code> with dynamic <code>getDefaultModel()</code> based on provider.</li>
+      <li><strong>Temperature</strong> — Add <code>temperature: 0.1</code> to the main worker loop call (was only set in the unused streaming wrapper).</li>
+      <li><strong>Prompt rewrite</strong> — Replace the domain-specific system prompt with a universal, role-labeled version: EXTRACT, CONNECT, ORGANIZE, REFINE, CLEAN.</li>
+      <li><strong>Env docs</strong> — Add <code>DEEPSEEK_API_KEY</code> and <code>BASETEN_API_KEY</code> to <code>.env.example</code> with provider-switch notes.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Qwen 2.5 72B integration — not available with caching on any provider; newer Qwen variants (3.5/3.6/3.7) are candidates for a future Deacon/validator role.</li>
+      <li>Strict mode usage — DeepSeek's <code>strict: true</code> mode (beta) for guaranteed JSON schema adherence is deferred until the baseline prompt+model combo stabilizes.</li>
+      <li>Additional providers (OpenAI, Anthropic) — config map is extensible but only deepseek + baseten are wired.</li>
+      <li>Distiller code changes beyond model/prompt — the worker loop, tool execution, and validation layers are unchanged.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Provider &amp; Model Switch</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.1: Rewrite llm.ts with multi-provider config</strong>
+        <data data-files="apps/distiller/src/llm.ts"></data>
+        <p>Replace the single-provider Baseten client with a <code>PROVIDER_CONFIG</code> map. <code>createLLMClient()</code> reads <code>DISTILLER_PROVIDER</code> env var (default: deepseek) to select baseURL and API key env var. Add <code>getDefaultModel()</code> that returns the provider's default model string. Fix <code>streamCompletion</code> to use <code>getDefaultModel()</code> instead of the removed <code>DEFAULT_MODEL</code> constant.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.2: Update index.ts worker loop</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Import <code>getDefaultModel</code>. Replace hardcoded <code>model: 'openai/gpt-oss-120b'</code> with <code>model: getDefaultModel()</code>. Add <code>temperature: 0.1</code> to the <code>chat.completions.create</code> call for consistent low-temperature output in the main (non-streaming) path.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.3: Update .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Add <code>DEEPSEEK_API_KEY=</code> (primary provider). Add <code>BASETEN_API_KEY=</code> with a note: "Legacy Baseten provider (set DISTILLER_PROVIDER=baseten to use)". Group under a "Distiller LLM" sub-heading for clarity.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Prompt Generalization</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.1: Rewrite domain-agnostic distiller prompt</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Replace the End Poem / Minecraft-biased system prompt with a universal, role-labeled version. Key changes:</p>
+        <ul>
+          <li>Remove "cosmic/scientific/philosophical terms, life/consciousness concepts, and narrative metaphors" → "distinct concepts, entities, and key terms"</li>
+          <li>Remove frame examples "Cosmic Origins", "Player Identity", "Game Mechanics" → no domain-specific examples</li>
+          <li>Restructure instructions into role-labeled groups: EXTRACT, CONNECT, ORGANIZE, REFINE, CLEAN</li>
+          <li>Add conciseness target: "~1 genuinely new concept per 2-3 turns"</li>
+          <li>Add deduplication: "Scan the current whiteboard before creating — don't duplicate existing concept shapes"</li>
+          <li>Strengthen structural mandates: "Arrows are not optional; an unconnected whiteboard is incomplete"</li>
+          <li>Invert update priority: "Prefer update_shape over create_shape when adding detail to an existing concept"</li>
+        </ul>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.1: Typecheck and build</strong>
+        <data data-files="apps/distiller/src/llm.ts,apps/distiller/src/index.ts,apps/distiller/src/context.ts"></data>
+        <p>Run <code>pnpm typecheck</code> — must pass with zero errors across all packages. Run <code>pnpm --filter @caroline/distiller build</code> to verify the distiller compiles cleanly.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: End-to-end stress test with new model</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Redeploy the distiller with <code>DEEPSEEK_API_KEY</code> set, then rerun the short-mode end-poem stress test. Verify rubric score improves from the 5/12 baseline. Minimum target: ≥ 8/12. Key metrics to watch: arrow count (was 0), frame count (was 0), update actions (was 0), duplicate count (was 3), concept coverage (was 6/15), conciseness ratio (was 1.0 shape/turn).</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: A/B test Baseten fallback</strong>
+        <data data-files="apps/distiller/src/llm.ts"></data>
+        <p>Set <code>DISTILLER_PROVIDER=baseten</code> and verify the legacy codepath still works. This ensures the multi-provider abstraction doesn't break the fallback.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>LLM Provider</td><td>DeepSeek API (api.deepseek.com)</td></tr>
+      <tr><td>Model</td><td>deepseek-v4-flash (284B MoE, 13B active, 1M context)</td></tr>
+      <tr><td>Client library</td><td>openai npm (OpenAI-compatible endpoint)</td></tr>
+      <tr><td>Environment</td><td>DEEPSEEK_API_KEY, DISTILLER_PROVIDER</td></tr>
+      <tr><td>Caching</td><td>Automatic disk-based prefix caching (98% discount on cache hits)</td></tr>
+      <tr><td>Temperature</td><td>0.1 (low, for structural consistency)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Distiller builds without errors</span>
+      <code>pnpm --filter @caroline/distiller build</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>DeepSeek API key is set in .env (user-provided, sk-1961a831...)</span>
+      <code>grep DEEPSEEK_API_KEY .env</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End Poem stress test (short mode) score ≥ 8/12</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Baseten fallback still functional</span>
+      <code>DISTILLER_PROVIDER=baseten pnpm --filter @caroline/distiller dev</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Audio pipeline produces real shapes (≥ 10 shapes, ≥ 1 arrow, ≥ 1 frame)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 10</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Distiller Model Pivot &amp; Prompt Generalization</span>
+</nav>
+
+</article>
+
+</body>
+</html>

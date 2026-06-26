@@ -1,4 +1,5 @@
 import type { User } from '@caroline/shared';
+import { logger } from '@caroline/shared';
 import { StorageService, type StorageSchema } from './storage.service';
 import { apiClient } from './api.client';
 
@@ -28,8 +29,11 @@ export class AuthService {
         method: 'GET',
         params: {}
       });
-    } catch {
-      this.removeToken();
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        this.removeToken();
+      }
       return null;
     }
   }
@@ -41,7 +45,7 @@ export class AuthService {
         params: {}
       });
     } catch (error) {
-      console.error('Failed to fetch lobbies', error);
+      logger.error('Failed to fetch lobbies', { error: { message: error instanceof Error ? error.message : String(error) } });
       return [];
     }
   }
@@ -54,7 +58,7 @@ export class AuthService {
         body: { name }
       });
     } catch (error) {
-      console.error('Failed to create lobby', error);
+      logger.error('Failed to create lobby', { error: { message: error instanceof Error ? error.message : String(error) } });
       return null;
     }
   }
@@ -67,7 +71,20 @@ export class AuthService {
       });
       return true;
     } catch (error) {
-      console.error('Failed to delete lobby', error);
+      logger.error('Failed to delete lobby', { error: { message: error instanceof Error ? error.message : String(error) } });
+      return false;
+    }
+  }
+
+  static async joinLobby(id: string) {
+    try {
+      await apiClient('/api/v1/lobby/:id/join', {
+        method: 'POST',
+        params: { id }
+      });
+      return true;
+    } catch (error) {
+      logger.error('Failed to join lobby', { error: { message: error instanceof Error ? error.message : String(error) } });
       return false;
     }
   }

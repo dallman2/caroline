@@ -15,6 +15,9 @@
     "dev": "tsup src/index.ts src/node.ts src/agent/index.ts --format esm --watch --dts",
     "test": "vitest"
   },
+  "peerDependencies": {
+    "tldraw": "^3.12.2"
+  },
   "dependencies": {
     "@automerge/automerge": "^3.2.6",
     "@opentelemetry/api": "^1.7.0",

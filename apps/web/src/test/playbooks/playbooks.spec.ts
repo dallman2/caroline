@@ -6,3 +6,4 @@ import './lobby-lifecycle.playbook';
 import './media-controls.playbook';
 import './settings-debug.playbook';
 import './transcription.playbook';
+import './end-poem-distiller.playbook';

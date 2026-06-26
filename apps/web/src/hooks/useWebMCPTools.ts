@@ -1,7 +1,8 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useRef } from 'react';
 import { registerTool, unregisterTool } from '../lib/webmcp';
 import { TOOL_DEFINITIONS } from '@caroline/shared';
-import { promoteCanvasRegion } from '../services/canvas/promote';
+import { captureCanvasRegion } from '../services/canvas/capture';
+import { StorageService } from '../services/storage.service';
 import type { WebMCPToolRegistration, ToolDefinition } from '@caroline/shared';
 import type { Editor } from 'tldraw';
 
@@ -42,7 +43,7 @@ interface WebMCPToolsOptions {
     localCameraActive: boolean;
     remotePeers: Array<{ userId: string; hasVideoTrack: boolean }>;
   };
-  onReplaceAudioTrack: (track: MediaStreamTrack | null) => boolean;
+  onReplaceAudioTrack: (track: MediaStreamTrack | null) => Promise<boolean>;
   lobbyName: string;
   participantCount: number;
 }
@@ -81,6 +82,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     lobbyName,
     participantCount,
   } = options;
+
+  const capturingRef = useRef(false);
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
     const tools: WebMCPToolRegistration[] = [];
@@ -326,14 +329,39 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         external: d.external,
         execute: async (input: Record<string, unknown>) => {
           if (!editor) {
-            return { id: '', type: 'unknown', props: {}, meta: {} };
+            return { success: false, message: 'Editor not available' };
           }
           const x = input.x as number;
           const y = input.y as number;
           const w = input.width as number;
           const h = input.height as number;
-          const shapeId = await promoteCanvasRegion(editor, { x, y, w, h });
-          return { id: shapeId, type: 'image', props: { x, y, w, h }, meta: { promoted: true } };
+
+          try {
+            const blob = await captureCanvasRegion(editor, { x, y, w, h });
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(reader.result as string);
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+
+            const token = StorageService.getItem('caroline_token');
+            const res = await fetch(`/api/v1/canvas/lobby/${lobbyId}/promote`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({ bounds: { x, y, w, h }, imageDataUrl: dataUrl }),
+            });
+            if (res.ok) {
+              return { success: true, message: 'Region promotion submitted — shape will appear via sync' };
+            }
+            const errBody = await res.json().catch(() => ({}));
+            return { success: false, message: `Promotion failed: ${(errBody as Record<string, unknown>).error || res.status}` };
+          } catch (err) {
+            return { success: false, message: `Promotion error: ${(err as Error).message}` };
+          }
         },
       });
     }
@@ -345,16 +373,26 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         description: d.description,
         inputSchema: d.inputSchema,
         external: d.external,
-        execute: (input: Record<string, unknown>) => {
+        execute: async (input: Record<string, unknown>) => {
           const shapeId = input.shapeId as string;
-          const tldrawStore = store as {
-            removeRecord?: (id: string) => void;
-          };
-          if (tldrawStore.removeRecord) {
-            tldrawStore.removeRecord(shapeId);
-            return { success: true, message: `Shape ${shapeId} deleted` };
+          try {
+            const token = StorageService.getItem('caroline_token');
+            const res = await fetch(`/api/v1/tool-call/lobby/${lobbyId}/tool-call`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+              },
+              body: JSON.stringify({ name: 'delete_shape', args: { shapeId } }),
+            });
+            if (res.ok) {
+              return { success: true, message: `Shape ${shapeId} deletion submitted` };
+            }
+            const errBody = await res.json().catch(() => ({}));
+            return { success: false, message: `Deletion submission failed: ${(errBody as Record<string, unknown>).error || res.status}` };
+          } catch (err) {
+            return { success: false, message: `Deletion submission error: ${(err as Error).message}` };
           }
-          return { success: false, message: 'Store does not support deletion' };
         },
       });
     }
@@ -428,44 +466,79 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
         inputSchema: d.inputSchema,
         external: d.external,
         execute: async (input: Record<string, unknown>) => {
-          const url = input.url as string;
-
-          // Fetch the audio file first to ensure it is fully loaded before captureStream()
-          let audioBuffer: ArrayBuffer;
-          try {
-            const response = await fetch(url);
-            if (!response.ok) {
-              return { success: false, duration: 0, message: `Failed to fetch audio file: HTTP ${response.status}` };
-            }
-            audioBuffer = await response.arrayBuffer();
-          } catch (e) {
-            return { success: false, duration: 0, message: `Failed to fetch audio file: ${(e as Error).message}` };
+          if (capturingRef.current) {
+            return { success: false, duration: 0, message: 'Audio capture already in progress' };
           }
+          capturingRef.current = true;
+          const guardTimeout = setTimeout(() => { capturingRef.current = false; }, 60000);
 
-          const blob = new Blob([audioBuffer], { type: 'audio/wav' });
-          const blobUrl = URL.createObjectURL(blob);
+          const cleanup = () => {
+            clearTimeout(guardTimeout);
+            capturingRef.current = false;
+          };
+
+          const FETCH_TIMEOUT_MS = 10000;
+
+          let blobUrl: string;
+          if (typeof input.data === 'string' && input.data.length > 0) {
+            // Pre-loaded base64 data URL injected by CDP bridge — bypasses
+            // browser-side fetch() which can hang inside CDP Runtime.evaluate.
+            // Convert to Blob URL to avoid canplaythrough stalls on large data URLs.
+            const parts = (input.data as string).split(',');
+            const mimeMatch = parts[0]?.match(/:(.*?);/);
+            const mime = mimeMatch?.[1] || 'audio/wav';
+            const binary = atob(parts[1]!);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            const blob = new Blob([bytes], { type: mime });
+            blobUrl = URL.createObjectURL(blob);
+            // Keep a reference to prevent Chrome from GC'ing the Blob
+            (window as unknown as Record<string, unknown>).__caroline_blob = blob;
+          } else {
+            const url = input.url as string;
+
+            let audioBuffer: ArrayBuffer;
+            try {
+              const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+              if (!response.ok) {
+                cleanup();
+                return { success: false, duration: 0, message: `Failed to fetch audio file: HTTP ${response.status}` };
+              }
+              audioBuffer = await response.arrayBuffer();
+            } catch (e) {
+              cleanup();
+              const msg = e instanceof DOMException && e.name === 'AbortError'
+                ? `Fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s`
+                : `Failed to fetch audio file: ${(e as Error).message}`;
+              return { success: false, duration: 0, message: msg };
+            }
+
+            const blob = new Blob([audioBuffer], { type: 'audio/wav' });
+            blobUrl = URL.createObjectURL(blob);
+          }
           const audio = new Audio(blobUrl);
           audio.loop = false;
 
-          // Attach to DOM so Chrome fires media events
           audio.style.display = 'none';
           document.body.appendChild(audio);
 
-          // Wait for the Audio element to be ready
           try {
             await new Promise<void>((resolve, reject) => {
-              const cleanup = () => {
+              const removeListeners = () => {
                 audio.removeEventListener('canplaythrough', onReady);
                 audio.removeEventListener('error', onError);
               };
-              const onReady = () => { cleanup(); resolve(); };
-              const onError = () => { cleanup(); reject(new Error('Audio element failed to load')) };
+              const onReady = () => { removeListeners(); resolve(); };
+              const onError = () => { removeListeners(); reject(new Error('Audio element failed to load')) };
               audio.addEventListener('canplaythrough', onReady, { once: true });
               audio.addEventListener('error', onError, { once: true });
-              setTimeout(() => { cleanup(); reject(new Error('Audio ready timeout after 15s')); }, 15000);
+              setTimeout(() => { removeListeners(); reject(new Error('Audio ready timeout after 15s')); }, 15000);
               audio.load();
             });
           } catch (e) {
+            cleanup();
             URL.revokeObjectURL(blobUrl);
             audio.remove();
             return { success: false, duration: 0, message: (e as Error).message };
@@ -475,24 +548,27 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
           const stream = (audio as any).captureStream() as MediaStream;
           const track = stream.getAudioTracks()[0];
           if (!track) {
+            cleanup();
             URL.revokeObjectURL(blobUrl);
             audio.remove();
             return { success: false, duration: 0, message: 'Failed to capture audio track from media element — file may not contain an audio stream' };
           }
 
-          const swapped = onReplaceAudioTrack(track);
+          const swapped = await onReplaceAudioTrack(track);
           if (!swapped) {
+            cleanup();
             URL.revokeObjectURL(blobUrl);
             audio.remove();
             stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
             return { success: false, duration: 0, message: 'Failed to replace audio track — no active audio producer. Ensure you are in a lobby with WebRTC connected.' };
           }
 
-          audio.onended = () => {
-            onReplaceAudioTrack(null);
+          audio.onended = async () => {
+            await onReplaceAudioTrack(null);
             stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
             URL.revokeObjectURL(blobUrl);
             audio.remove();
+            cleanup();
           };
 
           try {
@@ -501,7 +577,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
               new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
             ]);
           } catch (e) {
-            onReplaceAudioTrack(null);
+            cleanup();
+            await onReplaceAudioTrack(null);
             stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
             URL.revokeObjectURL(blobUrl);
             audio.remove();
@@ -600,7 +677,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     onSetMode, onSetLanguage, onSetColorMode, onToggleSnip, onToggleVideo,
     panelStates, distillerActions,
     editor, automergeState, distillerQueue, lobbyMetrics, isDebug, videoState,
-    lobbyName, participantCount,
+    onReplaceAudioTrack, lobbyName, participantCount,
   ]);
 
   useEffect(() => {

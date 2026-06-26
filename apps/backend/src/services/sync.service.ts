@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import * as Automerge from '@automerge/automerge';
-import { logger } from '@caroline/shared';
+import { logger, TranscriptionEvent } from '@caroline/shared';
 import { applyToolCall } from '@caroline/shared/node';
 import type { ToolCallArgs } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
@@ -12,6 +12,7 @@ interface SSEClient {
   userId: string;
   lobbyId: string;
   syncState: Automerge.SyncState;
+  __preSyncState?: Automerge.SyncState;
 }
 
 export interface DistillerToolCall {
@@ -26,10 +27,27 @@ export class SyncService {
   // Track dirty docs for debounced persistence
   private dirtyDocs: Set<string> = new Set();
   private persistInterval: NodeJS.Timeout;
+  // Per-lobby async lock to serialize concurrent doc mutations (distiller + client sync)
+  private lobbyLocks: Map<string, Promise<void>> = new Map();
 
   constructor(private automergeService: AutomergeService) {
     // Periodically persist dirty docs to PostgreSQL
     this.persistInterval = setInterval(() => this.persistDirtyDocs(), 30000);
+  }
+
+  /**
+   * Acquires an async lock for the given lobby, ensuring only one mutation
+   * operates on the lobby's doc at a time. Returns an unlock function.
+   * Prevents the read-modify-write race that would otherwise lose changes
+   * between concurrent applyDistillation and receiveUpdate calls.
+   */
+  private async acquireLock(lobbyId: string): Promise<() => void> {
+    const prev = this.lobbyLocks.get(lobbyId) || Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => { release = resolve; });
+    this.lobbyLocks.set(lobbyId, prev.then(() => next));
+    await prev;
+    return release;
   }
 
   /**
@@ -62,11 +80,11 @@ export class SyncService {
       syncState: Automerge.initSyncState(),
     };
 
+    // Initial sync — add to client set only after sync succeeds to prevent zombies
+    await this.sendSyncMessage(client);
+
     this.clients.add(client);
     logger.info('SSE client connected', { userId, lobbyId });
-
-    // Initial sync
-    await this.sendSyncMessage(client);
 
     return client;
   }
@@ -83,6 +101,8 @@ export class SyncService {
    * Receives a sync message from a client (via POST).
    */
   async receiveUpdate(lobbyId: string, userId: string, data: Uint8Array) {
+    const unlock = await this.acquireLock(lobbyId);
+    try {
     const doc = await this.getDoc(lobbyId);
 
     // Find the specific client's sync state to process the message
@@ -106,42 +126,58 @@ export class SyncService {
 
     // Broadcast the changes to other clients in the same lobby
     await this.broadcast(lobbyId);
+    } finally {
+      unlock();
+    }
   }
 
   private async broadcast(lobbyId: string) {
-    logger.debug('Broadcasting sync updates', { lobbyId });
+    let sent = 0;
+    let failed = 0;
     for (const client of this.clients) {
       if (client.lobbyId === lobbyId) {
-        await this.sendSyncMessage(client);
+        try {
+          await this.sendSyncMessage(client);
+          sent++;
+        } catch (error) {
+          failed++;
+          logger.warn('Broadcast failed for individual client — removing', {
+            lobbyId,
+            userId: client.userId,
+            error: { message: error instanceof Error ? error.message : String(error) },
+          });
+          this.removeClient(client);
+        }
       }
     }
+    logger.debug('Broadcast complete', { lobbyId, sent, failed, total: this.clients.size });
   }
 
   private async sendSyncMessage(client: SSEClient) {
     const doc = await this.getDoc(client.lobbyId);
-    const [newSyncState, syncMessage] = Automerge.generateSyncMessage(
-      doc,
-      client.syncState
-    );
-
-    client.syncState = newSyncState;
-
-    if (syncMessage) {
-      // Standard SSE format: data: <payload>\n\n
-      // Automerge messages are binary, so we base64 encode them for SSE text transport
+    let syncState = client.syncState;
+    while (true) {
+      const [newSyncState, syncMessage] = Automerge.generateSyncMessage(doc, syncState);
+      syncState = newSyncState;
+      if (!syncMessage) break;
       const base64 = Buffer.from(syncMessage).toString('base64');
       client.res.write(`data: ${base64}\n\n`);
-      logger.debug('Sent sync message to client', { 
+    }
+    client.syncState = syncState;
+
+    if (client.syncState !== client.__preSyncState) {
+      logger.debug('Sent sync messages to client', { 
         lobbyId: client.lobbyId, 
         userId: client.userId 
       });
     }
+    client.__preSyncState = client.syncState;
   }
 
   /**
    * Persists all dirty documents to the database.
    */
-  private async persistDirtyDocs() {
+  async persistDirtyDocs() {
     const lobbyIds = Array.from(this.dirtyDocs);
     this.dirtyDocs.clear();
 
@@ -160,9 +196,19 @@ export class SyncService {
   }
 
   /**
-   * Applies LLM-generated distillation updates to a document.
+   * Applies mutation tool calls to a document — single authority path for
+   * both the distiller and WebMCP/user-initiated mutations.
+   *
+   * @param source 'distiller' or 'webmcp' — tagged in audit log and metrics
    */
-  async applyDistillation(lobbyId: string, toolCalls: DistillerToolCall[]) {
+  async applyDistillation(
+    lobbyId: string,
+    toolCalls: DistillerToolCall[],
+    source: 'distiller' | 'webmcp' = 'distiller',
+  ) {
+    const { mutationsBySource } = await import('../metrics');
+    const unlock = await this.acquireLock(lobbyId);
+    try {
     const doc = await this.getDoc(lobbyId);
 
     const newDoc = Automerge.change(doc, (d) => {
@@ -177,11 +223,14 @@ export class SyncService {
     this.activeDocs.set(lobbyId, newDoc);
     this.dirtyDocs.add(lobbyId);
 
+    mutationsBySource.inc({ source, lobby_id: lobbyId }, toolCalls.length);
+
     const records = newDoc.whiteboard?.records ?? {};
     const validation = validateBridgeState(records);
     if (!validation.valid) {
       logger.warn('Bridge validation failed after distillation', {
         lobbyId,
+        source,
         errorCount: validation.errors.length,
         warningCount: validation.warnings.length,
         errors: validation.errors.map((e) => ({ shapeId: e.shapeId, code: e.code })),
@@ -189,22 +238,38 @@ export class SyncService {
     } else if (validation.warnings.length > 0) {
       logger.warn('Bridge validation warnings after distillation', {
         lobbyId,
+        source,
         warningCount: validation.warnings.length,
         warnings: validation.warnings.map((w) => ({ shapeId: w.shapeId, code: w.code })),
       });
     }
 
-    logger.info('Applied distillation updates', { lobbyId, callCount: toolCalls.length });
+    logger.info('Applied distillation updates', { lobbyId, callCount: toolCalls.length, source });
 
     // Broadcast the changes to all clients
     await this.broadcast(lobbyId);
+    } finally {
+      unlock();
+    }
   }
 
   /**
-   * Shutdown helper to clear interval.
+   * Shutdown helper: stops the persist interval, flushes all dirty docs.
+   * Returns the count of docs flushed for logging.
    */
-  shutdown() {
+  async shutdown(): Promise<number> {
     clearInterval(this.persistInterval);
+    const dirtyCount = this.dirtyDocs.size;
+    await this.persistDirtyDocs();
+    return dirtyCount;
+  }
+
+  /**
+   * Acquires the per-lobby lock for maintenance operations (e.g. compactMaster).
+   * Returns an unlock function. External callers must release the lock.
+   */
+  async acquireMaintenanceLock(lobbyId: string): Promise<() => void> {
+    return this.acquireLock(lobbyId);
   }
 
   /**
@@ -219,5 +284,60 @@ export class SyncService {
         logger.info('Kicked user from lobby', { lobbyId, userId });
       }
     }
+  }
+
+  broadcastEvent(lobbyId: string, event: string, data: unknown, excludeUserId?: string) {
+    let sent = 0;
+    let failed = 0;
+    for (const client of this.clients) {
+      if (client.lobbyId !== lobbyId) continue;
+      if (excludeUserId && client.userId === excludeUserId) continue;
+      try {
+        const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+        client.res.write(payload);
+        sent++;
+      } catch (error) {
+        failed++;
+        logger.warn('Named event broadcast failed for individual client — removing', {
+          lobbyId,
+          userId: client.userId,
+          event,
+          error: { message: error instanceof Error ? error.message : String(error) },
+        });
+        this.removeClient(client);
+      }
+    }
+    if (sent > 0 || failed > 0) {
+      logger.debug('Named event broadcast complete', { lobbyId, event, sent, failed });
+    }
+  }
+
+  broadcastUtterance(lobbyId: string, utterance: TranscriptionEvent) {
+    this.broadcastEvent(lobbyId, 'utterance', utterance);
+  }
+
+  broadcastPeerJoined(lobbyId: string, userId: string, displayName?: string) {
+    this.broadcastEvent(lobbyId, 'peer-joined', { userId, displayName });
+  }
+
+  broadcastPeerLeft(lobbyId: string, userId: string) {
+    this.broadcastEvent(lobbyId, 'peer-left', { userId });
+  }
+
+  broadcastPeerProducer(lobbyId: string, producerId: string, kind: string, userId: string, excludeUserId?: string) {
+    this.broadcastEvent(lobbyId, 'peer-producer', { producerId, kind, userId }, excludeUserId);
+  }
+
+  broadcastPeerProducerClosed(lobbyId: string, producerId: string, userId: string) {
+    this.broadcastEvent(lobbyId, 'peer-producer-closed', { producerId, userId });
+  }
+
+  broadcastWebrtcRenegotiate(lobbyId: string, correlation_id: string) {
+    this.broadcastEvent(lobbyId, 'webrtc:renegotiate', { correlation_id });
+  }
+
+  replayHistory(res: Response, history: unknown[]) {
+    const payload = `event: history\ndata: ${JSON.stringify(history)}\n\n`;
+    res.write(payload);
   }
 }

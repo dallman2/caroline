@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Documentation & Multi-Rig Readiness — Phase 3 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="3" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Documentation &amp; Multi-Rig Readiness</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 3.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Update Caroline's AGENTS.md to document Gas Town commands and workflows. Create reference documentation. Prove multi-rig capability by adding a second project rig. Run the docs toolchain to validate and regenerate indexes.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>AGENTS.md is the canonical instruction file for all agents working on Caroline — both Gas Town polecats and standalone OpenCode sessions. It must be updated to reflect the Gas Town workflow while keeping existing <code>pnpm</code> commands as fallback. The multi-rig POC validates the architecture choice: Gas Town at the machine level with multiple projects coexisting. The doc toolchain (<code>validate-docs.mjs</code>, <code>generate-index.mjs</code>, <code>check-doc-drift.mjs</code>) ensures all epic documentation is structurally valid and navigable.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Update AGENTS.md — add Gas Town section with commands and workflows</li>
+      <li>Keep existing pnpm commands as fallback</li>
+      <li>Add second rig: <code>gt rig add &lt;other-project&gt; &lt;repo-url&gt;</code></li>
+      <li>Test cross-rig isolation: sling beads to both rigs simultaneously</li>
+      <li>Run <code>node Docs/scripts/generate-index.mjs</code> to regenerate all indexes</li>
+      <li>Run <code>node Docs/scripts/validate-docs.mjs</code> to confirm validity</li>
+      <li>Run <code>node Docs/scripts/check-doc-drift.mjs</code> to verify file references</li>
+      <li>Document the pattern for adding new rigs</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Full AGENTS.md rewrite (only add Gastown section, don't restructure)</li>
+      <li>Creating directives/molecules for the second rig (just prove it works)</li>
+      <li>Cross-rig convoy coordination (not needed yet)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. AGENTS.md Update</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add Gastown section to AGENTS.md</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Add a new section "Gastown Dev Orchestration" with: (1) Commands — <code>gt sling</code>, <code>gt done</code>, <code>gt escalate</code>, <code>gt mayor attach</code>, <code>gt feed</code>. (2) Workflow — how a bead goes from sling → polecat → <code>gt done</code> → refinery → merge. (3) Molecules — how to invoke <code>bd cook</code> and <code>bd mol pour</code> for Caroline workflows. (4) Refinery — merge queue with lint/typecheck/test gates. Keep existing "No CI/CD" sentence but add "replaced by Gas Town refinery for main branch."</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Preserve existing pnpm commands</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Do not remove any existing <code>pnpm</code> command documentation. These remain as the underlying build layer that molecules wrap, and as fallback for human developers who prefer direct commands.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Update "No CI/CD" statement</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Update: "No CI/CD, no pre-commit hooks" → "The Gas Town refinery provides automated merge validation (lint, typecheck, test). No GitHub Actions CI."</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Multi-Rig Proof of Concept</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add second rig</strong>
+        <p><code>gt rig add &lt;other-project&gt; &lt;repo-url&gt;</code>. Use any existing repo in <code>~/antigrav_repos/</code> or <code>~/repos/</code> — doesn't need specific directives or molecules.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify Mayor sees both rigs</strong>
+        <p><code>gt rig list</code> shows both caroline and the new rig. <code>gt feed</code> displays both. Dashboard shows both.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Cross-Rig Isolation Test</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Simultaneous bead dispatch</strong>
+        <p>Sling one bead to caroline and one bead to the second rig simultaneously. Verify: (1) Each bead is dispatched to a polecat in the correct rig sandbox, (2) polecats don't interfere with each other, (3) Dolt databases are isolated per rig.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Docs Toolchain</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Run generate-index.mjs</strong>
+        <p><code>node Docs/scripts/generate-index.mjs</code> — regenerates <code>Docs/index.html</code> to include the new epic, all phase indexes, and ensures correct P/A/C counters. Verify the new epic appears in the root index table.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Run validate-docs.mjs</strong>
+        <p><code>node Docs/scripts/validate-docs.mjs</code> — validates HTML structure, <code>data-*</code> attributes, link integrity, CSS paths. Fix any errors.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Run check-doc-drift.mjs</strong>
+        <p><code>node Docs/scripts/check-doc-drift.mjs</code> — cross-references <code>data-files</code> paths against filesystem. Fix any broken references.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Multi-Rig Documentation</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Update gastown-setup.html</strong>
+        <data data-files="Docs/references/gastown-setup.html"></data>
+        <p>Update the reference doc with the multi-rig pattern confirmed in this sprint: clone strategy, per-rig directives/molecules, cross-rig isolation notes. Add a "Adding New Rigs" checklist.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Agent instructions</td><td>Markdown — AGENTS.md</td></tr>
+      <tr><td>Doc toolchain</td><td>Node.js ESM scripts in <code>Docs/scripts/</code></td></tr>
+      <tr><td>Doc validation</td><td>linkedom (DOM parsing) + custom validation logic</td></tr>
+      <tr><td>Doc generation</td><td><code>generate-index.mjs</code> — regenerates all index.html files</td></tr>
+      <tr><td>Drift detection</td><td><code>check-doc-drift.mjs</code> — fs cross-reference</td></tr>
+      <tr><td>Gas Town CLI</td><td><code>gt rig add</code>, <code>gt rig list</code>, <code>gt sling</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>AGENTS.md has a "Gastown Dev Orchestration" section</span><code>grep -n "Gastown" AGENTS.md</code></li>
+    <li><input type="checkbox"><span>Existing pnpm commands are preserved</span><code>grep "pnpm build" AGENTS.md</code></li>
+    <li><input type="checkbox"><span>Second rig added and visible in <code>gt rig list</code></span></li>
+    <li><input type="checkbox"><span>Simultaneous beads to different rigs don't interfere</span></li>
+    <li><input type="checkbox"><span><code>validate-docs.mjs</code> passes</span><code>node Docs/scripts/validate-docs.mjs</code></li>
+    <li><input type="checkbox"><span><code>generate-index.mjs</code> includes new epic in root index</span><code>node Docs/scripts/generate-index.mjs</code></li>
+    <li><input type="checkbox"><span><code>check-doc-drift.mjs</code> reports zero drift</span><code>node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span>Caroline's pnpm gate: <code>pnpm lint &amp;&amp; pnpm typecheck</code> passes</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Documentation &amp; Multi-Rig Readiness</span>
+</nav>
+
+</article>
+
+</body>
+</html>

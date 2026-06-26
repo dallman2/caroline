@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Arrow Lifecycle Fixes — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Arrow Lifecycle Fixes</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0 (Serializer Topology Visibility)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Close three lifecycle gaps in arrow management: (1) <code>update_shape</code> cannot modify arrow geometry or bindings, (2) <code>delete_shape</code> on an arrow leaves orphaned binding records, and (3) LLM-emitted <code>fromId</code>/<code>toId</code> values with a <code>"shape:"</code> prefix create doubly-prefixed broken references.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The <code>DistillerUpdateAction</code> schema (<code>DistillerShapeSchema.ts:96-105</code>) only supports <code>text</code>, <code>x</code>, <code>y</code>, and <code>color</code> — it cannot modify <code>x1/y1/x2/y2</code> endpoints or <code>fromId</code>/<code>toId</code> bindings. This means once an arrow is created, its connections are immutable. The LLM cannot reroute an arrow to a different shape or reposition its endpoints.</p>
+  <p>The <code>delete_shape</code> handler (<code>index.ts:178-183</code>) only deletes <code>doc.records[id]</code> (the shape record). It does not clean up the associated <code>binding:{id}:start</code> and <code>binding:{id}:end</code> records. These become orphaned binding records that tldraw may interpret as dangling connections. The bridge validator (<code>validator.ts:129-142</code>) detects these orphans but only repairs them during validation passes, not at deletion time.</p>
+  <p>The coercion layer (<code>coerce.ts:30-32</code>) handles <code>"null"</code> → <code>null</code> for <code>fromId</code>/<code>toId</code>, but does not strip the <code>"shape:"</code> prefix. If the LLM emits <code>fromId: "shape:some-id"</code>, the factory (<code>arrow.ts:60</code>) prefixes it again to <code>"shape:shape:some-id"</code> — a broken binding reference.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Extend update_shape to support arrow fields</strong> — Add <code>x1</code>, <code>y1</code>, <code>x2</code>, <code>y2</code>, <code>fromId</code>, and <code>toId</code> as optional fields in both the <code>DistillerUpdateAction</code> Zod schema and the OpenAPI tool definition in <code>factories/schemas.ts</code>.</li>
+      <li><strong>Update applyToolCall for arrow update routing</strong> — In the <code>update_shape</code> case of <code>applyToolCall()</code>, when the target shape <code>type === 'arrow'</code>, apply <code>x1/y1/x2/y2</code> to the <code>props.start</code>/<code>props.end</code> relative coordinates (accounting for <code>x/y</code> offset). For <code>fromId</code>/<code>toId</code>, create or replace the corresponding binding records.</li>
+      <li><strong>Clean up binding records on arrow delete</strong> — When deleting a shape of type <code>arrow</code>, also delete <code>binding:{shapeId}:start</code> and <code>binding:{shapeId}:end</code> from <code>doc.records</code>.</li>
+      <li><strong>Strip "shape:" prefix from fromId/toId in coercion</strong> — In <code>coerceValue()</code>, if <code>key</code> is <code>fromId</code> or <code>toId</code> and the value is a string starting with <code>"shape:"</code>, strip the prefix and add a coercion warning.</li>
+      <li><strong>Add tests for all three fixes</strong> — Unit tests in the shared package covering: update_shape on an arrow changes endpoints, update_shape on an arrow changes bindings, delete_shape on an arrow removes binding records, coerce strips "shape:" prefix.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Edge-relative anchor calculations — handled in Sprint 2.</li>
+      <li>Adding <code>fromId</code>/<code>toId</code> support to line shapes — lines remain binding-free for now.</li>
+      <li>Connector shape type (tldraw's dedicated connector) — only arrow type is in scope.</li>
+      <li>Serializer topology changes — handled in Sprint 0.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Update Schema &amp; Tool Definition</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add arrow-specific fields to DistillerUpdateAction schema</strong>
+        <data data-files="packages/shared/src/distiller/DistillerShapeSchema.ts"></data>
+        <p>Extend the <code>update</code> object in <code>DistillerUpdateAction</code> to include optional <code>x1: z.number()</code>, <code>y1: z.number()</code>, <code>x2: z.number()</code>, <code>y2: z.number()</code>, <code>fromId: z.string().nullable()</code>, and <code>toId: z.string().nullable()</code>. Update the <code>DistillerUpdateActionType</code> export accordingly.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add arrow fields to WHITEBOARD_FACTORY_TOOLS update_shape definition</strong>
+        <data data-files="packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>In the <code>update_shape</code> function definition's <code>parameters.properties.update.properties</code>, add <code>x1</code>, <code>y1</code>, <code>x2</code>, <code>y2</code> (number, for arrows and lines), <code>fromId</code> and <code>toId</code> (string, nullable, for arrows). Add descriptions: "Start X endpoint. ONLY for arrows and lines." etc.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. applyToolCall Handler Updates</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Handle arrow endpoint and binding updates in applyToolCall</strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>In the <code>update_shape</code> case (line 154-176), after the existing text/color/x/y logic, add handling for arrow shapes: if <code>existing.type === 'arrow'</code> and any of <code>x1/y1/x2/y2</code> are provided, recompute <code>props.start</code> and <code>props.end</code> relative to the shape's bounding box (subtract <code>existing.x</code>/<code>existing.y</code>) and update the bounding box if needed. If <code>fromId</code> or <code>toId</code> is provided, create or replace the corresponding <code>binding:{shapeId}:start</code> / <code>binding:{shapeId}:end</code> record. If <code>fromId</code> is <code>null</code>, delete the start binding; if <code>toId</code> is <code>null</code>, delete the end binding.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Delete Cleanup &amp; Coercion Fix</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Delete binding records when an arrow is deleted</strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>In the <code>delete_shape</code> case (line 178-183), after looking up <code>existing = doc.records[id]</code>, check if <code>existing.type === 'arrow'</code>. If so, also delete <code>binding:{shapeId}:start</code> and <code>binding:{shapeId}:end</code> from <code>doc.records</code>. Log a debug message when orphaned bindings are cleaned up. The existing <code>delete doc.records[id]</code> remains unchanged for the shape record itself.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Strip "shape:" prefix from fromId/toId during coercion</strong>
+        <data data-files="packages/shared/src/distiller/coerce.ts"></data>
+        <p>Add <code>fromId</code> and <code>toId</code> to a new <code>PREFIX_STRIP_FIELDS</code> set. In <code>coerceValue()</code>, if the key is in that set and the value is a string starting with <code>"shape:"</code>, strip the prefix and add a coercion warning with <code>reason: 'strip_prefix'</code>. Extend the <code>CoercionReason</code> type to include <code>'strip_prefix'</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Tests</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Write unit tests for arrow update, delete, and coercion</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts,packages/shared/src/distiller/coerce.test.ts"></data>
+        <p>Add tests in <code>index.test.ts</code>: (a) update_shape on arrow changes x1/y1/x2/y2 and recomputes props.start/props.end, (b) update_shape on arrow sets fromId and creates binding record, (c) update_shape on arrow sets fromId: null and deletes binding record, (d) update_shape on arrow sets toId and creates binding record, (e) delete_shape on arrow removes both binding records, (f) delete_shape on non-arrow shape does not remove unrelated bindings. Add tests in <code>coerce.test.ts</code>: (g) fromId "shape:abc" → "abc" with warning, (h) toId "shape:xyz" → "xyz" with warning, (i) fromId with no prefix passes through unchanged.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Schema</td><td>Zod (DistillerShapeSchema.ts, factories/schemas.ts)</td></tr>
+      <tr><td>Tool executor</td><td>TypeScript (packages/shared/src/distiller/index.ts)</td></tr>
+      <tr><td>Coercion</td><td>TypeScript (packages/shared/src/distiller/coerce.ts)</td></tr>
+      <tr><td>Tests</td><td>Vitest (packages/shared/src/distiller/*.test.ts)</td></tr>
+      <tr><td>Types</td><td>DistillerUpdateActionType, ToolCallArgs from @caroline/shared</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors (new fields must be correctly typed)</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All new unit tests pass (update, delete, coercion)</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Existing distiller tests still pass (no regression)</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero warnings</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Arrow Lifecycle Fixes</span>
+</nav>
+
+</article>
+
+</body>
+</html>

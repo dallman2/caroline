@@ -7,11 +7,18 @@ export interface HistoricalSnapshot {
   snapshot: string; // Base64
 }
 
+export type MaintenanceLockProvider = (lobbyId: string) => Promise<() => void>;
+
 export class AutomergeService {
   private lobbyRepo: LobbyRepository;
+  private maintenanceLockProvider?: MaintenanceLockProvider;
 
-  constructor(lobbyRepo?: LobbyRepository) {
+  constructor(
+    lobbyRepo?: LobbyRepository,
+    maintenanceLockProvider?: MaintenanceLockProvider
+  ) {
     this.lobbyRepo = lobbyRepo || new LobbyRepository();
+    this.maintenanceLockProvider = maintenanceLockProvider;
   }
 
   /**
@@ -64,20 +71,29 @@ export class AutomergeService {
   /**
    * Periodically squash the 'master' doc to bound join times.
    * Conceptually, this keeps the 'live' history within the 48h performance window.
+   * Acquires the maintenance lock if available to serialize against concurrent persistDirtyDocs.
    */
   async compactMaster(lobbyId: string): Promise<void> {
-    const lobby = await this.lobbyRepo.findById(lobbyId);
-    if (!lobby || !lobby.automergeSnapshot) return;
+    const unlock = this.maintenanceLockProvider
+      ? await this.maintenanceLockProvider(lobbyId)
+      : undefined;
 
-    const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
-    const doc = Automerge.load(binary);
-    
-    // Automerge.save() squashes the change log into a single snapshot
-    const squashed = Automerge.save(doc);
-    const base64 = Buffer.from(squashed).toString('base64');
+    try {
+      const lobby = await this.lobbyRepo.findById(lobbyId);
+      if (!lobby || !lobby.automergeSnapshot) return;
 
-    await this.lobbyRepo.update(lobbyId, { automergeSnapshot: base64 });
-    logger.info('Compacted master Automerge document', { lobbyId });
+      const binary = Buffer.from(lobby.automergeSnapshot, 'base64');
+      const doc = Automerge.load(binary);
+      
+      // Automerge.save() squashes the change log into a single snapshot
+      const squashed = Automerge.save(doc);
+      const base64 = Buffer.from(squashed).toString('base64');
+
+      await this.lobbyRepo.update(lobbyId, { automergeSnapshot: base64 });
+      logger.info('Compacted master Automerge document', { lobbyId });
+    } finally {
+      if (unlock) unlock();
+    }
   }
 
   /**
@@ -125,5 +141,13 @@ export class AutomergeService {
         logger.error('Maintenance loop failed', { error: error as Error });
       }
     }, 24 * 60 * 60 * 1000);
+  }
+
+  /**
+   * Sets a lock provider for serializing maintenance ops against concurrent mutations.
+   * Wired after SyncService is constructed (which depends on AutomergeService).
+   */
+  setMaintenanceLockProvider(provider: MaintenanceLockProvider): void {
+    this.maintenanceLockProvider = provider;
   }
 }

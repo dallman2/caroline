@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Edge-Relative Binding Anchors — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Edge-Relative Binding Anchors</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1 (Arrow Lifecycle Fixes)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the distiller's fixed center-anchor binding calculation with edge-relative anchor computation, so arrow endpoints snap to the nearest point on the target shape's perimeter rather than its geometric center.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The <code>createArrowShape()</code> factory (<code>arrow.ts:62-67,80-85</code>) hardcodes <code>normalizedAnchor: { x: 0.5, y: 0.5 }</code> with <code>isExact: false</code> and <code>isPrecise: false</code> for every binding, regardless of the arrow endpoint's actual position relative to the target shape. This causes arrows to snap to the center of shapes rather than to the nearest edge point — a visually incorrect and confusing result.</p>
+  <p>The tldraw-agent package (<code>packages/shared/src/tldraw-agent/format/convertFocusedShapeToTldrawShape.ts</code>) contains a <code>calculateArrowBindingAnchor()</code> function that computes proper edge-relative normalized anchors based on the target shape's bounding box and the arrow endpoint's position. This sprint adapts that logic for the distiller factory. The calculation requires the target shape's bounding box and the global endpoint coordinates to compute a <code>normalizedAnchor</code> clamped to the nearest edge, with <code>isPrecise: true</code>.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Extract or adapt anchor calculation logic</strong> — Pull the core anchor math from the tldraw-agent package (or implement an equivalent) into a shared canvas utility. Keep it in the <code>packages/shared/src/canvas/</code> directory for reuse.</li>
+      <li><strong>Integrate into the arrow factory</strong> — In <code>createArrowShape()</code>, when creating binding records for <code>fromId</code> and <code>toId</code>, look up the target shape's bounding box from the whiteboard state and call the anchor calculator to determine <code>normalizedAnchor</code>. Fall back to center anchor if the target shape or its bounds cannot be resolved.</li>
+      <li><strong>Set isPrecise: true</strong> — When the anchor is calculated from actual geometry, mark bindings as precise so tldraw renders arrows correctly at the computed edge points.</li>
+      <li><strong>Add anchor calculation tests</strong> — Unit tests verifying anchors are computed at correct edge positions for various arrow endpoint placements relative to target shapes.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Dynamic anchor recalculation during <code>update_shape</code> — handled by Sprint 1's binding update logic with center anchors; edge recalculation on update is deferred.</li>
+      <li>Connector shape type — only arrow type anchors are in scope.</li>
+      <li>Line shape binding support — lines remain binding-free.</li>
+      <li>Serializer topology changes — handled in Sprint 0.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Anchor Calculation Utility</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Implement calculateArrowBindingAnchor in shared canvas utilities</strong>
+        <data data-files="packages/shared/src/canvas/anchor.ts"></data>
+        <p>Create <code>packages/shared/src/canvas/anchor.ts</code> with a function <code>calculateArrowBindingAnchor(targetBounds: Bounds, arrowEndpoint: Point): { x: number; y: number }</code>. Given the target shape's bounding box (x, y, w, h) and the arrow endpoint's global position, compute the normalized anchor on the shape's perimeter where the line from the shape center to the endpoint intersects the bounding box edge. Clamp values to [0, 1] range. Export the function and its type signatures. The math: intersect the ray from shape center → endpoint with the shape's rectangle edges; pick the intersection point on the perimeter; normalize to [0,1] within the shape's local space.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Write unit tests for anchor calculation</strong>
+        <data data-files="packages/shared/src/canvas/anchor.test.ts"></data>
+        <p>Test cases: (a) endpoint directly above shape center → anchor at top center {0.5, 0}, (b) endpoint to the right → anchor at right center {1, 0.5}, (c) endpoint diagonally above-right → anchor somewhere on top or right edge, (d) endpoint inside the shape bounds → anchor at center fallback {0.5, 0.5}, (e) zero-size shape (w=0, h=0) → graceful fallback. Test with various shape sizes (200x100 rectangle, 300x50 ellipse-approximated).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Factory Integration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Integrate edge anchors into createArrowShape</strong>
+        <data data-files="packages/shared/src/distiller/factories/arrow.ts"></data>
+        <p>Modify <code>createArrowShape()</code> to accept an optional <code>shapes</code> parameter (or pass the full <code>records</code> map) so it can look up target shape bounds. When creating a binding record for <code>fromId</code>, resolve the target shape (<code>toId</code> field of the binding = <code>shape:fromId</code>), compute its bounding box (<code>x, y, w, h</code> or derive from <code>props.w</code>/<code>props.h</code>), and call <code>calculateArrowBindingAnchor(bounds, { x: x1, y: y1 })</code>. Similarly for <code>toId</code> with endpoint <code>{ x: x2, y: y2 }</code>. Set <code>isExact: true</code> when a computed anchor is used. Fallback to center {0.5, 0.5} if the target shape cannot be found or has no computable bounds.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Pass shape context from applyToolCall to createArrowShape</strong>
+        <data data-files="packages/shared/src/distiller/index.ts,packages/shared/src/distiller/factories/index.ts"></data>
+        <p>Update the <code>createShape()</code> factory dispatcher and <code>FactoryOutput</code> type to accept the full <code>doc.records</code> map (or a bounds lookup). In <code>applyToolCall()</code>, pass <code>doc.records</code> when calling <code>createShape(shape, doc.records)</code>. Update the <code>createArrowShape()</code> signature accordingly. Update all other factory shape functions to accept the new parameter (they ignore it).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Update existing arrow factory tests for edge anchors</strong>
+        <data data-files="packages/shared/src/distiller/factories/arrow.test.ts"></data>
+        <p>Add tests: (a) arrow with fromId computes non-center anchor when target shape exists, (b) arrow with missing fromId target shape falls back to center anchor, (c) binding record has isExact: true when edge anchor is computed, (d) binding record has isExact: false when fallback center anchor is used. Verify anchor values are within [0,1] range.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Anchor math</td><td>TypeScript (packages/shared/src/canvas/anchor.ts)</td></tr>
+      <tr><td>Arrow factory</td><td>TypeScript (packages/shared/src/distiller/factories/arrow.ts)</td></tr>
+      <tr><td>Factory dispatcher</td><td>TypeScript (packages/shared/src/distiller/factories/index.ts)</td></tr>
+      <tr><td>Tool executor</td><td>TypeScript (packages/shared/src/distiller/index.ts)</td></tr>
+      <tr><td>Tests</td><td>Vitest (packages/shared/src/canvas/anchor.test.ts, arrow.test.ts)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Anchor calculation unit tests pass (all edge cases)</span>
+      <code>pnpm --filter @caroline/shared test --run canvas/anchor</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Arrow factory tests pass (edge anchors computed correctly)</span>
+      <code>pnpm --filter @caroline/shared test --run arrow</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Existing distiller and arrow tests still pass (no regression)</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Visual verification: arrows connect to shape edges, not centers</span>
+      <code>pnpm dev</code> (manual inspection in browser with a distiller creating arrows)
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Edge-Relative Binding Anchors</span>
+</nav>
+
+</article>
+
+</body>
+</html>

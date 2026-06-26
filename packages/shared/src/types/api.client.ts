@@ -77,7 +77,11 @@ export function createApiClient(config: ApiClientConfig = {}) {
     // 5. Handle errors
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
+      const error = Object.assign(
+        new Error(errorData.error || `HTTP error! status: ${response.status}`),
+        { status: response.status }
+      );
+      throw error;
     }
 
     // 6. Handle empty response (204 No Content) — no-unsafe-return boundary

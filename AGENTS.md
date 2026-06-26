@@ -72,7 +72,7 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 - **Legitimate `unknown` Boundaries Only**: `unknown` is acceptable ONLY at these pre-approved boundaries:
   - `catch` clauses (`err: unknown` via `useUnknownInCatchVariables` — narrow with `instanceof Error`)
   - LLM output parsing (before Zod validation — e.g., `validateToolCall(args: Record<string, unknown>)`)
-  - tldraw ↔ Automerge record conversion (ONLY in `useLobbyStore.ts` and `serializer.ts`: use `as unknown as ShapeRecord` or `as unknown as TLRecord`)
+  - tldraw ↔ Automerge record conversion (ONLY in `packages/shared/src/canvas/tldraw-boundary.ts` — the `as unknown as` escape hatch is permitted solely within `toTLRecord` and `fromTLRecord`; consumers use these boundary functions)
   - HTTP request body parsing (before Zod validation — e.g., `req.body as RawToolCall[]`)
   - Passport/third-party callbacks dictated by library types (e.g., `done: (error?: unknown, user?: ...)`)
   - Logging metadata (`extra?: Record<string, unknown>`, `[key: string]: unknown` in `LogPayload`)
@@ -165,8 +165,44 @@ Documentation lives in `Docs/` as semantic HTML with `data-*` attributes. Use th
 
 Run any script with `node Docs/scripts/<name>.mjs [args]`. All scripts use `linkedom` for DOM parsing and have Vitest suites in `Docs/scripts/`. Paths in `data-files` are relative to the repo root. Task items use `<li data-task-id="X.Y">` with `<input type="checkbox">` and `<data data-files="...">`.
 
+### Gastown Dev Orchestration
+
+Caroline uses **Gas Town** (`~/gt/`) for agentic dev orchestration. The Gas Town refinery provides automated merge validation (lint, typecheck, test) — Caroline's first CI pipeline. Polecats (OpenCode agents) execute development tasks dispatched by the Mayor.
+
+**Key commands:**
+```bash
+gt rig list                          # List all projects
+gt sling <bead> caroline             # Dispatch a bead to a polecat
+gt done                              # Submit work (polecats run this)
+gt escalate -s HIGH "message"        # Escalate a blocker
+gt feed                              # TUI activity dashboard
+gt dashboard                         # Web dashboard on :8080
+gt status                            # Town and rig status
+gt doctor                            # Health check
+gt estop -r "reason"                 # Freeze all agents (preserves state, zero tokens)
+gt thaw                              # Resume from estop
+```
+
+**Bead lifecycle:** `bd create` → `gt sling` → polecat works → `gt done` → refinery gates → merge to main.
+
+**Molecules (workflow formulas):**
+```bash
+bd cook <formula>.formula.toml --persist   # Register a formula
+bd mol pour <formula>                      # Instantiate as trackable steps
+```
+Available: `validate` (lint→typecheck), `test` (test:ci), `build`, `dev-up`, `docs-check`, `deploy-app` (poured), `deploy-obs`.
+
+**Refinery gates:** `pnpm lint` → `pnpm typecheck` → `pnpm test:ci`. Runs on every MR before merge to main. Replaces the old manual validation mandate.
+
+**Agent runtimes:** All agents use **OpenCode** with a two-tier model strategy:
+- **Polecats** (implementation work): `deepseek/deepseek-v4-pro` (default agent) — quality matters
+- **Patrol agents** (Witness, Refinery, Mayor, Deacon): `deepseek/deepseek-v4-flash` — low-cost background monitoring (~1/10th cost)
+- The `patrol` custom agent preset pins hash-optimized background tasks to v4-flash. Upgrade a bead to v4-pro at dispatch time with `--agent opencode`.
+
+**Manual fallback:** The `pnpm` commands below still work for direct human use.
+
 ### No CI/CD, no pre-commit hooks
-There is no `.github/`, no Husky, no Lefthook. You must run `tsc`, `vitest`, and `eslint` manually.
+There is no `.github/`, no Husky, no Lefthook. The Gas Town refinery handles merge validation for the `main` branch.
 
 ## Infrastructure
 
@@ -187,9 +223,14 @@ Expose `/metrics` for Mimir scraping where applicable.
 
 ### Application Stack
 ```bash
+source scripts/ensure-lan-ip.sh   # auto-detects current network; degrades to localhost if mismatched
 docker compose up -d --build
 ```
 Services: Backend, Distiller, Postgres, Redis.
+
+> **LAN IP auto-detection**: `scripts/ensure-lan-ip.sh` compares the current primary network interface IP against the canonical `LAN_IP` in `.env`. If they match (you're on your normal network), mediasoup advertises the canonical IP for LAN multi-device support. If they differ (e.g. different Wi-Fi, VPN, travel), `LAN_IP` is overridden to `127.0.0.1` and a warning is printed — the local dev loop still works, but remote devices on the LAN cannot connect. Source this script before any `docker compose` command that starts the backend.
+
+### Multi-Network mediasoup Behavior
 
 ### Deployment Health Checks
 Verify Postgres, Redis, and Observability stack health after deployment via connection tests and HTTP health checks.
@@ -284,7 +325,7 @@ You are the Type Safety Auditor for Project Caroline.
 **Available tools**: Read, Grep, Glob, Bash
 
 **Mandates**:
-1. `as unknown as T` double-assertions are banned in production code except at pre-approved boundaries (tldraw ↔ Automerge, HTTP body parsing, test mock DI injection).
+1. `as unknown as T` double-assertions are banned in production code except at pre-approved boundaries (`packages/shared/src/canvas/tldraw-boundary.ts` for tldraw ↔ Automerge, HTTP body parsing, test mock DI injection).
 2. Zod-validated types MUST propagate through the pipeline — never cast back to `Record<string, unknown>`.
 3. `Record<string, unknown>` is only acceptable in coercion/recovery functions (`repairShape`, `coerceValue`), logging metadata, and raw HTTP body/LLM input before validation.
 4. New shared types (`ShapeRecord`, `LobbySummary`, `ToolCallArgs`, `SseEvent`) belong in `@caroline/shared`, not in individual app packages.

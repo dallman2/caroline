@@ -119,6 +119,8 @@ services:
       service_name: "caroline-web"
     environment:
       - RELAY_HOST=${LAN_IP:-localhost}
+    volumes:
+      - ./apps/web/public/test-assets:/usr/share/nginx/html/test-assets:ro
     depends_on:
       - backend
     networks:

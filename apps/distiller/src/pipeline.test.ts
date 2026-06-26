@@ -36,15 +36,20 @@ describe('Distiller Pipeline Sub-Functions', () => {
   });
 
   describe('fetchLobbyBuffer', () => {
-    it('reads entries from a Redis stream and parses them', async () => {
+    it('reads entries via XREADGROUP and parses them', async () => {
       const mockRedis = {
-        xrange: vi.fn().mockResolvedValue([
-          ['1-0', ['userId', 'user-a', 'type', 'transcript', 'content', 'hello', 'timestamp', '1']],
-          ['2-0', ['userId', 'user-b', 'type', 'transcript', 'content', 'world', 'timestamp', '2']],
+        xreadgroup: vi.fn().mockResolvedValue([
+          [
+            'lobby:test-lobby:stream',
+            [
+              ['1-0', ['userId', 'user-a', 'type', 'transcript', 'content', 'hello', 'timestamp', '1']],
+              ['2-0', ['userId', 'user-b', 'type', 'transcript', 'content', 'world', 'timestamp', '2']],
+            ],
+          ],
         ]),
       };
 
-      const buffer = await fetchLobbyBuffer(mockRedis as any, 'test-lobby', '0', 600000);
+      const buffer = await fetchLobbyBuffer(mockRedis as any, 'test-lobby');
       expect(buffer).toHaveLength(2);
       expect(buffer[0]!.id).toBe('1-0');
       expect(buffer[0]!.userId).toBe('user-a');
@@ -53,25 +58,27 @@ describe('Distiller Pipeline Sub-Functions', () => {
       expect(buffer[1]!.userId).toBe('user-b');
       expect(buffer[1]!.content).toBe('world');
 
-      expect(mockRedis.xrange).toHaveBeenCalledWith(
-        'lobby:test-lobby:stream',
-        '(0',
-        '+'
+      expect(mockRedis.xreadgroup).toHaveBeenCalledWith(
+        'GROUP', 'distiller', expect.any(String),
+        'COUNT', 100,
+        'BLOCK', 5000,
+        'STREAMS', 'lobby:test-lobby:stream', '>'
       );
     });
 
-    it('returns empty buffer when xrange returns no entries', async () => {
+    it('returns empty buffer when xreadgroup returns empty', async () => {
       const mockRedis = {
-        xrange: vi.fn().mockResolvedValue([]),
+        xreadgroup: vi.fn().mockResolvedValue(null),
       };
 
-      const buffer = await fetchLobbyBuffer(mockRedis as any, 'test-lobby', 'some-id', 600000);
+      const buffer = await fetchLobbyBuffer(mockRedis as any, 'test-lobby');
       expect(buffer).toHaveLength(0);
 
-      expect(mockRedis.xrange).toHaveBeenCalledWith(
-        'lobby:test-lobby:stream',
-        '(some-id',
-        '+'
+      expect(mockRedis.xreadgroup).toHaveBeenCalledWith(
+        'GROUP', 'distiller', expect.any(String),
+        'COUNT', 100,
+        'BLOCK', 5000,
+        'STREAMS', 'lobby:test-lobby:stream', '>'
       );
     });
   });

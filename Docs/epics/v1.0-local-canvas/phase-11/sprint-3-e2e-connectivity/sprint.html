@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: End-to-End Connectivity Validation — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="3" data-status="planned">
+
+<header>
+  <h1>Sprint 3: End-to-End Connectivity Validation</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 2 (Edge-Relative Binding Anchors)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Validate the full arrow lifecycle end-to-end — from serializer visibility through LLM invocation through factory creation to Automerge commit and bridge propagation — ensuring arrows, bindings, and connections survive every layer of the pipeline without corruption, duplication, or orphaned records.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The arrow pipeline spans 6 layers: serializer → LLM prompt → tool validation → coercion → factory → Automerge doc → bridge → tldraw. Individual unit tests exist for each layer (arrow factory, coercion, validator), but there is no test that exercises the full chain — creating an arrow with bindings, verifying it appears in serialized output, updating the arrow to reroute a connection, deleting the arrow and confirming all 3 records are cleaned up.</p>
+  <p>Without E2E validation, regressions in any layer can silently break arrow functionality. For example, a change to the bridge validator could start stripping binding records, a serializer change could hide existing connections from the LLM, or a coercion change could break <code>fromId</code>/<code>toId</code> normalization.</p>
+  <p>This sprint also runs the end-poem stress test rubric with arrow metrics to measure whether the serialization and lifecycle fixes from Sprints 0-2 improve the distiller's arrow creation behavior in realistic conversation scenarios.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Full pipeline integration test</strong> — Test <code>applyToolCall</code> → verify Automerge records (arrow shape + 2 binding records) → verify <code>serializeWhiteboard</code> shows A → B format → verify <code>validateBridgeState</code> accepts → verify <code>applyToolCall</code> for update reroutes → verify <code>applyToolCall</code> for delete cleans up all 3 records.</li>
+      <li><strong>Multi-arrow topology test</strong> — Create 3 shapes + 2 arrows connecting them (A→B→C chain), verify all bindings reference correct target shapes, verify serialized output shows the full chain.</li>
+      <li><strong>Orphan detection test after delete</strong> — Create arrow, delete it, verify <code>binding:{id}:start</code> and <code>binding:{id}:end</code> are both absent from <code>doc.records</code>.</li>
+      <li><strong>End-poem stress test with arrow metrics</strong> — Run the existing end-poem playbook and track arrow count, binding integrity, and connection topology as rubric dimensions. Compare against Phase 10 baseline (0 arrows) to quantify improvement.</li>
+      <li><strong>Bridge validator regression test</strong> — Verify the bridge validator does not strip or corrupt legitimate arrow bindings. Test that orphaned bindings are correctly detected and repaired.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Visual E2E tests via Playwright — only programmatic pipeline tests.</li>
+      <li>Performance benchmarks for arrow creation at scale (10+ arrows).</li>
+      <li>Connector shape type validation — only arrow type.</li>
+      <li>Future arrow features (curved arrows, arrowhead customization, line binding).</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Core Pipeline Integration Tests</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Write full arrow lifecycle integration test</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts"></data>
+        <p>Add a new describe block "Arrow lifecycle E2E" in <code>index.test.ts</code>. Test sequence: (a) create shape A (text), create shape B (rectangle), (b) create arrow X with <code>fromId: A, toId: B</code>, (c) assert <code>doc.records["shape:X"]</code> exists with type arrow, (d) assert <code>doc.records["binding:X:start"]</code> exists with <code>toId: "shape:A"</code>, (e) assert <code>doc.records["binding:X:end"]</code> exists with <code>toId: "shape:B"</code>, (f) update arrow X to reroute <code>toId: C</code> (after creating shape C), (g) assert binding X:end now points to shape:C, (h) delete arrow X, (i) assert <code>doc.records["shape:X"]</code> is deleted, (j) assert <code>doc.records["binding:X:start"]</code> and <code>binding:X:end</code> are both deleted.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Write multi-arrow chain topology test</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts"></data>
+        <p>Create 3 shapes (S1 text, S2 rectangle, S3 ellipse). Create arrow A1 (S1→S2). Create arrow A2 (S2→S3). Assert <code>binding:A1:end.toId === "shape:S2"</code> and <code>binding:A2:start.toId === "shape:S2"</code>. Verify both arrows' bindings are correctly keyed. Verify S2 has two bindings targeting it (one start, one end).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Serializer + Bridge Pipeline Tests</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Test serializer output includes arrow connections</strong>
+        <data data-files="apps/distiller/src/serializer.test.ts"></data>
+        <p>Build a <code>WhiteboardDoc</code> with: 2 text shapes + 1 arrow shape + 2 binding records. Call <code>serializeWhiteboard(doc)</code>. Assert the output contains something like <code>"arrow: shapeA → shapeB ("causes")</code> or equivalent directional format. Verify the serialized output does NOT contain <code>"shape:"</code> prefix on IDs. Verify unconnected arrows show as "unconnected".</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Test bridge validator accepts legitimate arrow bindings</strong>
+        <data data-files="packages/shared/src/canvas/validator.test.ts"></data>
+        <p>Add test: pass a valid Automerge doc with 1 arrow shape + 2 correct binding records through <code>validateBridgeState</code>. Assert the validation passes (no errors). Assert the binding records are not modified or stripped.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Test bridge validator detects and repairs orphaned bindings</strong>
+        <data data-files="packages/shared/src/canvas/validator.test.ts"></data>
+        <p>Add test: pass a doc with a binding record that references a non-existent shape (<code>toId</code> points to deleted shape). Assert the bridge validator detects the orphan. Assert it repairs by clearing the <code>startType</code>/<code>startBoundShapeId</code> or <code>endType</code>/<code>endBoundShapeId</code> props as appropriate.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. End-Poem Stress Test with Arrow Metrics</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Add arrow metrics to the end-poem verification script</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Extend the verification script to count: (a) total arrow shapes created, (b) arrows with both start and end bindings (fully connected), (c) arrows with only one binding (partially connected), (d) arrows with no bindings (unconnected), (e) orphaned binding records (bindings without a shape record). Add these to the rubric output. Set target: ≥ 3 arrows with ≥ 50% fully connected.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Run end-poem stress test with new distiller code</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>After Sprints 0-2 are complete, redeploy the distiller and run the short-mode end-poem playbook. Verify arrow count improves from the Phase 10 baseline of 0 arrows. Record the new metrics (arrow count, connection quality, orphaned bindings). Compare against the Phase 10 rubric if available, or establish a new baseline.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Backend Pipeline Smoke Test</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add arrow lifecycle test to distiller-pipeline integration tests</strong>
+        <data data-files="apps/backend/src/distiller-pipeline.test.ts"></data>
+        <p>Add an integration test that: (a) creates shape A and shape B via the distiller pipeline, (b) creates arrow X with fromId/fromId fields pointing to A and B, (c) asserts the sync service applies the tool calls successfully, (d) asserts the resulting Automerge doc has shape A, shape B, arrow X, and both binding records. Use <code>createApp()</code> with mocked services as per existing test patterns.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Run full test suite to confirm no regressions</strong>
+        <data data-files="apps/backend/src/distiller-pipeline.test.ts,packages/shared/src/distiller/index.test.ts,packages/shared/src/canvas/validator.test.ts"></data>
+        <p>Run <code>pnpm test:ci</code> to execute the full test suite. All existing tests must pass. All new tests from Sprints 0-3 must pass. Zero regressions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Unit tests</td><td>Vitest (packages/shared/src/distiller/*.test.ts)</td></tr>
+      <tr><td>Bridge tests</td><td>Vitest (packages/shared/src/canvas/validator.test.ts)</td></tr>
+      <tr><td>Serializer tests</td><td>Vitest (apps/distiller/src/serializer.test.ts)</td></tr>
+      <tr><td>Backend tests</td><td>Vitest + Supertest (apps/backend/src/distiller-pipeline.test.ts)</td></tr>
+      <tr><td>E2E stress test</td><td>Bash + Node.js (apps/web/e2e/end-poem-*)</td></tr>
+      <tr><td>Test runner</td><td>pnpm test:ci (--run for single pass)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full test suite passes (test:ci, all packages)</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Arrow lifecycle E2E test passes: create → verify bindings → update reroutes → delete cleans up</span>
+      <code>pnpm --filter @caroline/shared test --run -- distiller/index</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Bridge validator accepts valid arrow bindings without corruption</span>
+      <code>pnpm --filter @caroline/shared test --run -- canvas/validator</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Serializer output shows directional arrow connections (not flat listing)</span>
+      <code>pnpm --filter @caroline/distiller test --run -- serializer</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Backend distiller pipeline test passes with multi-shape + arrow scenario</span>
+      <code>pnpm --filter @caroline/backend test --run -- distiller-pipeline</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 3 arrows with ≥ 50% fully connected</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh &amp;&amp; node apps/web/e2e/end-poem-verification.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Zero orphaned binding records in end-poem output (cleanup verified)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: End-to-End Connectivity Validation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

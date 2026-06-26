@@ -1,5 +1,24 @@
 import type { LogLevel, LogPayload } from './types';
 
+interface CorrelationProviderResult {
+  correlationId?: string;
+  userId?: string;
+  lobbyId?: string;
+}
+
+type CorrelationProvider = () => CorrelationProviderResult | undefined;
+
+let correlationProvider: CorrelationProvider | null = null;
+
+/**
+ * Registers a correlation context provider (called by the Node.js-only
+ * correlation module). The browser bundle never calls this, so no
+ * AsyncLocalStorage dependency is loaded in the browser.
+ */
+export function setCorrelationProvider(provider: CorrelationProvider): void {
+  correlationProvider = provider;
+}
+
 const serviceName = (typeof process !== 'undefined' && process.env?.['SERVICE_NAME']) || 'unknown-service';
 
 const LEVEL_HIERARCHY: Record<LogLevel, number> = {
@@ -34,6 +53,22 @@ function log(level: LogLevel, message: string, context: Partial<LogPayload>) {
     ...context,
   };
 
+  // Inject correlation_id from registered provider if available (Node.js only)
+  if (correlationProvider) {
+    const corrCtx = correlationProvider();
+    if (corrCtx) {
+      if (corrCtx.correlationId && !payload.correlation_id) {
+        payload.correlation_id = corrCtx.correlationId;
+      }
+      if (corrCtx.userId && !payload.user_id) {
+        payload.user_id = corrCtx.userId;
+      }
+      if (corrCtx.lobbyId && !payload.lobby_id) {
+        payload.lobby_id = corrCtx.lobbyId;
+      }
+    }
+  }
+
   if (context.error instanceof Error) {
     payload.error = {
       message: context.error.message,
@@ -45,6 +80,7 @@ function log(level: LogLevel, message: string, context: Partial<LogPayload>) {
 
   switch (level) {
     case 'error':
+      // eslint-disable-next-line no-restricted-syntax -- this IS the logger implementation
       console.error(output);
       break;
     case 'warn':

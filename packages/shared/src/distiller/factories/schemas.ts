@@ -72,12 +72,25 @@ export const FactoryLineSchema = z.object({
   note: z.string().default(''),
 });
 
+export const FactoryFrameSchema = z.object({
+  _type: z.literal('frame'),
+  shapeId: z.string(),
+  x: z.number().default(0),
+  y: z.number().default(0),
+  w: z.number().default(400),
+  h: z.number().default(300),
+  name: z.string().default(''),
+  color: FactoryColor,
+  note: z.string().default(''),
+});
+
 export const FactoryShapeSchema = z.discriminatedUnion('_type', [
   FactoryTextSchema,
   FactoryNoteSchema,
   FactoryGeoSchema,
   FactoryArrowSchema,
   FactoryLineSchema,
+  FactoryFrameSchema,
 ]);
 
 export const FactoryCreateActionSchema = z.object({
@@ -91,62 +104,99 @@ export const WHITEBOARD_FACTORY_TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'create_shape',
-      description: 'Creates a new shape on the canvas.',
+      name: 'create_concept',
+      description: 'Creates a new concept shape (text, note, or geometric shape) on the canvas.',
       parameters: {
         type: 'object',
         properties: {
-          intent: { type: 'string', description: 'The reason for creating this shape.' },
-          shape: {
-            type: 'object',
-            properties: {
-              _type: {
-                type: 'string',
-                enum: [
-                  'text', 'note',
-                  'rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'pill', 'cloud',
-                  'x-box', 'check-box', 'heart', 'pentagon', 'octagon', 'star',
-                  'parallelogram-right', 'parallelogram-left', 'trapezoid',
-                  'fat-arrow-right', 'fat-arrow-left', 'fat-arrow-up', 'fat-arrow-down',
-                  'arrow', 'line',
-                ],
-                description: 'Shape type. For geometric shapes (rectangle, ellipse, etc.), provide w and h. For arrows/lines, use x1/y1/x2/y2.',
-              },
-              shapeId: { type: 'string', description: 'A unique identifier for the shape (without "shape:" prefix).' },
-              x: { type: 'number', description: 'X position. REQUIRED for text, note, and geo shapes. DO NOT use for arrows/lines.' },
-              y: { type: 'number', description: 'Y position. REQUIRED for text, note, and geo shapes. DO NOT use for arrows/lines.' },
-              text: { type: 'string', description: 'Text content for text, note, or geo shapes.' },
-              color: {
-                type: 'string',
-                enum: ['black', 'red', 'light-red', 'blue', 'light-blue', 'green', 'light-green', 'orange', 'yellow', 'violet', 'light-violet', 'grey', 'white'],
-              },
-              anchor: {
-                type: 'string',
-                enum: ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right'],
-                default: 'top-left',
-              },
-              note: { type: 'string', description: 'Internal metadata/note for the shape.' },
-              w: { type: 'number', description: 'Width for geo shapes. Defaults to 200.' },
-              h: { type: 'number', description: 'Height for geo shapes. Defaults to 100.' },
-              fill: {
-                type: 'string',
-                enum: ['none', 'tint', 'solid', 'background', 'pattern'],
-                description: 'Fill style for geo shapes. Defaults to none.',
-              },
-              url: { type: 'string', description: 'URL for image shapes. Optional.' },
-              x1: { type: 'number', description: 'Start X for arrows and lines. DO NOT use for text/note/geo shapes.' },
-              y1: { type: 'number', description: 'Start Y for arrows and lines. DO NOT use for text/note/geo shapes.' },
-              x2: { type: 'number', description: 'End X for arrows and lines. DO NOT use for text/note/geo shapes.' },
-              y2: { type: 'number', description: 'End Y for arrows and lines. DO NOT use for text/note/geo shapes.' },
-              fromId: { type: 'string', description: 'Shape ID that the arrow starts from. ONLY for arrows.', nullable: true },
-              toId: { type: 'string', description: 'Shape ID that the arrow points to. ONLY for arrows.', nullable: true },
-              fontSize: { type: 'number', description: 'Font size hint for text shapes.' },
-              maxWidth: { type: 'number', description: 'Maximum width for text shapes. Constrains wrapping.', nullable: true },
-            },
-            required: ['_type', 'shapeId'],
+          intent: { type: 'string', description: 'The reason for creating this concept shape.' },
+          _type: {
+            type: 'string',
+            enum: [
+              'text', 'note',
+              'rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'pill', 'cloud',
+              'x-box', 'check-box', 'heart', 'pentagon', 'octagon', 'star',
+              'parallelogram-right', 'parallelogram-left', 'trapezoid',
+              'fat-arrow-right', 'fat-arrow-left', 'fat-arrow-up', 'fat-arrow-down',
+            ],
+            description: 'Concept shape type. text for plain text nodes, note for sticky notes, or a geometric shape type.',
           },
+          shapeId: { type: 'string', description: 'A unique identifier for the shape (without "shape:" prefix).' },
+          x: { type: 'number', description: 'X position on the canvas.' },
+          y: { type: 'number', description: 'Y position on the canvas.' },
+          text: { type: 'string', description: 'Text content for the concept shape.' },
+          color: {
+            type: 'string',
+            enum: ['black', 'red', 'light-red', 'blue', 'light-blue', 'green', 'light-green', 'orange', 'yellow', 'violet', 'light-violet', 'grey', 'white'],
+            description: 'Color for the shape.',
+          },
+          w: { type: 'number', description: 'Width for geo shapes. Defaults to 200.' },
+          h: { type: 'number', description: 'Height for geo shapes. Defaults to 100.' },
+          fill: {
+            type: 'string',
+            enum: ['none', 'tint', 'solid', 'background', 'pattern'],
+            description: 'Fill style for geo shapes. Defaults to none.',
+          },
+          note: { type: 'string', description: 'Internal metadata/note for the shape.' },
+          anchor: {
+            type: 'string',
+            enum: ['top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right'],
+            description: 'Anchor point for text shapes. Determines text alignment relative to x,y position.',
+          },
+          fontSize: { type: 'number', description: 'Font size hint for text shapes.' },
+          maxWidth: { type: 'number', description: 'Maximum width for text shapes. Constrains wrapping.', nullable: true },
         },
-        required: ['intent', 'shape'],
+        required: ['intent', '_type', 'shapeId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_arrow',
+      description: 'Creates an arrow connecting two existing shapes on the canvas.',
+      parameters: {
+        type: 'object',
+        properties: {
+          intent: { type: 'string', description: 'The reason for creating this arrow connection.' },
+          shapeId: { type: 'string', description: 'A unique identifier for the arrow (without "shape:" prefix).' },
+          fromId: { type: 'string', description: 'The shapeId of the source shape the arrow starts from.' },
+          toId: { type: 'string', description: 'The shapeId of the target shape the arrow points to.' },
+          text: { type: 'string', description: 'Optional label text for the arrow.' },
+          color: {
+            type: 'string',
+            enum: ['black', 'red', 'light-red', 'blue', 'light-blue', 'green', 'light-green', 'orange', 'yellow', 'violet', 'light-violet', 'grey', 'white'],
+            description: 'Color for the arrow.',
+          },
+          note: { type: 'string', description: 'Internal metadata/note for the arrow.' },
+        },
+        required: ['intent', 'shapeId', 'fromId', 'toId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_frame',
+      description: 'Creates a frame to group and organize related shapes thematically.',
+      parameters: {
+        type: 'object',
+        properties: {
+          intent: { type: 'string', description: 'The reason for creating this frame.' },
+          shapeId: { type: 'string', description: 'A unique identifier for the frame (without "shape:" prefix).' },
+          name: { type: 'string', description: 'Frame name/title describing the theme or category.' },
+          x: { type: 'number', description: 'X position on the canvas.' },
+          y: { type: 'number', description: 'Y position on the canvas.' },
+          w: { type: 'number', description: 'Width of the frame. Defaults to 400.' },
+          h: { type: 'number', description: 'Height of the frame. Defaults to 300.' },
+          color: {
+            type: 'string',
+            enum: ['black', 'red', 'light-red', 'blue', 'light-blue', 'green', 'light-green', 'orange', 'yellow', 'violet', 'light-violet', 'grey', 'white'],
+            description: 'Color for the frame.',
+          },
+          note: { type: 'string', description: 'Internal metadata/note for the frame.' },
+        },
+        required: ['intent', 'shapeId', 'name'],
       },
     },
   },
@@ -170,6 +220,12 @@ export const WHITEBOARD_FACTORY_TOOLS = [
                 type: 'string',
                 enum: ['black', 'red', 'light-red', 'blue', 'light-blue', 'green', 'light-green', 'orange', 'yellow', 'violet', 'light-violet', 'grey', 'white'],
               },
+              x1: { type: 'number', description: 'Start X endpoint. ONLY for arrows and lines.' },
+              y1: { type: 'number', description: 'Start Y endpoint. ONLY for arrows and lines.' },
+              x2: { type: 'number', description: 'End X endpoint. ONLY for arrows and lines.' },
+              y2: { type: 'number', description: 'End Y endpoint. ONLY for arrows and lines.' },
+              fromId: { type: 'string', description: 'Shape ID that the arrow starts from. Set to null to remove start binding. ONLY for arrows.', nullable: true },
+              toId: { type: 'string', description: 'Shape ID that the arrow points to. Set to null to remove end binding. ONLY for arrows.', nullable: true },
             },
             required: ['shapeId'],
           },

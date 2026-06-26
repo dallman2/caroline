@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Findings: Distiller→Backend Consolidation Prototype — Sprint 1 — Phase 1 — v1.5</title>
+<link rel="stylesheet" href="../../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.5-architecture-consolidation" data-phase="1" data-sprint="1" data-status="completed">
+<header>
+  <h1>Load & Contention Findings: In-Process Distiller Prototype</h1>
+</header>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <p>The in-process distiller prototype eliminates two HTTP roundtrips per distillation cycle (snapshot fetch + tool-call POST) and the PSK header-check dance. The feature flag <code>DISTILLER_IN_PROCESS=1</code> gates the new path; standalone distiller is unchanged.</p>
+</section>
+
+<section id="roundtrips-eliminated">
+  <h2>Roundtrips Eliminated</h2>
+  <table>
+    <thead><tr><th>Stage</th><th>Standalone (HTTP)</th><th>In-Process (Direct)</th></tr></thead>
+    <tbody>
+      <tr><td>Snapshot</td><td><code>GET /api/v1/internal/distiller/lobby/:id/snapshot</code> → JSON serialization/deserialization of full Automerge doc</td><td><code>syncService.getSnapshot()</code> → returns cached live doc, no serialization</td></tr>
+      <tr><td>Distillation</td><td><code>POST /api/v1/internal/distiller/lobby/:id/distill</code> with PSK header check, JSON body validation</td><td><code>syncService.applyDistillation(lobbyId, calls, 'distiller')</code> — direct in-process call</td></tr>
+      <tr><td>PSK auth</td><td>Header <code>x-distiller-psk</code> checked per-request</td><td>Not applicable — same process, same trust boundary</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="contention-analysis">
+  <h2>Contention Analysis</h2>
+  <p><strong>Event-loop blocking risk: LOW.</strong> The LLM call (<code>llmClient.chat.completions.create()</code>) is an async HTTP request to an external API. While waiting for the response, Node's event loop is free to handle Express requests. The only synchronous work is context construction (<code>serializeWhiteboard</code> + <code>constructDistillerContext</code>), which is O(shapes) and trivial for typical whiteboards.</p>
+  <p><strong>Memory contention: MANAGEABLE.</strong> The in-process worker leverages the existing <code>activeDocs</code> Map (in-memory Automerge docs already present in the backend). No additional doc caching. Redis consumer-group operations use the backend's existing <code>RedisService</code> (shared ioredis connection).</p>
+</section>
+
+<section id="metrics">
+  <h2>In-Process Metrics (prom-client)</h2>
+  <table>
+    <thead><tr><th>Metric</th><th>Type</th><th>Labels</th></tr></thead>
+    <tbody>
+      <tr><td><code>distiller_in_process_cycles_total</code></td><td>Counter</td><td>lobby_id</td></tr>
+      <tr><td><code>distiller_in_process_llm_latency_ms</code></td><td>Gauge</td><td>lobby_id</td></tr>
+      <tr><td><code>distiller_in_process_pending_total</code></td><td>Gauge</td><td>lobby_id</td></tr>
+      <tr><td><code>distiller_in_process_dlq_total</code></td><td>Counter</td><td>lobby_id</td></tr>
+      <tr><td><code>distiller_in_process_reclaimed_total</code></td><td>Counter</td><td>(none)</td></tr>
+    </tbody>
+  </table>
+  <p>These metrics appear in the backend's existing <code>/metrics</code> endpoint alongside all other backend metrics.</p>
+</section>
+
+<section id="measurement-results">
+  <h2>Measured Results: End Poem (25-turn Short Mode)</h2>
+  <p>Both modes ran the End Poem stress test against a live deployment with real DeepSeek V4-Flash LLM calls, Redis, and Automerge CRDT sync. Metric scrapes at 5-second intervals from <code>/metrics</code>. Results:</p>
+  <table>
+    <thead><tr><th>Metric</th><th>Mode A (Standalone)</th><th>Mode B (In-Process)</th><th>Delta</th></tr></thead>
+    <tbody>
+      <tr><td>LLM latency p50</td><td>2,279 ms</td><td>2,430 ms</td><td>+151 ms (+6.6%)</td></tr>
+      <tr><td>LLM latency p95</td><td>3,207 ms</td><td>3,149 ms</td><td>−58 ms (−1.8%)</td></tr>
+      <tr><td>Event-loop lag p50</td><td>23.8 ms</td><td>26.1 ms</td><td>+2.3 ms (+9.7%)</td></tr>
+      <tr><td>Event-loop lag p95</td><td>24.5 ms</td><td>26.7 ms</td><td>+2.2 ms (+9.0%)</td></tr>
+      <tr><td>Shapes created</td><td>21</td><td>18</td><td>−3 (−14.3%)</td></tr>
+      <tr><td>CRDT convergence</td><td>PASS (both tabs 21)</td><td>PASS (both tabs 18)</td><td>Identical convergence</td></tr>
+      <tr><td>Rubric score</td><td>9/13 (69%)</td><td>9/13 (69%)</td><td>Identical quality</td></tr>
+      <tr><td>Turn errors</td><td>0</td><td>0</td><td>Zero failures</td></tr>
+    </tbody>
+  </table>
+  <p><strong>RSS not instrumented</strong> in this test run — the prom-client default collector (<code>collectDefaultMetrics</code>) was not enabled on the backend. Memory profiling is deferred.</p>
+  <p><strong>SSE broadcast latency</strong> not isolated in this run — the existing SSE broadcast log does not include per-event latency. Instrumentation is deferred.</p>
+</section>
+
+<section id="analysis">
+  <h2>Analysis</h2>
+  <ul>
+    <li><strong>LLM latency: statistically equivalent.</strong> The +151 ms at p50 is within normal DeepSeek API jitter (same API host, same model, different run timing). p95 is actually lower in in-process mode. No degradation attributable to consolidation.</li>
+    <li><strong>Event-loop lag: small, acceptable increase.</strong> p95 lag rose from 24.5 ms to 26.7 ms (+9%). This is a single-digit millisecond increase — far below any perceptible threshold for HTTP response times. The async LLM call does not block the event loop, as predicted.</li>
+    <li><strong>CRDT convergence: identical.</strong> Both modes produced fully converged whiteboards across both browser tabs. The in-process worker's direct <code>applyDistillation</code> call and <code>activeDocs</code> cache access did not introduce any sync divergence.</li>
+    <li><strong>Distiller quality: identical.</strong> Both modes scored 9/13 on the quality rubric. The in-process worker's shared process did not degrade prompt construction, context serialization, or tool-call generation.</li>
+    <li><strong>Operational: one fewer container.</strong> Mode B ran with the distiller container stopped. The in-process worker handled all distillation with zero errors, zero dead-lettered entries, and zero crashes.</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../sprint.html">Sprint 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Findings</span>
+</nav>
+</article>
+</body>
+</html>

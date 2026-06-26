@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Observability Wiring — Phase 3 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="3" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Observability Wiring</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 2</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Route Gas Town's OpenTelemetry (OTLP) output into Caroline's existing observability stack (Tempo for traces, Loki for logs, Mimir for metrics). Create a Grafana dashboard for Gas Town operational metrics visible alongside Caroline's service dashboards.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Gas Town emits structured logs and metrics via OpenTelemetry OTLP. Caroline already has a full observability stack (Tempo :4319 gRPC, Loki :3150, Mimir :9059, Grafana :3051) defined in <code>docker-compose.obs.yml</code>. Wiring Gas Town into this stack gives a single pane of glass for all development visibility — bead throughput, polecat utilization, refinery queue depth — alongside Caroline's service metrics (API latency, distiller throughput, audio worker health).</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Configure Gas Town OTLP exporter → Tempo (:4319 gRPC or :4320 HTTP)</li>
+      <li>Add <code>service_name: caroline-gastown</code> label for Loki log routing</li>
+      <li>Create <code>k8s/infra/monitoring/dashboards/gastown.json</code> Grafana dashboard</li>
+      <li>Dashboard panels: bead throughput (per rig), polecat utilization (active/idle/zombie), refinery queue depth, gate pass/fail rate, session duration</li>
+      <li>Verify metrics in Grafana at :3051, logs in Loki at :3150</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Alerting rules (future: Alertmanager integration)</li>
+      <li>Custom Gas Town metrics beyond what OTLP provides</li>
+      <li>VictoriaMetrics/VictoriaLogs integration (Gas Town's default — we use Grafana stack instead)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. OTLP Export Configuration</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Configure OTLP endpoint</strong>
+        <data data-files="~/gt/settings/config.json"></data>
+        <p>Set Gas Town's OTLP exporter to point at Caroline's Tempo: <code>OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317</code> (gRPC, within Docker network) or <code>http://localhost:4319</code> (host). If Gas Town runs in its own Docker container, use the host network or shared Docker network. Default is OTLP over gRPC.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Set service name label</strong>
+        <p>Set <code>OTEL_SERVICE_NAME=caroline-gastown</code> and <code>service_name=caroline-gastown</code> resource attribute. This label is what Loki uses for log routing (per existing Caroline convention: <code>service_name: caroline-backend</code>, etc.).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Add Loki label to container</strong>
+        <data data-files="~/gt/docker-compose.gastown.yml"></data>
+        <p>Add <code>service_name=caroline-gastown</code> label to the Gas Town Docker container so Promtail picks it up and routes logs to Loki.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Grafana Dashboard</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Design dashboard layout</strong>
+        <p>Dashboard panels: (1) <strong>Bead throughput</strong> — beads slinged/completed/failed per rig (time series). (2) <strong>Polecat utilization</strong> — active vs idle vs zombie polecats (gauge). (3) <strong>Refinery queue</strong> — MRs waiting/in-progress/merged/failed (gauge). (4) <strong>Gate pass/fail rate</strong> — percentage of gate executions passing (time series). (5) <strong>Session duration</strong> — p50/p95/p99 polecat session times (histogram).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Create dashboard JSON</strong>
+        <data data-files="k8s/infra/monitoring/dashboards/gastown.json"></data>
+        <p>Create <code>k8s/infra/monitoring/dashboards/gastown.json</code> following the same Grafana dashboard JSON format used by existing dashboards (<code>backend.json</code>, <code>distiller.json</code>, etc.). Target data source: Tempo (traces) + Loki (logs) + Mimir (metrics, Prometheus-compatible).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add to datasource provisioning</strong>
+        <data data-files="k8s/infra/monitoring/grafana-dashboards.yaml"></data>
+        <p>Update <code>grafana-dashboards.yaml</code> to include the new <code>gastown.json</code> dashboard in the provisioning config.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Verify traces in Tempo</strong>
+        <p>Start the observability stack (<code>docker compose -f docker-compose.obs.yml up -d</code>). Sling a bead and verify polecat session traces appear in Tempo at <code>http://localhost:3250</code> (query frontend).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify logs in Loki</strong>
+        <p>Sling a bead and verify Gas Town logs appear in Loki at <code>http://localhost:3150</code> with <code>service_name=caroline-gastown</code> label. Use <code>{service_name="caroline-gastown"}</code> LogQL query.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Verify dashboard in Grafana</strong>
+        <p>Open Grafana at <code>http://localhost:3051</code>. The "Gas Town" dashboard should be available in the dashboard list. Verify all 5 panels render data after slinging a few beads.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Trace export</td><td>OpenTelemetry OTLP → Tempo (:4319 gRPC or :4320 HTTP)</td></tr>
+      <tr><td>Log export</td><td>Promtail → Loki (:3150) with <code>service_name</code> label routing</td></tr>
+      <tr><td>Metrics export</td><td>OTLP metrics → Mimir (:9059)</td></tr>
+      <tr><td>Dashboard</td><td>Grafana (:3051) — JSON provisioning</td></tr>
+      <tr><td>Dashboard format</td><td>Grafana dashboard JSON (compatible with provisioning system)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Gas Town OTLP traces visible in Tempo</span><code>curl http://localhost:3250/api/search | grep gastown</code></li>
+    <li><input type="checkbox"><span>Gas Town logs visible in Loki with <code>service_name=caroline-gastown</code></span></li>
+    <li><input type="checkbox"><span><code>gastown.json</code> dashboard exists and is provisioned</span><code>cat k8s/infra/monitoring/dashboards/gastown.json | python3 -m json.tool | head -20</code></li>
+    <li><input type="checkbox"><span>Dashboard visible in Grafana dashboard list at :3051</span></li>
+    <li><input type="checkbox"><span>All 5 dashboard panels render data after bead activity</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Observability Wiring</span>
+</nav>
+
+</article>
+
+</body>
+</html>

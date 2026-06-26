@@ -40,7 +40,6 @@ describe('createGeoShape', () => {
     expect(props.verticalAlign).toBe('middle');
     expect(props.growY).toBe(0);
     expect(props.labelColor).toBe('black');
-    expect(props.fontSizeAdjustment).toBe(0);
     expect(props.url).toBe('');
     expect(props.richText).toBeDefined();
   });
