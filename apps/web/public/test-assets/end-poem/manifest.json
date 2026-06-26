@@ -1,0 +1,154 @@
+{
+  "turns": [
+    {
+      "file": "turn-001-voice-1.wav",
+      "voice": 1,
+      "durationMs": 1436,
+      "sizeKb": 45
+    },
+    {
+      "file": "turn-002-voice-2.wav",
+      "voice": 2,
+      "durationMs": 757,
+      "sizeKb": 24
+    },
+    {
+      "file": "turn-003-voice-1.wav",
+      "voice": 1,
+      "durationMs": 4742,
+      "sizeKb": 148
+    },
+    {
+      "file": "turn-004-voice-2.wav",
+      "voice": 2,
+      "durationMs": 3100,
+      "sizeKb": 97
+    },
+    {
+      "file": "turn-005-voice-1.wav",
+      "voice": 1,
+      "durationMs": 3236,
+      "sizeKb": 101
+    },
+    {
+      "file": "turn-007-voice-1.wav",
+      "voice": 1,
+      "durationMs": 4375,
+      "sizeKb": 137
+    },
+    {
+      "file": "turn-008-voice-2.wav",
+      "voice": 2,
+      "durationMs": 7212,
+      "sizeKb": 225
+    },
+    {
+      "file": "turn-011-voice-1.wav",
+      "voice": 1,
+      "durationMs": 9925,
+      "sizeKb": 310
+    },
+    {
+      "file": "turn-013-voice-1.wav",
+      "voice": 1,
+      "durationMs": 8797,
+      "sizeKb": 275
+    },
+    {
+      "file": "turn-015-voice-1.wav",
+      "voice": 1,
+      "durationMs": 7322,
+      "sizeKb": 229
+    },
+    {
+      "file": "turn-016-voice-2.wav",
+      "voice": 2,
+      "durationMs": 3219,
+      "sizeKb": 101
+    },
+    {
+      "file": "turn-017-voice-1.wav",
+      "voice": 1,
+      "durationMs": 4473,
+      "sizeKb": 140
+    },
+    {
+      "file": "turn-018-voice-2.wav",
+      "voice": 2,
+      "durationMs": 9848,
+      "sizeKb": 308
+    },
+    {
+      "file": "turn-025-voice-1.wav",
+      "voice": 1,
+      "durationMs": 4052,
+      "sizeKb": 127
+    },
+    {
+      "file": "turn-037-voice-1.wav",
+      "voice": 1,
+      "durationMs": 20359,
+      "sizeKb": 636
+    },
+    {
+      "file": "turn-038-voice-2.wav",
+      "voice": 2,
+      "durationMs": 15873,
+      "sizeKb": 496
+    },
+    {
+      "file": "turn-041-voice-1.wav",
+      "voice": 1,
+      "durationMs": 20587,
+      "sizeKb": 643
+    },
+    {
+      "file": "turn-047-voice-1.wav",
+      "voice": 1,
+      "durationMs": 11063,
+      "sizeKb": 346
+    },
+    {
+      "file": "turn-049-voice-1.wav",
+      "voice": 1,
+      "durationMs": 15587,
+      "sizeKb": 487
+    },
+    {
+      "file": "turn-050-voice-2.wav",
+      "voice": 2,
+      "durationMs": 5517,
+      "sizeKb": 172
+    },
+    {
+      "file": "turn-053-voice-1.wav",
+      "voice": 1,
+      "durationMs": 18031,
+      "sizeKb": 564
+    },
+    {
+      "file": "turn-057-voice-1.wav",
+      "voice": 1,
+      "durationMs": 19389,
+      "sizeKb": 606
+    },
+    {
+      "file": "turn-058-voice-2.wav",
+      "voice": 2,
+      "durationMs": 2034,
+      "sizeKb": 64
+    },
+    {
+      "file": "turn-062-voice-2.wav",
+      "voice": 2,
+      "durationMs": 1780,
+      "sizeKb": 56
+    },
+    {
+      "file": "turn-074-voice-2.wav",
+      "voice": 2,
+      "durationMs": 10801,
+      "sizeKb": 338
+    }
+  ]
+}
