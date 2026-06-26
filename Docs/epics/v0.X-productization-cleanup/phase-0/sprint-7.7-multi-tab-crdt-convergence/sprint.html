@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.7: Multi-Tab CRDT Convergence — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.7" data-status="completed">
+
+<header>
+  <h1>Sprint 7.7: Multi-Tab CRDT Convergence — Client-Side Connection Hardening</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.7</span>
+    <span>Depends on: Sprint 7.6 (CRDT Automerge Sync Fix — backend side)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the four client-side failure points that prevent the second browser tab (Tab 1, User B) from receiving Automerge CRDT sync patches during the End Poem stress test. Sprint 7.6 fixed the server-side sync protocol (generateSyncMessage loop + per-lobby async lock) — shapes now reliably reach <strong>one</strong> tab. Tab 1 still shows 0 shapes because it never establishes an SSE connection to the backend. This sprint closes the multi-tab convergence gap.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The End Poem stress test orchestrates two Chrome tabs connected to the same Caroline lobby. Tab 0 (User A) creates the lobby and plays Voice 1 audio. Tab 1 (User B) joins the lobby and plays Voice 2 audio. Both tabs must receive identical Automerge sync patches from the backend's <code>broadcast()</code> method so that <code>get_canvas_shapes</code> returns the same shape count on both tabs.</p>
+
+  <p>In every test run since Sprint 7.6, Tab 0 shows shapes (9 in the most recent run) while Tab 1 shows 0. The backend's <code>broadcast()</code> correctly iterates all connected SSE clients — the problem is that Tab 1 never gets added to the <code>clients</code> Set.</p>
+
+  <h3>Root Cause Chain (4 failures)</h3>
+  <table>
+    <thead><tr><th>#</th><th>Failure</th><th>File:Line</th><th>Symptom</th></tr></thead>
+    <tbody>
+      <tr><td><strong>1</strong></td><td><code>syncService.connect()</code> silently returns when <code>AuthService.getToken()</code> is null — no SSE created, no retry, no error propagated to caller</td><td><code>apps/web/src/services/sync.service.ts:25-28</code></td><td>Tab 1 never registers as backend SSE client; <code>broadcast()</code> has no client to send to</td></tr>
+      <tr><td><strong>2</strong></td><td><code>AuthService.getCurrentUser()</code> <strong>deletes the JWT token</strong> from localStorage when <code>GET /auth/me</code> fails for any reason (network blip, server not ready, 5xx)</td><td><code>apps/web/src/services/auth.service.ts:32</code></td><td>Token loss is permanent and unrecoverable; all future <code>getToken()</code> calls return null</td></tr>
+      <tr><td><strong>3</strong></td><td>CDP <code>join_lobby</code> call discards stderr via <code>2&gt;/dev/null</code> — if the tool isn't registered (auth hasn't completed, DashboardView hasn't rendered), the failure is silently swallowed</td><td><code>apps/web/e2e/test-helpers.sh:247</code></td><td>Tab 1 stays on its current page (dashboard or login); never navigates to the lobby URL</td></tr>
+      <tr><td><strong>4</strong></td><td>CDP <code>wait-ready</code> only checks that the WebMCP polyfill (<code>navigator.modelContext</code>) exists — not that React has mounted a component or that the user is authenticated</td><td><code>apps/web/e2e/cdp-bridge.mjs:242-253</code></td><td>Polyfill is created in <code>main.tsx</code> before React renders; <code>wait-ready</code> succeeds before <code>AuthProvider</code> finishes loading the user</td></tr>
+    </tbody>
+  </table>
+
+  <h3>How they chain together</h3>
+  <pre><code>1. auth_tab 1 sets User B JWT in localStorage, navigates (full page reload)
+2. SPA mounts → getModelContext() creates polyfill → [wait-ready SUCCEEDS]
+3. AuthProvider mounts → loadUser() → GET /auth/me → [ASYNC, may not complete]
+   ├─ If /auth/me FAILS → token deleted from localStorage → user=null
+   │  └─ ProtectedRoute redirects to /login → DashboardView never renders
+   └─ If /auth/me still PENDING → user=null, loading=true
+      └─ ProtectedRoute shows "Loading..." → DashboardView never renders
+4. join_lobby CDP call fires — tool NOT registered → error swallowed by 2&gt;/dev/null
+5. Even if join_lobby succeeds and LobbyView mounts:
+   ├─ useLobbyStore effect → syncService.connect()
+   └─ AuthService.getToken() → null → silent return → NO SSE → NO SHAPES</code></pre>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Token retry in <code>syncService.connect()</code></strong> — Replace silent <code>return</code> with a retry loop (exponential backoff: 1s, 2s, 4s, up to 5 attempts). Poll <code>AuthService.getToken()</code> until available. If exhausted, throw an error that <code>useLobbyStore</code> can surface as an error state.</li>
+      <li><strong>Conditional token removal in <code>AuthService</code></strong> — Only delete the JWT from localStorage on 401/403 responses (token genuinely invalid/expired). On network errors or 5xx, keep the token — the next <code>getToken()</code> call can retry.</li>
+      <li><strong>Surface CDP <code>join_lobby</code> errors</strong> — Remove the <code>2&gt;/dev/null</code> from the CDP call in <code>test-helpers.sh</code>. Check the result and return non-zero on failure so the playbook aborts with a clear "Tab 1 did not join lobby" message.</li>
+      <li><strong>Verify auth state in <code>wait-ready</code></strong> — Extend the CDP bridge's wait-ready to also verify at least one WebMCP tool exists (proving React mounted and tools are registered). The <code>get_lobby_state</code> or <code>get_canvas_shapes</code> tools only exist when Dashboard/Lobby is rendered, confirming auth completed.</li>
+      <li><strong>Post-join verification in playbook</strong> — After <code>join_lobby</code>, query <code>get_lobby_state</code> on Tab 1 and verify <code>participantCount &gt;= 2</code>. If it shows only 1 (User A visible but not User B), abort with a clear diagnostic.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Full auth overhaul (SSO rework, token refresh, rotation)</li>
+      <li>WebRTC producer hardening on Tab 1 (separate sprint — audio pipeline works, only sync convergence is blocked)</li>
+      <li>Multi-tab race condition elimination beyond 2 tabs</li>
+      <li>CDP bridge refactor beyond wait-ready changes</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Client Sync Connection Hardening</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add token retrieval retry loop to syncService.connect()</strong>
+        <data data-files="apps/web/src/services/sync.service.ts"></data>
+        <p>Replace the silent <code>return</code> at line 28 with a retry loop. On missing token, poll <code>AuthService.getToken()</code> with exponential backoff (1s, 2s, 4s, 8s, 16s — 5 attempts). If still null after max attempts, throw an error so <code>useLobbyStore</code> can transition to an error state (currently only has 'loading'/'ready'/'error').</p>
+        <p>The retry loop must be its own async function wrapped in a <code>tryConnect(attempt)</code> that schedules itself via <code>setTimeout</code>. On success, create the EventSource normally. The existing <code>onerror</code> handler already handles SSE-level reconnection.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Make token removal conditional on 401/403 in AuthService</strong>
+        <data data-files="apps/web/src/services/auth.service.ts"></data>
+        <p>In <code>getCurrentUser()</code>, change the catch block to only call <code>this.removeToken()</code> when the error response has status 401 or 403 (token genuinely invalid or expired). On network errors (fetch failed, timeout) or server errors (5xx), keep the token in localStorage — the next call can retry.</p>
+        <p>The apiClient returns the raw Response on error. Check <code>err instanceof Response</code> and <code>err.status</code>. On non-401/403 errors, log a warning but return null without deleting the token.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. E2E Test Harness Hardening</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Surface join_lobby CDP errors in test-helpers.sh</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Remove <code>2&gt;/dev/null</code> from the <code>node_cdp execute join_lobby</code> call. Capture both stdout and stderr. Parse the result to check for a valid lobby ID in the response. If the tool wasn't found or the call failed, echo a clear error message to stderr and return a non-zero exit code. The playbook can then detect the failure and abort before wasting time on subsequent turns.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Extend wait-ready to verify auth + tool registration</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p><code>wait-ready</code> currently only checks that <code>navigator.modelContext.getTools</code> is callable. Extend it to also call <code>getTools()</code> and verify at least one tool is registered. If the tools array is empty, React hasn't mounted a view that registers tools — likely because auth is still loading or failed. Poll both conditions in a loop: polyfill exists + tools.length &gt; 0.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add post-join participant count verification in playbook</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>After <code>join_lobby</code> and the 10s WebRTC wait, call <code>get_lobby_state</code> (or equivalent) on Tab 1. Verify <code>participantCount &gt;= 2</code>. If Tab 1 shows only 1 participant (User A visible but User B not), log a diagnostic and abort early. This catches the Tab 1 auth/login/join failures before wasting 25 turns of silent failure.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Typecheck all packages</strong>
+        <data data-files="apps/web/src/services/sync.service.ts,apps/web/src/services/auth.service.ts"></data>
+        <p>Run <code>pnpm typecheck</code>. Must pass with zero new errors. Existing web LobbyView.tsx errors are pre-existing and tracked separately.</p>
+        <code>pnpm typecheck</code>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Manual two-tab smoke test</strong>
+        <data data-files="apps/web/src/services/sync.service.ts,apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Open two browser tabs manually. Create lobby on Tab 0. Join on Tab 1. Verify both tabs show <code>participantCount: 2</code>. Draw a shape on Tab 0 — verify it appears on Tab 1 within 5 seconds.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Rerun End Poem stress test (short mode)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Run via v4-flash subagent. Expected outcomes:</p>
+        <ul>
+          <li>Tab 1 shape count &gt; 0 and matches Tab 0 (CRDT convergence check #9 passes)</li>
+          <li>Both tabs show arrows and frames created by the distiller</li>
+          <li>No "Tab 1 did not join lobby" or "participantCount &lt; 2" aborts</li>
+          <li>Rubric score ≥ 9/12 (maintaining V4-Flash quality + sync convergence)</li>
+        </ul>
+        <code>bash apps/web/e2e/end-poem-playbook.sh &amp;&amp; node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Sync transport</td><td>Server-Sent Events (EventSource) with base64-encoded Automerge binary</td></tr>
+      <tr><td>Auth token storage</td><td>localStorage (JWT), set via CDP <code>set-auth</code> command</td></tr>
+      <tr><td>CDP bridge</td><td>Node.js script calling Chrome DevTools Protocol via WebSocket</td></tr>
+      <tr><td>E2E orchestration</td><td>Bash shell scripts (test-helpers.sh, end-poem-playbook.sh)</td></tr>
+      <tr><td>WebMCP polyfill</td><td>navigator.modelContext (MCP-B relay), registered in main.tsx</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code> passes with zero new errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Manual two-tab smoke: Tab 1 shows shapes drawn on Tab 0 within 5 seconds</span>
+      <code># Open two browser tabs, create/join lobby, draw on Tab 0</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End Poem stress test: Tab 1 shape count &gt; 0 and matches Tab 0</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CRDT convergence check (#9) passes in verification rubric</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No "participantCount &lt; 2" or "join_lobby failed" aborts in stress test</span>
+      <code>grep 'join_lobby\|participantCount' /tmp/end-poem-stderr.log</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Rubric score ≥ 9/12 with convergence, arrows, and frames all passing</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.7: Multi-Tab CRDT Convergence</span>
+</nav>
+
+</article>
+
+</body>
+</html>

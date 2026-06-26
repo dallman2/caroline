@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Redis Consumer Groups — Phase 1 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="1" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Redis Consumer Groups</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Sprint 8.0 (productization), Phase 0 / Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the distiller's hand-rolled <code>XRANGE</code> + stored <code>lastId</code> cursor + custom retry/dead-letter + <code>redis.keys('lobby:*:stream')</code> polling with native Redis consumer groups (<code>XGROUP</code> / <code>XREADGROUP</code> / <code>XACK</code> / <code>XPENDING</code>). Gain exactly-once semantics, lag metrics, and horizontal scalability; delete ~100 lines of hand-rolled cursor logic.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D3 (locked):</strong> Adopt Redis consumer groups. Sprint 8.0 Task 4.3 only replaced <code>redis.keys</code> with an index SET — a stopgap. This sprint commits to consumer groups as the queueing primitive. The current cursor logic re-processes entries if the distiller crashes between reading and advancing <code>lastId</code>, and has no lag observability. Consumer groups give <code>XPENDING</code> lag for free and enable running N distiller instances against one stream.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>One consumer group per lobby stream (e.g. <code>lobby:&lt;id&gt;:stream</code> group <code>distiller</code>)</li>
+      <li>Distiller reads via <code>XREADGROUP GROUP distiller &lt;worker-id&gt; BLOCK ... STREAMS ... &gt;</code></li>
+      <li><code>XACK</code> on successful backend submission; unacked entries retried via <code>XPENDING</code>/<code>XAUTOCLAIM</code></li>
+      <li>Maintain the active-lobby index SET from sprint 8.0 (group creation/destruction on lobby lifecycle)</li>
+      <li>Lag + dead-letter metrics: <code>distiller_pending_total</code>, <code>distiller_reclaimed_total</code>, <code>distiller_dlq_total</code></li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Running multiple distiller instances in production (capability unlocked; deployment deferred)</li>
+      <li>Changing the upstream audio-worker <code>XADD</code> contract — producers don't change for consumer groups</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Define consumer-group lifecycle</strong>
+        <data data-files="apps/backend/src/services/redis.service.ts, apps/distiller/src/index.ts"></data>
+        <p>Create the <code>distiller</code> group on lobby creation (MKSTREAM, ignore-already-exists). Destroy the group on lobby teardown. The active-lobby SET from sprint 8.0 drives the loop; <code>KEYS</code>/<code>SCAN</code> is no longer used in the distiller path.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Replace XRANGE/cursor with XREADGROUP</strong>
+        <data data-files="apps/distiller/src/index.ts, apps/distiller/src/pipeline.ts"></data>
+        <p>Rewrite <code>fetchLobbyBuffer</code> to use <code>XREADGROUP GROUP distiller &lt;worker-id&gt; COUNT n BLOCK ms STREAMS lobby:&lt;id&gt;stream &gt;</code>. Delete the <code>lastId</code>/<code>lastIdKey</code> cursor persistence. The per-worker ID enables future multi-instance operation.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: XACK on success; reclaim via XAUTOCLAIM</strong>
+        <data data-files="apps/distiller/src/index.ts, apps/distiller/src/retry.ts"></data>
+        <p>On successful backend POST (<code>applyDistillation</code>) call <code>XACK</code> for the processed IDs. On crash/restart, unacked entries are reclaimed by <code>XAUTOCLAIM</code> with a stale-idle threshold. Replace the existing dead-letter table with <code>XAUTOCLAIM</code> + a per-entry retry counter; entries exceeding max retries go to a <code>lobby:&lt;id&gt;:dlq</code> stream.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Lag + DLQ metrics</strong>
+        <data data-files="apps/distiller/src/metrics.ts, apps/distiller/src/index.ts"></data>
+        <p>Scrape <code>XPENDING</code> per lobby and export <code>distiller_pending_total{lobby}</code>, <code>distiller_reclaimed_total</code>, <code>distiller_dlq_total{lobby}</code>. Surface in <code>/metrics</code> and a Grafana panel.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Real-seam contract test for the queue</strong>
+        <data data-files="apps/distiller/src/e2e/consumer-group.test.ts"></data>
+        <p>With a real Redis: XADD N entries, run one distiller iteration, assert XACK count == N and XPENDING == 0. Kill the distiller mid-batch (simulate crash), restart, assert XAUTOCLAIM reclaims the unacked entries and they process exactly once (no duplicate LLM calls / shape writes).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Queue</td><td>Redis Streams + consumer groups (XGROUP/XREADGROUP/XACK/XAUTOCLAIM/XPENDING)</td></tr>
+    <tr><td>Distiller</td><td>Existing worker loop, now stateless re: cursor</td></tr>
+    <tr><td>Metrics</td><td><code>prom-client</code> gauges/counters</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox" checked><span>No <code>lastId</code> / <code>lastIdKey</code> references in the distiller — <code>rg "lastId" apps/distiller/src</code> returns nothing</span></li>
+    <li><input type="checkbox" checked><span>No <code>XRANGE</code> / <code>redis.keys</code> in the distiller read path</span></li>
+    <li><input type="checkbox" checked><span>Crash-recovery contract test (Task 1.5) passes — exactly-once after reclaim</span></li>
+    <li><input type="checkbox" checked><span><code>distiller_pending_total</code> appears in <code>/metrics</code></span></li>
+    <li><input type="checkbox" checked><span>Typecheck + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Redis Consumer Groups</span>
+</nav>
+
+</article>
+
+</body>
+</html>

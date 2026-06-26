@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Risk Registry — v0.X Gastown Dev Orchestration — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="risk-registry" data-epic="v0.X-gastown-dev-orchestration" data-status="active">
+
+<header>
+  <h1>Risk Registry — v0.X Gastown Dev Orchestration</h1>
+</header>
+
+<section id="risks">
+  <h2>Active Risks</h2>
+
+  <h3>R1: Dolt Journal Corruption on macOS Bind Mount</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>Dolt's journal requires POSIX fsync guarantees. macOS VirtioFS (Docker's default filesystem for bind mounts) does not provide this, causing journal corruption and data loss.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>High — documented by Gas Town project across multiple release cycles</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Complete data loss of all beads, convoy state, and agent session history</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Use named Docker volume for <code>.dolt-data/</code>. Never bind-mount Dolt data from the host. The docker-compose.gastown.yml explicitly enforces this.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R2: Go 1.25.8 Version Drift</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>Gas Town requires Go 1.25.8. Homebrew or system Go may drift ahead, causing build failures in the Docker image. The host Go version is irrelevant (execution is containerized), but the Dockerfile must pin exactly.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>Medium — Go releases regularly; Homebrew auto-updates</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Docker image build fails; Gas Town daemon cannot start</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Pin Go version in Dockerfile (official tarball, not apt). Pin Gas Town commit SHA. Periodically test with newer Go versions as Gas Town releases support them.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R3: API Rate Limit Exhaustion</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>Multiple polecats running concurrently (Claude Code sessions) can exhaust API rate limits for the LLM provider. This is especially acute during multi-bead refinery batches.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>Medium — depends on API tier and concurrent polecat count</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Polecats stall; refinery cannot process merge queue; task throughput drops to zero</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Configure scheduler capacity governor (max concurrent polecats). Gas Town daemon distinguishes rate-limit pauses from actual crashes to avoid burning the crash-loop fault budget. Start with conservative concurrency (2-3 polecats).</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R4: tmux Headless Session Reliability</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>Gas Town relies heavily on tmux for agent communication (send-keys, capture-pane). In a headless Docker container, tmux may behave differently or fail to attach sessions reliably.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>Low-Medium — Gas Town's Docker setup is designed for this, but edge cases remain</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Polecat sessions hang; Mayor cannot communicate with agents</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Dockerfile includes tmux 3.0+. Test headless session creation/attachment in Sprint 0.1. Witness zombie detection provides recovery for hung sessions.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R5: Refinery False Bisect Blame</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>The refinery's batch-then-bisect algorithm may incorrectly isolate a bead as failing when the failure is caused by an interaction between two beads (flaky test, order-dependent state).</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>Low — Bors-style bisect is well-proven, but Caroline has no existing CI to baseline against</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Incorrectly blamed bead is blocked; good code may be rolled back</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Start with conservative batch sizes (max 4 MRs). Run gates twice on bisect candidates before blaming. Flaky tests should be fixed as part of normal development; the refinery will surface them quickly.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R6: mediasoup Native Dependencies in Container</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>Caroline's backend and audio-worker require mediasoup (native C++ with python3, make, g++). The Gas Town Docker container must have these build dependencies for polecats to run Caroline builds.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>High — Caroline's build pipeline explicitly requires these</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Build molecules fail inside Gas Town container; polecats cannot validate</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>The custom Gas Town Dockerfile must include python3, make, g++, and Node.js 22 with pnpm. This adds ~200MB to the image. Alternatively, run Gas Town on the host (no Docker) for Caroline build workflows.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>R7: Dolt Server as Single Point of Failure</h3>
+  <table>
+    <thead><tr><th>Field</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Risk</strong></td><td>All Gas Town state (beads, convoys, agent state, merge queue) lives in Dolt. If Dolt goes down, everything fails. No embedded fallback exists.</td></tr>
+      <tr><td><strong>Likelihood</strong></td><td>Low — Dolt is stable, but it's a single process</td></tr>
+      <tr><td><strong>Impact</strong></td><td>Complete Gas Town outage; all agents, refinery, and witness stop</td></tr>
+      <tr><td><strong>Mitigation</strong></td><td>Gas Town daemon monitors and auto-restarts Dolt. Named Docker volume provides data persistence across container restarts. Acceptable for dev tooling (not production infrastructure).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="questions">
+  <h2>Open Questions</h2>
+
+  <table>
+    <thead><tr><th>Question</th><th>Decision Point</th><th>Likely Answer</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Should Gas Town run containerized or on the host? (mediasoup build deps may drive this decision)</td>
+        <td>Sprint 0.1 — Docker environment setup</td>
+        <td>Containerized with extended Dockerfile (includes Node/pnpm/build-essential). Fallback: host-mode if mediasoup deps are too heavy.</td>
+      </tr>
+      <tr>
+        <td>Should rigs clone repos or reference local working copies?</td>
+        <td>Sprint 1.0 — Caroline rig setup</td>
+        <td>Clone via <code>gt rig add</code> (Gas Town's intended pattern). Working copies in <code>~/antigrav_repos/</code> remain for manual dev; polecats work from cloned copies.</td>
+      </tr>
+      <tr>
+        <td>Which AI coding agent for primary polecat runtime?</td>
+        <td>Sprint 2.0 — Polecat configuration</td>
+        <td>Claude Code (most mature Gas Town integration, matches Caroline's existing Claude/OpenCode usage)</td>
+      </tr>
+      <tr>
+        <td>Should refinery gates run in the Gas Town container or against host services?</td>
+        <td>Sprint 2.2 — Refinery merge queue</td>
+        <td>Against host services (Postgres :5432, Redis :6379 from docker-compose.dev.yml). Polecats need a running dev stack for integration tests.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tech-debt">
+  <h2>Known Technical Debt</h2>
+  <ul>
+    <li><strong>No existing CI pipeline</strong> — Caroline has zero automation (no GitHub Actions, no hooks). The refinery will be the first automated validation gate. This means there's no baseline to compare against, and initial false positives/negatives are expected.</li>
+    <li><strong>No Docker image registry</strong> — Gas Town images must be built locally. No pull-from-registry option. This is acceptable for a single-machine setup but would need addressing for multi-machine.</li>
+    <li><strong>AGENTS.md "no CI" mandate</strong> — Currently says "No CI/CD, no pre-commit hooks." This must be updated to document the refinery as the CI replacement while keeping pnpm commands as fallback.</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Risk Registry</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,11 +1,22 @@
 import { db } from './client';
 import { lobbies, lobbyMemberships } from './schema';
-import { eq, count } from 'drizzle-orm';
+import { eq, count, and, isNull } from 'drizzle-orm';
 
 export class LobbyRepository {
   async findById(id: string) {
     const [lobby] = await db.select().from(lobbies).where(eq(lobbies.id, id));
     return lobby || null;
+  }
+
+  async isMember(lobbyId: string, userId: string): Promise<boolean> {
+    const [membership] = await db.select()
+      .from(lobbyMemberships)
+      .where(and(
+        eq(lobbyMemberships.lobbyId, lobbyId),
+        eq(lobbyMemberships.userId, userId),
+        isNull(lobbyMemberships.revokedAt),
+      ));
+    return !!membership;
   }
 
   async findAll() {
@@ -49,6 +60,15 @@ export class LobbyRepository {
 
       return lobby;
     });
+  }
+
+  async addMember(lobbyId: string, userId: string, role: 'member' | 'owner' = 'member') {
+    try {
+      await db.insert(lobbyMemberships)
+        .values({ lobbyId, userId, role });
+    } catch {
+      // Ignore duplicate membership errors — user is already a member
+    }
   }
 
   async update(id: string, data: Partial<typeof lobbies.$inferInsert>) {

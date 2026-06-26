@@ -1,4 +1,4 @@
-export type CoercionReason = 'string_to_number' | 'case_normalization' | 'null_string';
+export type CoercionReason = 'string_to_number' | 'case_normalization' | 'null_string' | 'string_to_object' | 'strip_prefix';
 
 export interface CoercionWarning {
   path: string;
@@ -15,6 +15,9 @@ export interface CoercionResult {
 
 const KNOWN_TOOL_NAMES = new Set([
   'create_shape',
+  'create_concept',
+  'create_arrow',
+  'create_frame',
   'update_shape',
   'delete_shape',
 ]);
@@ -31,6 +34,10 @@ const NULLABLE_STRING_FIELDS = new Set([
   'fromId', 'toId', 'maxWidth',
 ]);
 
+const PREFIX_STRIP_FIELDS = new Set([
+  'fromId', 'toId',
+]);
+
 function isNumericString(val: string): boolean {
   return /^-?\d+(\.\d+)?$/.test(val.trim());
 }
@@ -42,6 +49,9 @@ function normalizeToolName(name: string): string {
   const stripped = lower.replace(/[^a-z0-9_]/g, '');
 
   if (stripped === 'createshape' || stripped === 'create_shape') return 'create_shape';
+  if (stripped === 'createconcept' || stripped === 'create_concept') return 'create_concept';
+  if (stripped === 'createarrow' || stripped === 'create_arrow') return 'create_arrow';
+  if (stripped === 'createframe' || stripped === 'create_frame') return 'create_frame';
   if (stripped === 'updateshape' || stripped === 'update_shape') return 'update_shape';
   if (stripped === 'deleteshape' || stripped === 'delete_shape') return 'delete_shape';
 
@@ -52,6 +62,13 @@ function coerceValue(key: string, val: unknown, path: string, warnings: Coercion
   if (NULLABLE_STRING_FIELDS.has(key) && val === 'null') {
     warnings.push({ path, original: val, coerced: null, reason: 'null_string' });
     return null;
+  }
+
+  // LLM may emit fromId/toId with "shape:" prefix; strip it to avoid double-prefixing in the factory
+  if (PREFIX_STRIP_FIELDS.has(key) && typeof val === 'string' && val.startsWith('shape:')) {
+    const stripped = val.slice(6);
+    warnings.push({ path, original: val, coerced: stripped, reason: 'strip_prefix' });
+    return stripped;
   }
 
   if (NUMERIC_FIELDS.has(key) && typeof val === 'string' && isNumericString(val)) {
@@ -70,6 +87,19 @@ function coerceValue(key: string, val: unknown, path: string, warnings: Coercion
 
   if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
     return coerceObject(val as Record<string, unknown>, path, warnings);
+  }
+
+  // LLM sometimes JSON-encodes nested objects as strings (e.g., shape: "{\"_type\":...}")
+  if (typeof val === 'string' && val.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(val);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        warnings.push({ path, original: val.slice(0, 80) + (val.length > 80 ? '…' : ''), coerced: '(object)', reason: 'string_to_object' });
+        return coerceObject(parsed as Record<string, unknown>, path, warnings);
+      }
+    } catch {
+      // Not valid JSON — pass through as-is
+    }
   }
 
   return val;

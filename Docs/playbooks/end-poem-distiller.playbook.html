@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook: End Poem Distiller Stress Test</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="playbook" data-playbook-name="end-poem-distiller" data-status="active">
+
+<header>
+  <h1>End Poem Distiller Stress Test</h1>
+  <div class="meta">
+    <span>Type: playbook</span>
+    <span>Status: active</span>
+    <span>Tools: capture_audio, get_canvas_shapes, get_caroline_actions, get_transcript, get_automerge_state</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Stress-test the distiller pipeline with the Minecraft End Poem — a ~7.5-minute two-voice philosophical dialogue — to qualitatively assess whether the distiller extracts concepts, builds relationships, filters noise, and maintains structure. Two connected browser clients play interleaved turns (Voice 1 on Tab 0, Voice 2 on Tab 1) through the full WebRTC → AssemblyAI → distiller pipeline. A 12-point quality verification rubric is run against the final whiteboard state.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+  <ul>
+    <li>Full stack running: backend (:4050), web (:5050), audio-worker (:4060), distiller (worker loop)</li>
+    <li>WAV files generated: <code>node apps/web/test-assets/end-poem/generate.mjs</code></li>
+    <li>76 turn WAVs in <code>apps/web/public/test-assets/end-poem/</code></li>
+    <li>Silent WAV for fake audio capture: <code>apps/web/public/test-assets/silence.wav</code></li>
+    <li>macOS with <code>ffmpeg</code> and <code>ffprobe</code> installed (for WAV generation only)</li>
+    <li>Chrome with CDP on port 9222 (launched by coordinator)</li>
+    <li>Test users seeded: User A (tab 0, Voice 1) and User B (tab 1, Voice 2)</li>
+  </ul>
+</section>
+
+<section id="tools">
+  <h2>Relevant Tool Schemas</h2>
+
+  <pre data-tool-schema="capture_audio">{
+  "name": "capture_audio",
+  "description": "Capture audio from a WAV file through the WebRTC microphone pipeline for transcription",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "url": { "type": "string", "description": "URL to the WAV audio file to capture through the mic pipeline" }
+    },
+    "required": ["url"]
+  }
+}</pre>
+
+  <pre data-tool-schema="get_canvas_shapes">{
+  "name": "get_canvas_shapes",
+  "description": "List all shapes currently on the whiteboard canvas",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+
+  <pre data-tool-schema="get_caroline_actions">{
+  "name": "get_caroline_actions",
+  "description": "List all distiller actions that have been applied to the canvas",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "limit": { "type": "number", "description": "Maximum number of actions to return" }
+    }
+  }
+}</pre>
+
+  <pre data-tool-schema="get_transcript">{
+  "name": "get_transcript",
+  "description": "Read the current transcript entries with speaker attribution and timestamps",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "limit": { "type": "number", "description": "Maximum number of entries to return" }
+    }
+  }
+}</pre>
+
+  <pre data-tool-schema="get_automerge_state">{
+  "name": "get_automerge_state",
+  "description": "Dump the raw Automerge document state for debugging",
+  "inputSchema": { "type": "object", "properties": {} }
+}</pre>
+</section>
+
+<section id="steps">
+  <h2>Steps</h2>
+  <ol>
+    <li data-step-id="1">
+      <p data-intent>Launch Chrome with two tabs on localhost:5050 using silent fake audio capture</p>
+      <p class="note">Coordinator sets FAKE_AUDIO_WAV=silence.wav to avoid golden-path.wav leaking into the distiller pipeline during inter-turn gaps. Uses --autoplay-policy=no-user-gesture-required and --use-fake-device-for-media-stream.</p>
+    </li>
+    <li data-step-id="2">
+      <p data-intent>Authenticate User A on Tab 0 and User B on Tab 1</p>
+      <p class="note">Uses test-helpers.sh auth_both which seeds dev users and sets JWT in localStorage.</p>
+    </li>
+    <li data-step-id="3">
+      <p data-intent>Create lobby named "End Poem Stress Test" on Tab 0</p>
+      <data data-expect-contains>{"id": "..."}</data>
+    </li>
+    <li data-step-id="4" data-participant="cross">
+      <p data-intent>Join the lobby on Tab 1 using the captured lobby ID</p>
+      <p class="note">Wait 5s for WebRTC connection + WebMCP polyfill registration in lobby context.</p>
+    </li>
+    <li data-step-id="5" data-participant="A">
+      <p data-intent>Play Voice 1 turn 001 through capture_audio on Tab 0</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="6" data-participant="B">
+      <p data-intent>Play Voice 2 turn 002 through capture_audio on Tab 1</p>
+      <data data-expect-contains>{"success": true}</data>
+    </li>
+    <li data-step-id="7">
+      <p data-intent>Repeat interleaved playback for all 76 turns, alternating Tab 0 (Voice 1) and Tab 1 (Voice 2), with 1.5s gap between turns</p>
+      <p class="note">Coordinator reads manifest.json for turn timing. Every 30s, captures a canvas snapshot for the monotonic growth and latency checks.</p>
+      <data data-poll='{"intervalMs": 30000, "timeoutMs": 540000}'></data>
+    </li>
+    <li data-step-id="8">
+      <p data-intent>Wait 90s after last turn for distiller cycles to complete</p>
+      <p class="note">6 distiller cycles at 15s each, plus LLM latency buffer.</p>
+    </li>
+    <li data-step-id="9" data-participant="cross">
+      <p data-intent>Query final whiteboard state from both Tab 0 and Tab 1</p>
+      <p class="note">Collects get_canvas_shapes (both tabs), get_caroline_actions, get_transcript, get_automerge_state.</p>
+    </li>
+    <li data-step-id="10">
+      <p data-intent>Run the 12-point quality verification rubric against collected data</p>
+      <p class="note">Score ≥ 8/12 required for pass. Rubric checks: concept coverage, relationship density, structural grouping, noise filtering, conciseness, no duplicates, update actions, completion, CRDT convergence, intent quality, monotonic growth, latency.</p>
+      <data data-expect-contains>{"score": "..."}</data>
+    </li>
+  </ol>
+</section>
+
+<section id="rubric">
+  <h2>12-Point Quality Rubric</h2>
+
+  <table>
+    <thead><tr><th>#</th><th>Check</th><th>Target</th><th>Rationale</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Concept coverage</td><td>≥ 10 of 15 key phrases in shape text</td><td>The distiller must extract core ideas from the poem</td></tr>
+      <tr><td>2</td><td>Relationship density</td><td>≥ 3 arrow/line shapes</td><td>Distiller should connect related concepts</td></tr>
+      <tr><td>3</td><td>Structural grouping</td><td>≥ 1 frame shape</td><td>Concepts should be organized into clusters</td></tr>
+      <tr><td>4</td><td>Noise filtering</td><td>0 shapes with scrambled text</td><td>Scrambled poem passages must not become shapes</td></tr>
+      <tr><td>5</td><td>Conciseness</td><td>≤ 40 shapes (76 turns)</td><td>Extraction, not verbatim transcription</td></tr>
+      <tr><td>6</td><td>No duplicates</td><td>0 duplicate text shapes</td><td>Distiller should check existing state</td></tr>
+      <tr><td>7</td><td>Update actions</td><td>≥ 1 update_shape action</td><td>Distiller should refine, not just create</td></tr>
+      <tr><td>8</td><td>Completion</td><td>≥ 10 shapes final</td><td>Whiteboard must not be empty after 8 min</td></tr>
+      <tr><td>9</td><td>CRDT convergence</td><td>Tab 0 == Tab 1 shapes</td><td>Automerge must sync under distiller load</td></tr>
+      <tr><td>10</td><td>Intent quality</td><td>All actions have descriptions</td><td>Every action should explain why it was taken</td></tr>
+      <tr><td>11</td><td>Monotonic growth</td><td>Shape count never decreases</td><td>Extraction should be cumulative during first pass</td></tr>
+      <tr><td>12</td><td>Latency</td><td>First shape ≤ 120s</td><td>Pipeline must be responsive</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="timing">
+  <h2>Timing Expectations</h2>
+
+  <table>
+    <thead><tr><th>Phase</th><th>Duration</th></tr></thead>
+    <tbody>
+      <tr><td>Chrome launch + auth + lobby setup</td><td>~15s</td></tr>
+      <tr><td>Interleaved playback (76 turns)</td><td>~8 min (479s audio + 114s gaps)</td></tr>
+      <tr><td>Post-playback distiller wait</td><td>90s</td></tr>
+      <tr><td>Final state collection + verification</td><td>~10s</td></tr>
+      <tr><td><strong>Total</strong></td><td><strong>~10 minutes</strong></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="output">
+  <h2>Output</h2>
+  <p>The coordinator writes the full result bundle to <code>/tmp/end-poem-result.json</code> and pipes it to the verification script. The verification script produces a structured JSON report:</p>
+
+  <pre>{
+  "playbook": "end-poem-distiller-verification",
+  "score": "X/12",
+  "checks": [
+    { "name": "Concept coverage", "pass": true, "detail": "Found 12/15 key phrases..." },
+    ...
+  ],
+  "summary": "..."
+}</pre>
+
+  <p>Exit code 0 if score ≥ 8/12. The score is intentionally lenient — the rubric is a tuning tool, not a hard gate.</p>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">Playbooks</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">End Poem Distiller Stress Test</span>
+</nav>
+
+</article>
+
+</body>
+</html>

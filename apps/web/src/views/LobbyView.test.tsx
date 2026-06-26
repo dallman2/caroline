@@ -8,7 +8,14 @@ import { AudioDeviceProvider } from '../contexts/AudioDeviceContext';
 
 // Mock the lobby store to be ready immediately
 vi.mock('../hooks/tldraw/useLobbyStore', () => ({
-  useLobbyStore: () => ({ store: { listen: vi.fn(() => vi.fn()), mergeRemoteChanges: vi.fn() }, status: 'ready' }),
+  useLobbyStore: () => ({
+    store: { listen: vi.fn(() => vi.fn()), mergeRemoteChanges: vi.fn() },
+    status: 'ready',
+    automergeRecords: [],
+    syncService: {
+      onEvent: vi.fn().mockReturnValue(vi.fn()),
+    },
+  }),
 }));
 
 afterEach(() => {

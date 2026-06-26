@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gastown Setup Guide — References</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v0.X-gastown-dev-orchestration">
+
+<header>
+  <h1>Gastown Setup Guide</h1>
+  <div class="meta">
+    <span>Date: 2026-06-16</span>
+    <span>Target: macOS with Docker</span>
+  </div>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>Gas Town (<code>github.com/gastownhall/gastown</code>) is a Go-based multi-agent orchestration system for coordinating AI coding agents (Claude Code, Codex, Copilot, OpenCode, etc.) across multiple projects. This guide covers machine-level setup on macOS, Docker containerization, and adding projects as rigs.</p>
+  <p>Gas Town lives at <code>~/gt/</code> and is independent of any project's infrastructure. Caroline is one rig among many.</p>
+</section>
+
+<section id="prerequisites">
+  <h2>Prerequisites</h2>
+
+  <table>
+    <thead><tr><th>Tool</th><th>Min Version</th><th>Install</th></tr></thead>
+    <tbody>
+      <tr><td>Go</td><td>1.25.8+</td><td><code>brew install go</code></td></tr>
+      <tr><td>Git</td><td>2.25+</td><td>Built into macOS</td></tr>
+      <tr><td>Dolt</td><td>2.0.7+</td><td><code>brew install dolt</code></td></tr>
+      <tr><td>tmux</td><td>3.0+</td><td><code>brew install tmux</code></td></tr>
+      <tr><td>Gas Town CLI</td><td>latest</td><td><code>brew install gastown</code></td></tr>
+      <tr><td>Docker</td><td>recent</td><td>Docker Desktop</td></tr>
+      <tr><td>Node.js</td><td>22+</td><td>For Caroline builds inside container</td></tr>
+      <tr><td>pnpm</td><td>latest</td><td><code>corepack enable && corepack prepare pnpm@latest --activate</code></td></tr>
+    </tbody>
+  </table>
+
+  <p><strong>Important for macOS</strong>: Do not use <code>go install</code> — unsigned binaries get SIGKILL'd. Use Homebrew exclusively. The npm package (<code>@gastown/gt</code>) is an alternative but Homebrew is the recommended path.</p>
+</section>
+
+<section id="host-setup">
+  <h2>Machine-Level Setup (Host)</h2>
+
+  <h3>1. Install Gas Town CLI</h3>
+  <pre><code>brew install gastown go dolt tmux</code></pre>
+
+  <h3>2. Verify Installation</h3>
+  <pre><code>gt version</code></pre>
+
+  <h3>3. Initialize Town</h3>
+  <pre><code>gt install ~/gt --git</code></pre>
+  <p>This creates the full directory structure at <code>~/gt/</code> including settings, directives, daemon, mayor, and Dolt data directories.</p>
+
+  <h3>4. Configure Git Identity</h3>
+  <pre><code>export GIT_USER="Your Name"
+export GIT_EMAIL="you@example.com"</code></pre>
+  <p>Add these to your shell profile (<code>~/.zshrc</code>) so they persist across sessions.</p>
+
+  <h3>5. Health Check</h3>
+  <pre><code>gt doctor
+gt feed        # TUI activity dashboard
+gt dashboard   # Web dashboard on :8080</code></pre>
+</section>
+
+<section id="docker-setup">
+  <h2>Docker Environment</h2>
+
+  <h3>1. Clone Gas Town Repository</h3>
+  <pre><code>git clone https://github.com/gastownhall/gastown.git /tmp/gastown-src
+cd /tmp/gastown-src
+git checkout &lt;latest-stable-tag&gt;</code></pre>
+
+  <h3>2. Create Custom Dockerfile</h3>
+  <p>The stock Gas Town Dockerfile doesn't include Node.js or pnpm. For Caroline builds, create an extended Dockerfile at <code>~/gt/Dockerfile</code>:</p>
+  <pre><code>FROM gas-town-base  # built from the Gas Town repo Dockerfile
+
+# Additional Caroline build dependencies
+RUN apt-get update && apt-get install -y \
+    python3 make g++ curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y nodejs
+
+# pnpm
+RUN corepack enable && corepack prepare pnpm@latest --activate</code></pre>
+
+  <h3>3. Create docker-compose.gastown.yml</h3>
+  <p>Place at <code>~/gt/docker-compose.gastown.yml</code>:</p>
+  <pre><code>services:
+  gastown:
+    build: .
+    container_name: gastown-sandbox
+    volumes:
+      - agent-home:/home/agent
+      - ~/gt:/gt                           # bind mount for repos
+      - dolt-data:/gt/.dolt-data           # named volume (CRITICAL: no bind mount)
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+    environment:
+      - GIT_USER=${GIT_USER}
+      - GIT_EMAIL=${GIT_EMAIL}
+      - IS_SANDBOX=1
+    security_opt:
+      - no-new-privileges:true
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+      - NET_RAW
+    cap_drop:
+      - ALL
+    init: true
+
+volumes:
+  agent-home:
+  dolt-data:            # Named volume — do NOT change to bind mount</code></pre>
+
+  <h3>4. Build and Start</h3>
+  <pre><code>docker compose -f docker-compose.gastown.yml build
+docker compose -f docker-compose.gastown.yml up -d</code></pre>
+
+  <h3>5. Enter Container</h3>
+  <pre><code>docker compose -f docker-compose.gastown.yml exec gastown zsh
+gt up</code></pre>
+
+  <h3>Critical: Dolt Volume</h3>
+  <p><strong>Never use a macOS bind mount for <code>.dolt-data/</code>.</strong> macOS VirtioFS doesn't guarantee POSIX fsync semantics, causing Dolt journal corruption. The named Docker volume provides an ext4 filesystem inside the VM that Dolt can rely on. This is a hard requirement discovered across multiple Gas Town release cycles.</p>
+</section>
+
+<section id="daily-workflow">
+  <h2>Daily Workflow (Manual Startup)</h2>
+
+  <p><strong>Gas Town starts manually — no auto-start on login.</strong> This prevents idle token burn from patrol agents running overnight. The LaunchAgent was intentionally removed.</p>
+
+  <h3>Startup</h3>
+  <pre><code>gtup              # alias: brings up daemon, Mayor, Deacon, parks idle rigs
+# or manually:
+cd ~/gt && gt up  # Start daemon + agents</code></pre>
+
+  <h3>Boot Caroline agents</h3>
+  <pre><code>gt rig start caroline              # Start Witness + Refinery
+gt rig park ai_job_search           # Park rigs you're NOT working on</code></pre>
+
+  <h3>Dispatch work</h3>
+  <pre><code>bd create --title "Fix the type error" --description "..."
+gt sling ca-xyz caroline             # Dispatch to polecat
+gt sling ca-xyz caroline --agent type-safety-auditor  # Specialized agent</code></pre>
+
+  <h3>Monitor</h3>
+  <pre><code>gtf                               # TUI dashboard (alias: gtfeed)
+gt dashboard                       # Web UI on :8080
+http://localhost:3051              # Grafana (Gas Town dashboard)</code></pre>
+
+  <h3>Pause / Resume</h3>
+  <pre><code>gtestop                            # Freeze all agents (alias, preserves state)
+gtthaw                             # Resume from freeze (alias)
+# Raw commands:
+gt estop -r "lunch break"          # Freeze all agents (SIGTSTP, preserves state)
+gt thaw                             # Resume from freeze</code></pre>
+
+  <h3>Shutdown (end of day)</h3>
+  <pre><code>gt rig park caroline                # Stop Caroline's Witness + Refinery
+gtdown                              # Full shutdown (alias)
+# or: gt down                        # Stop daemon + Dolt + all agents</code></pre>
+
+  <h3>Shell aliases</h3>
+  <table>
+    <thead><tr><th>Alias</th><th>Command</th></tr></thead>
+    <tbody>
+      <tr><td><code>gtup</code></td><td>Start Gas Town (daemon + agents)</td></tr>
+      <tr><td><code>gtdown</code></td><td>Full shutdown</td></tr>
+      <tr><td><code>gtstat</code></td><td>Show town + rig status</td></tr>
+      <tr><td><code>gtfeed</code></td><td>TUI activity monitor</td></tr>
+      <tr><td><code>gtestop</code></td><td>Freeze all agents (estop)</td></tr>
+      <tr><td><code>gtthaw</code></td><td>Resume frozen agents (thaw)</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Why manual startup?</h3>
+  <p>Each patrol agent (Witness, Refinery, Deacon) runs a patrol loop that calls the LLM every cycle. With 3 rigs &times; 2 patrol agents + Mayor + Deacon = 8 OpenCode sessions, idle burn overnight costs significant API credits. Manual startup means <strong>zero idle burn</strong>. The daemon and Dolt use no LLM tokens.</p>
+</section>
+
+<section id="cost-tuning">
+  <h2>Cost Tuning (Phase 4)</h2>
+
+  <p>Gas Town patrol agents (Witness, Refinery, Deacon, Mayor) run continuous polling loops, calling the LLM every cycle. Without cost tuning, idle burn reaches ~$10/night on v4-pro. Phase 4 implements a two-tier cost strategy that reduces patrol costs by ~90% while preserving quality for implementation work.</p>
+
+  <h3>Model Tier Strategy</h3>
+  <table>
+    <thead><tr><th>Role</th><th>Model</th><th>Cost</th></tr></thead>
+    <tbody>
+      <tr><td>Polecat (workers)</td><td><code>deepseek/deepseek-v4-pro</code></td><td>Full price — quality matters</td></tr>
+      <tr><td>Patrol (Witness, Refinery, Mayor, Deacon)</td><td><code>deepseek/deepseek-v4-flash</code></td><td>~1/10th cost — monitoring only</td></tr>
+    </tbody>
+  </table>
+
+  <h3>1. Patrol Agent Configuration</h3>
+  <p>Create an OpenCode agent that pins patrol roles to v4-flash:</p>
+  <pre><code>
+# ~/gt/.opencode/agents/patrol.md
+---
+model: deepseek/deepseek-v4-flash
+mode: primary
+description: Gas Town patrol agent — low-cost monitoring, no code changes.
+---</code></pre>
+
+  <p>Register with Gastown and set as town default:</p>
+  <pre><code>gt config agent set patrol "opencode --agent patrol" --provider opencode
+gt config default-agent patrol</code></pre>
+
+  <p>Re-register custom agents to use patrol base:</p>
+  <pre><code>gt config agent set type-safety-auditor "opencode --agent patrol" --provider opencode
+gt config agent set testing-substrate-builder "opencode --agent patrol" --provider opencode
+gt config agent set automerge-specialist "opencode --agent patrol" --provider opencode</code></pre>
+
+  <p>Update per-rig role_agents in <code>config.json</code>:</p>
+  <pre><code>"role_agents": {
+  "witness": "patrol",
+  "refinery": "patrol",
+  "polecat": "opencode",
+  "default": "opencode"
+}</code></pre>
+
+  <h3>2. Interval Tuning</h3>
+  <p>Reduce polling frequency to minimize cycle count:</p>
+  <table>
+    <thead><tr><th>Setting</th><th>Old</th><th>New</th><th>Reduction</th></tr></thead>
+    <tbody>
+      <tr><td>Refinery poll_interval</td><td>30s</td><td>5m</td><td>90% (2880 → 288 cycles/day)</td></tr>
+      <tr><td>Doctor interval</td><td>5m</td><td>30m</td><td>83%</td></tr>
+      <tr><td>Backup interval</td><td>15m</td><td>6h</td><td>96%</td></tr>
+      <tr><td>Compactor</td><td>enabled</td><td>disabled</td><td>100%</td></tr>
+      <tr><td>Reaper</td><td>enabled</td><td>disabled</td><td>100%</td></tr>
+    </tbody>
+  </table>
+  <pre><code># Per-rig refinery
+gt rig settings set caroline merge_queue.poll_interval "5m"
+gt rig settings set ai_job_search merge_queue.poll_interval "5m"
+
+# Town lifecycle
+gt config set lifecycle.doctor.interval "30m"
+gt config set lifecycle.backup.interval "6h"
+gt config set lifecycle.compactor.enabled false
+gt config set lifecycle.reaper.enabled false</code></pre>
+
+  <h3>3. Estop/Thaw Workflow</h3>
+  <p>For zero-cost overnight pauses, use estop (SIGTSTP) to freeze all agents without losing session context:</p>
+  <pre><code>gtestop -r "overnight pause"   # Freeze all agents — zero token burn
+gtthaw                          # Resume — agents continue where they left off</code></pre>
+
+  <p>Shell aliases (add to <code>~/.zshrc</code>):</p>
+  <pre><code>alias gtestop='cd ~/gt && GIT_USER=dallman2 GIT_EMAIL=daniel.allman@capx.io gt estop -r "manual pause"'
+alias gtthaw='cd ~/gt && GIT_USER=dallman2 GIT_EMAIL=daniel.allman@capx.io gt thaw'</code></pre>
+
+  <h3>Combined Savings</h3>
+  <p>Model tier reduction (v4-pro → v4-flash, ~10x cheaper) plus interval reduction (~10x fewer cycles) yields <strong>~100x total cost reduction</strong> for patrol agents. Overnight idle burn: from $10/night to pennies.</p>
+</section>
+
+<section id="adding-rig">
+  <h2>Adding a Project Rig</h2>
+
+  <h3>1. Add Rig</h3>
+  <pre><code>gt rig add caroline https://github.com/you/caroline.git</code></pre>
+  <p>This clones the repository into <code>~/gt/caroline/mayor/rig/</code> and sets up the rig database in Dolt.</p>
+
+  <h3>2. Create Crew Workspace</h3>
+  <pre><code>gt crew add yourname --rig caroline</code></pre>
+
+  <h3>3. Create Rig Directives</h3>
+  <p>Place at <code>~/gt/caroline/directives/polecat.md</code> and <code>mayor.md</code>. These are Gas Town hooks files injected into agent sessions via <code>gt prime</code>. They should contain:</p>
+  <ul>
+    <li>Build commands (<code>pnpm build</code>, <code>pnpm lint</code>, etc.)</li>
+    <li>Project-specific gotchas (Automerge WASM, mediasoup native deps)</li>
+    <li>Port standardization</li>
+    <li>Environment setup flow</li>
+  </ul>
+
+  <h3>4. Define Molecules</h3>
+  <p>Place formula TOML files at <code>~/gt/formula-overlays/caroline/</code>. Example (<code>validate.toml</code>):</p>
+  <pre><code>description = "Run lint and typecheck on Caroline"
+formula = "validate"
+version = 1
+pour = false
+
+[[steps]]
+id = "lint"
+title = "Run ESLint"
+description = "pnpm lint"
+
+[[steps]]
+id = "typecheck"
+title = "Run TypeScript check"
+description = "pnpm typecheck"
+needs = ["lint"]</code></pre>
+
+  <h3>5. Launch Mayor</h3>
+  <pre><code>gt mayor attach</code></pre>
+</section>
+
+<section id="multi-rig">
+  <h2>Multi-Rig Management</h2>
+
+  <p>Gas Town natively supports multiple rigs. Add as many as you need:</p>
+
+  <pre><code>gt rig add other-project https://github.com/you/other-project.git
+gt rig list                          # View all rigs
+gt feed                              # Monitor all rigs in TUI</code></pre>
+
+  <p>Each rig gets its own:</p>
+  <ul>
+    <li>Dolt database (under <code>.dolt-data/&lt;rig-name&gt;/</code>)</li>
+    <li>Witness (per-rig health monitor)</li>
+    <li>Refinery (per-rig merge queue)</li>
+    <li>Polecat sandboxes (git worktrees)</li>
+    <li>Directives and molecule overlays</li>
+  </ul>
+
+  <p>The Mayor and Deacon are town-level — they coordinate across all rigs. Convoys can bundle beads from multiple rigs for cross-project work.</p>
+</section>
+
+<section id="common-commands">
+  <h2>Common Commands</h2>
+
+  <table>
+    <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>gt install ~/gt --git</code></td><td>Initialize workspace</td></tr>
+      <tr><td><code>gt rig add &lt;name&gt; &lt;repo&gt;</code></td><td>Add project</td></tr>
+      <tr><td><code>gt crew add &lt;name&gt; --rig &lt;rig&gt;</code></td><td>Create human workspace</td></tr>
+      <tr><td><code>gt sling &lt;bead&gt; &lt;rig&gt;</code></td><td>Assign work to a polecat</td></tr>
+      <tr><td><code>gt mayor attach</code></td><td>Start coordinator agent</td></tr>
+      <tr><td><code>gt convoy create "Name" &lt;bead-ids&gt;</code></td><td>Create work batch</td></tr>
+      <tr><td><code>gt feed</code></td><td>TUI activity dashboard</td></tr>
+      <tr><td><code>gt dashboard</code></td><td>Web dashboard (htmx, port 8080)</td></tr>
+      <tr><td><code>gt doctor</code></td><td>Health checks</td></tr>
+      <tr><td><code>gt done</code></td><td>Submit work (polecats)</td></tr>
+      <tr><td><code>gt escalate -s HIGH "msg"</code></td><td>Escalate blocker</td></tr>
+      <tr><td><code>gt seance</code></td><td>Discover past sessions</td></tr>
+      <tr><td><code>gt prime</code></td><td>Context injection for agents</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="troubleshooting">
+  <h2>Troubleshooting</h2>
+
+  <h3>Dolt Data Corruption</h3>
+  <p><strong>Symptoms</strong>: Dolt fails to start, journal errors, data loss after container restart.<br>
+  <strong>Cause</strong>: <code>.dolt-data/</code> is on a macOS bind mount instead of a named Docker volume.<br>
+  <strong>Fix</strong>: Ensure <code>dolt-data:/gt/.dolt-data</code> is a named volume in docker-compose.yml, not a bind mount.</p>
+
+  <h3>tmux Sessions Hang</h3>
+  <p><strong>Symptoms</strong>: Polecat sessions stop responding, <code>gt feed</code> shows stuck agents.<br>
+  <strong>Fix</strong>: Check <code>tmux ls</code> inside the container. Kill stale sessions with <code>tmux kill-session -t &lt;name&gt;</code>. The Witness will respawn dead polecats automatically.</p>
+
+  <h3>API Rate Limit Pauses</h3>
+  <p><strong>Symptoms</strong>: Polecats stop working, daemon shows rate-limit pauses in logs.<br>
+  <strong>Fix</strong>: Reduce concurrent polecat count in scheduler config. The daemon distinguishes rate-limit pauses from crashes — it will wait and retry rather than burning the crash-loop fault budget.</p>
+
+  <h3>build-essential Missing in Container</h3>
+  <p><strong>Symptoms</strong>: <code>pnpm install</code> fails on mediasoup/opus native modules.<br>
+  <strong>Cause</strong>: Stock Gas Town Dockerfile doesn't include C++ build toolchain.<br>
+  <strong>Fix</strong>: Add <code>python3 make g++</code> to the extended Dockerfile. Alternatively, run Caroline builds on the host instead of inside the container.</p>
+
+  <h3>Go Version Mismatch</h3>
+  <p><strong>Symptoms</strong>: <code>go build</code> fails in Dockerfile with syntax errors.<br>
+  <strong>Fix</strong>: Ensure Dockerfile installs Go 1.25.8 from the official tarball (not apt). Pin the Gas Town commit SHA to a known-compatible version.</p>
+</section>
+
+<section id="references">
+  <h2>External References</h2>
+  <ul>
+    <li><a href="https://github.com/gastownhall/gastown">Gas Town GitHub</a> — source, documentation, releases</li>
+    <li><a href="https://github.com/gastownhall/gastown/blob/main/docs/">Gas Town Docs</a> — rigs, polecats, convoys, molecules, refinery</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Gastown Setup Guide</span>
+</nav>
+
+</article>
+
+</body>
+</html>

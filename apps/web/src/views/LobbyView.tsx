@@ -26,7 +26,11 @@ export const LobbyView: React.FC = () => {
   const { setColorMode } = useTheme();
   const { selectedVideoDeviceId, videoDevices, setSelectedVideoDeviceId } = useAudioDeviceContext();
   const lobbyId = id || 'default';
-  const { store, status } = useLobbyStore(lobbyId);
+  const [distillerActions, setDistillerActions] = useState<Array<{ id: string; type: string; description: string; timestamp: number; patchId: string }>>([]);
+  const handleDistillerAction = useCallback((action: { id: string; type: string; description: string; timestamp: number; patchId: string }) => {
+    setDistillerActions(prev => [...prev.slice(-499), action]);
+  }, []);
+  const { store, status, automergeRecords, syncService } = useLobbyStore(lobbyId, handleDistillerAction);
   useAmbientIngress(lobbyId);
 
   const userId = user?.id || 'unknown';
@@ -51,14 +55,14 @@ export const LobbyView: React.FC = () => {
     toggleVideo,
     setGlobalMuteState,
     replaceAudioTrack
-  } = useTranscription(lobbyId, userId);
+  } = useTranscription(lobbyId, syncService, userId);
 
   const {
     muteStatus,
     initiateMute,
     requestUnmute,
     consent
-  } = useMute(lobbyId, userId);
+  } = useMute(lobbyId, syncService, userId);
 
   const globalMuted = muteStatus.muted;
   const awaitingConsent = muteStatus.awaitingConsent;
@@ -84,10 +88,9 @@ export const LobbyView: React.FC = () => {
     });
   }, [muteStatus, setGlobalMuteState]);
 
-  const automergeState = useState<Record<string, unknown>>({})[0];
-  const distillerQueue = useState<string[]>([])[0];
-  const lobbyMetrics = useState({ connections: 0, lastSync: 0 })[0];
-  const distillerActions = useState<Array<{ id: string; type: string; description: string; timestamp: number; patchId: string }>>([])[0];
+  const automergeState = automergeRecords;
+  const [distillerQueue] = useState<string[]>([]);
+  const [lobbyMetrics] = useState({ connections: 0, lastSync: 0 });
 
   const participantNames = useMemo(() => {
     const map = new Map<string, string>();

@@ -1,5 +1,5 @@
 import './env';
-import { logger } from '@caroline/shared';
+import { logger, AppError } from '@caroline/shared';
 import { initTracer } from '@caroline/shared/node';
 import cors from 'cors';
 import express from 'express';
@@ -9,6 +9,7 @@ import { RedisService } from './services/redis.service';
 import { SyncService } from './services/sync.service';
 import { AutomergeService } from './services/automerge.service';
 import { WebRtcService } from './services/webrtc.service';
+import { MediasoupSupervisor } from './services/mediasoup-supervisor';
 import { SseService } from './services/sse.service';
 import { MuteService } from './services/mute.service';
 import { PresenceService } from './services/presence.service';
@@ -18,24 +19,50 @@ import { createSyncRouter } from './routes/sync.routes';
 import { createLobbyRouter } from './routes/lobby.routes';
 import { createIngressRouter } from './routes/ingress.routes';
 import { createWebRtcRouter } from './routes/webrtc.routes';
-import { createTranscriptRouter } from './routes/transcript.routes';
 import { createDistillerRouter } from './routes/distiller.routes';
 import { createMuteRouter } from './routes/mute.routes';
 import { createCanvasRoutes } from './routes/canvas.routes';
+import { createToolCallRoutes } from './routes/tool-call.routes';
 import { createDevRouter } from './routes/dev.routes';
+import { DistillerWorkerService } from './services/distiller-worker.service';
+import { correlationIdMiddleware } from './middleware/correlation-id';
+import { register } from 'prom-client';
+import { monitorEventLoopDelay } from 'perf_hooks';
+import { eventLoopLagMs } from './metrics';
 
 // Initialize tracing
 initTracer('caroline-backend');
+
+// Event-loop lag monitoring (prometheus)
+const elHistogram = monitorEventLoopDelay({ resolution: 20 });
+elHistogram.enable();
+setInterval(() => {
+  eventLoopLagMs.set(elHistogram.percentile(95) / 1e6);
+}, 1000).unref();
+
+export interface AppServices {
+  app: express.Express;
+  syncService: SyncService;
+  automergeService: AutomergeService;
+  transcriptionService: TranscriptionService;
+}
 
 export function createApp(
   authService = new AuthService(),
   redisService = new RedisService(),
   automergeService = new AutomergeService(),
-  syncService = new SyncService(automergeService),
-  webrtcService = new WebRtcService(),
-  sseService = new SseService(),
-  muteService = new MuteService(sseService)
-) {
+  syncService?: SyncService,
+  webrtcService?: WebRtcService,
+  sseService?: SseService,
+  muteService?: MuteService,
+  mediasoupSupervisor?: MediasoupSupervisor,
+): AppServices {
+  const supervisor = mediasoupSupervisor || new MediasoupSupervisor();
+  const autoService = automergeService || new AutomergeService();
+  const sync = syncService || new SyncService(autoService);
+  const webrtc = webrtcService || new WebRtcService(supervisor);
+  const sse = sseService || new SseService(sync);
+  const mute = muteService || new MuteService(sse);
   const app = express();
 
   app.use(express.json());
@@ -50,28 +77,40 @@ export function createApp(
   }));
 
   // Initialize Transcription (Delegated to Audio Worker)
-  new TranscriptionService(webrtcService, sseService);
+  const transcriptionService = new TranscriptionService(webrtc, sse);
+
+  // Wire maintenance lock for serializing compactMaster against persistDirtyDocs
+  autoService.setMaintenanceLockProvider(
+    (lobbyId: string) => sync.acquireMaintenanceLock(lobbyId)
+  );
 
   // Initialize Presence (tracks connected participants per lobby)
-  const presenceService = new PresenceService(sseService);
+  const presenceService = new PresenceService(sse);
 
   // Wire WebRtcService events to PresenceService
-  webrtcService.on('transportcreated', ({ transportId, userId, lobbyId }) => {
+  webrtc.on('transportcreated', ({ transportId, userId, lobbyId }) => {
     if (userId) presenceService.registerTransport(lobbyId, userId, transportId);
   });
-  webrtcService.on('transportclosed', ({ transportId }) => {
+  webrtc.on('transportclosed', ({ transportId }) => {
     presenceService.removeTransport(transportId);
   });
-  webrtcService.on('newproducer', ({ producer, lobbyId }) => {
+  webrtc.on('newproducer', ({ producer, lobbyId }) => {
     const userId = producer.appData['userId'] as string | undefined;
     if (userId) presenceService.registerProducer(producer.id, userId, lobbyId, producer.kind);
   });
-  webrtcService.on('producerclosed', ({ producerId }) => {
+  webrtc.on('producerclosed', ({ producerId }) => {
     presenceService.unregisterProducer(producerId);
   });
 
+  // Wire mediasoup worker restart → SSE client renegotiation
+  webrtc.on('renegotiate', ({ lobbyIds, correlation_id }: { lobbyIds: string[]; correlation_id: string }) => {
+    for (const lobbyId of lobbyIds) {
+      sync.broadcastWebrtcRenegotiate(lobbyId, correlation_id);
+    }
+  });
+
   // Start background tasks
-  automergeService.startMaintenanceLoop();
+  autoService.startMaintenanceLoop();
 
   // Request logging middleware
   app.use((req, res, next) => {
@@ -91,27 +130,42 @@ export function createApp(
     next();
   });
 
+  // Correlation ID middleware — sets AsyncLocalStorage context for all downstream handlers
+  app.use(correlationIdMiddleware);
+
   // Routes
   app.use('/auth', createAuthRouter(authService));
-  app.use('/api/v1/sync', createSyncRouter(syncService, authService));
+  app.use('/api/v1/sync', createSyncRouter(sync, authService, redisService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
-  app.use('/api/v1/lobby', createLobbyRouter(redisService, automergeService, authService, syncService));
-  app.use('/api/v1/webrtc', createWebRtcRouter(webrtcService, authService));
-  app.use('/api/v1/transcript', createTranscriptRouter(sseService, authService, redisService));
-  app.use('/api/v1/internal/distiller', createDistillerRouter(syncService));
-  app.use('/api/v1/canvas', createCanvasRoutes(syncService));
-  app.use('/', createMuteRouter(muteService, authService));
+  app.use('/api/v1/lobby', createLobbyRouter(redisService, autoService, authService, sync));
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtc, authService));
+  app.use('/api/v1/internal/distiller', createDistillerRouter(sync));
+  app.use('/api/v1/canvas', createCanvasRoutes(sync, authService));
+  app.use('/api/v1/tool-call', createToolCallRoutes(sync, authService));
+  app.use('/', createMuteRouter(mute, authService));
 
   if (process.env['NODE_ENV'] !== 'production') {
     app.use('/api/v1/dev', createDevRouter());
   }
 
   app.get('/health', (req, res) => {
-    res.json({
-      status: 'healthy',
+    const mediasoupStatus = supervisor.getHealth();
+    const overallStatus = mediasoupStatus === 'degraded' ? 'degraded' : 'healthy';
+    res.status(overallStatus === 'degraded' ? 503 : 200).json({
+      status: overallStatus,
+      mediasoup: mediasoupStatus,
       timestamp: new Date().toISOString(),
       service: 'caroline-backend'
     });
+  });
+
+  app.get('/metrics', async (req, res) => {
+    try {
+      res.set('Content-Type', register.contentType);
+      res.end(await register.metrics());
+    } catch (err) {
+      res.status(500).end(String(err));
+    }
   });
 
   // Global Error Handler
@@ -124,41 +178,106 @@ export function createApp(
         stack: error.stack,
       }
     });
-    const status = err instanceof Error && 'status' in err ? (err as Error & { status: number }).status : 500;
+    const status = err instanceof AppError
+      ? err.status
+      : err instanceof Error && 'status' in err
+        ? (err as Error & { status: number }).status
+        : 500;
     res.status(status).json({
       error: 'Internal Server Error',
       message: process.env['NODE_ENV'] === 'development' ? error.message : 'An unexpected error occurred'
     });
   });
 
-  return app;
+  return { app, syncService: sync, automergeService: autoService, transcriptionService };
 }
 
 if (process.env['NODE_ENV'] !== 'test') {
   const port = process.env['PORT'] || 3000;
   
-  const webrtcService = new WebRtcService();
-  const app = createApp(
+  const redisService = new RedisService();
+  const supervisor = new MediasoupSupervisor();
+  const webrtcService = new WebRtcService(supervisor);
+  const { app, syncService, transcriptionService } = createApp(
+    undefined,
+    redisService,
     undefined,
     undefined,
+    webrtcService,
     undefined,
     undefined,
-    webrtcService
+    supervisor
   );
   
-  webrtcService.init().then(() => {
-    app.listen(port, () => {
+  let server: ReturnType<typeof app.listen> | null = null;
+  let distillerWorker: DistillerWorkerService | null = null;
+
+  // In-process distiller — feature-gated prototype (D4 decision gate)
+  if (process.env['DISTILLER_IN_PROCESS'] === '1') {
+    distillerWorker = new DistillerWorkerService(redisService, syncService);
+    distillerWorker.start();
+  }
+
+  supervisor.init().then(() => {
+    server = app.listen(port, () => {
       logger.info(`Caroline Backend listening on port ${port}`);
     });
   }).catch((err: unknown) => {
     const message = err instanceof Error ? err.message : 'Unknown error';
-    logger.error('Failed to initialize WebRtcService', { error: { message } });
+    logger.error('Failed to initialize mediasoup supervisor', { error: { message } });
     process.exit(1);
   });
 
   // Graceful shutdown
-  process.on('SIGTERM', () => {
-    logger.info('SIGTERM signal received: closing HTTP server');
+  const shutdown = async (signal: string) => {
+    logger.info(`${signal} signal received: shutting down`, { signal });
+    
+    // Stop in-process distiller first (prevents new mutations during flush)
+    if (distillerWorker) {
+      distillerWorker.stop();
+    }
+
+    // Stop accepting new connections
+    if (server) {
+      server.close();
+    }
+
+    // Stop active transcriptions before flushing state
+    try {
+      await transcriptionService.stopAllPipelines();
+    } catch (err) {
+      logger.error('Failed to stop transcription pipelines during shutdown', {
+        error: { message: err instanceof Error ? err.message : String(err) }
+      });
+    }
+
+    // Flush dirty docs one final time with a 5s timeout
+    try {
+      const flushPromise = syncService.shutdown();
+      const timeoutPromise = new Promise<number>((_, reject) =>
+        setTimeout(() => reject(new Error('persistDirtyDocs timed out after 5s')), 5000)
+      );
+      const flushed = await Promise.race([flushPromise, timeoutPromise]);
+      logger.info('Final persistDirtyDocs flush complete', { flushedDocCount: flushed });
+    } catch (err) {
+      logger.error('Final persistDirtyDocs flush failed or timed out', {
+        error: { message: err instanceof Error ? err.message : String(err) }
+      });
+    }
+
+    // Shut down mediasoup supervisor
+    try {
+      await supervisor.shutdown();
+    } catch { /* best-effort */ }
+
+    // Close Redis connection
+    try {
+      await redisService.close();
+    } catch { /* best-effort */ }
+
     process.exit(0);
-  });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }

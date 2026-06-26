@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Polecat Configuration — Phase 2 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="2" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Polecat Configuration</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Configure Gas Town polecat agents for the Caroline rig. Define agent presets in <code>settings/agents.json</code> mapping Caroline's AGENTS.md subagents to polecat role configurations. Configure the scheduler to manage API rate limits across concurrent polecats.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Gas Town supports multiple AI coding agent runtimes (Claude Code, Codex, Copilot, OpenCode, etc.) with built-in presets. Caroline's AGENTS.md defines 7 subagent roles that map naturally to specialized polecat presets. Claude Code is the primary runtime — it's the most mature Gas Town integration and matches Caroline's existing Claude/OpenCode usage in the OpenCode skills. The scheduler capacity governor prevents API rate limit exhaustion when multiple polecats run concurrently.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Define primary polecat preset (Claude Code) in <code>agents.json</code></li>
+      <li>Define alternative runtimes (Codex, Copilot) as optional presets</li>
+      <li>Map AGENTS.md subagents to specialized polecat presets: type-safety-auditor, testing-substrate-builder, automerge-specialist</li>
+      <li>Configure <code>role_agents</code> in rig config (witness, polecat, default assignments)</li>
+      <li>Configure scheduler capacity governor (max concurrent polecats)</li>
+      <li>Test: <code>gt sling &lt;bead&gt; caroline --agent type-safety-auditor</code> dispatches to correct preset</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Custom polecat runtimes beyond built-in Gas Town presets</li>
+      <li>Witness and refinery configuration (Sprints 2.1, 2.2)</li>
+      <li>Full subagent mapping for all 7 roles (start with 3, expand later)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Primary Agent Configuration</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Define Claude Code preset</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>In <code>~/gt/caroline/settings/agents.json</code>, define Claude Code as the primary polecat runtime: provider <code>claude</code>, command <code>claude</code>, default prompt mode. Include <code>--dangerously-skip-permissions</code> for autonomous operation.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Define alternative presets</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>Define Codex and Copilot as optional alternatives with their respective CLI commands and provider identifiers. Mark as experimental — don't assign as defaults.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Role-Specific Presets</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: type-safety-auditor preset</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>Define a polecat preset for type safety auditing. Injects type-checking-specific context: <code>pnpm typecheck</code> as primary command, understanding of <code>unknown</code> boundaries, <code>as unknown as</code> escape hatch rules, Zod pipeline integrity. Based on AGENTS.md type-safety-auditor subagent prompt.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: testing-substrate-builder preset</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>Define a polecat preset for test generation. Injects test pattern context: vitest, supertest (backend), React Testing Library (web), DI via createApp(), snapshot tests (distiller). Based on AGENTS.md testing-substrate-builder subagent prompt.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: automerge-specialist preset</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>Define a polecat preset for Automerge CRDT work. Injects CRDT-specific context: WASM pipeline, copy-wasm.js, inspector CLI at <code>scripts/automerge-inspector/</code>, sync protocol. Based on AGENTS.md automerge-specialist subagent prompt.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Rig Role Assignments</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Configure role_agents</strong>
+        <data data-files="~/gt/caroline/config.json"></data>
+        <p>In the rig config, set <code>role_agents</code>: <code>witness</code> → Claude Haiku (cheap, lightweight monitoring), <code>polecat</code> → Claude Code (default for all beads), <code>default</code> → Claude Code.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Scheduler Configuration</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Configure capacity governor</strong>
+        <data data-files="~/gt/caroline/settings/config.json"></data>
+        <p>Set max concurrent polecats to 2-3 (conservative start). The scheduler respects API rate limits and prevents overloading the LLM provider. Gas Town's daemon distinguishes rate-limit pauses from crashes to avoid burning the crash-loop fault budget.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Verification</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Test default polecat dispatch</strong>
+        <p><code>gt sling &lt;bead&gt; caroline</code>. Verify a polecat launches using the Claude Code preset as default.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Test role-specific dispatch</strong>
+        <p><code>gt sling &lt;bead&gt; caroline --agent type-safety-auditor</code>. Verify the polecat receives the type-safety-auditor directive context.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Test scheduler throttling</strong>
+        <p>Sling 5 beads simultaneously. The scheduler should cap active polecats at the configured max (2-3), queueing the rest.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Primary runtime</td><td>Claude Code CLI (default)</td></tr>
+      <tr><td>Alternative runtimes</td><td>Codex CLI, Copilot CLI (optional)</td></tr>
+      <tr><td>Agent config</td><td>JSON — Gas Town <code>agents.json</code> schema</td></tr>
+      <tr><td>Scheduler</td><td>Gas Town capacity governor (config-driven)</td></tr>
+      <tr><td>Session model</td><td>Session-per-step (each molecular step is one session)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>agents.json</code> defines Claude Code as default, plus 3 role presets</span><code>cat ~/gt/caroline/settings/agents.json | python3 -m json.tool</code></li>
+    <li><input type="checkbox"><span>Rig config has <code>role_agents</code> for witness, polecat, default</span></li>
+    <li><input type="checkbox"><span>Default bead dispatch launches Claude Code polecat</span></li>
+    <li><input type="checkbox"><span>Role-specific bead dispatch uses correct preset with directive context</span></li>
+    <li><input type="checkbox"><span>Scheduler caps concurrent polecats at configured max</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Polecat Configuration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

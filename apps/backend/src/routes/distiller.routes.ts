@@ -5,7 +5,10 @@ import { validateToolCall } from '@caroline/shared/node';
 
 export function createDistillerRouter(syncService: SyncService) {
   const router = Router();
-  const INTERNAL_PSK = process.env['DISTILLER_PSK'] || 'caroline-internal-secret';
+  const INTERNAL_PSK = process.env['DISTILLER_PSK'];
+  if (!INTERNAL_PSK) {
+    throw new Error('DISTILLER_PSK environment variable is required');
+  }
 
   /**
    * Internal endpoint for the Distiller service to push whiteboard updates.
@@ -46,6 +49,12 @@ export function createDistillerRouter(syncService: SyncService) {
           });
         }
         validCalls.push({ name: r.name, args: r.data });
+      } else {
+        logger.warn('Distiller tool call failed validation', {
+          lobbyId,
+          name: 'name' in r ? r.name : 'unknown',
+          error: { message: 'error' in r && r.error ? r.error : 'unspecified error' },
+        });
       }
     }
 

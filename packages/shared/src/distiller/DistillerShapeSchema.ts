@@ -101,6 +101,12 @@ export const DistillerUpdateAction = z.object({
     x: z.number().optional(),
     y: z.number().optional(),
     color: DistillerColor.optional(),
+    x1: z.number().optional(),
+    y1: z.number().optional(),
+    x2: z.number().optional(),
+    y2: z.number().optional(),
+    fromId: z.string().nullable().optional(),
+    toId: z.string().nullable().optional(),
   }),
 });
 
@@ -112,3 +118,56 @@ export const DistillerDeleteAction = z.object({
 });
 
 export type DistillerDeleteActionType = z.infer<typeof DistillerDeleteAction>;
+
+const ConceptType = z.enum([
+  'text', 'note',
+  'rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'pill', 'cloud',
+  'x-box', 'check-box', 'heart', 'pentagon', 'octagon', 'star',
+  'parallelogram-right', 'parallelogram-left', 'trapezoid',
+  'fat-arrow-right', 'fat-arrow-left', 'fat-arrow-up', 'fat-arrow-down',
+]);
+
+export const CreateConceptActionSchema = z.object({
+  intent: z.string(),
+  _type: ConceptType,
+  shapeId: z.string(),
+  x: z.number().default(0),
+  y: z.number().default(0),
+  text: z.string().default(''),
+  color: DistillerColor,
+  w: z.number().default(200),
+  h: z.number().default(100),
+  fill: DistillerFill,
+  note: z.string().default(''),
+  anchor: DistillerAnchor,
+  fontSize: z.number().optional(),
+  maxWidth: z.number().nullable().default(null),
+});
+
+export type CreateConceptActionType = z.infer<typeof CreateConceptActionSchema>;
+
+export const CreateArrowActionSchema = z.object({
+  intent: z.string(),
+  shapeId: z.string(),
+  fromId: z.string(),
+  toId: z.string(),
+  text: z.string().optional(),
+  color: DistillerColor.optional(),
+  note: z.string().default(''),
+});
+
+export type CreateArrowActionType = z.infer<typeof CreateArrowActionSchema>;
+
+export const CreateFrameActionSchema = z.object({
+  intent: z.string(),
+  shapeId: z.string(),
+  name: z.string(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  w: z.number().optional(),
+  h: z.number().optional(),
+  color: DistillerColor.optional(),
+  note: z.string().default(''),
+});
+
+export type CreateFrameActionType = z.infer<typeof CreateFrameActionSchema>;

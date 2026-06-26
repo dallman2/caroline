@@ -21,6 +21,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    // eslint-disable-next-line no-restricted-syntax -- React error boundary must log to console for dev tools
     console.error('Uncaught error:', error, errorInfo);
   }
 

@@ -63,12 +63,25 @@ export interface FactoryLineInput {
   note?: string;
 }
 
+export interface FactoryFrameInput {
+  _type: 'frame';
+  shapeId: string;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  name?: string;
+  color?: string;
+  note?: string;
+}
+
 export type FactoryShapeInput =
   | FactoryTextInput
   | FactoryNoteInput
   | FactoryGeoInput
   | FactoryArrowInput
-  | FactoryLineInput;
+  | FactoryLineInput
+  | FactoryFrameInput;
 
 export interface FactoryOutput {
   records: Record<string, ShapeRecord>;

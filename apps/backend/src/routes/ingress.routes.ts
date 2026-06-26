@@ -1,18 +1,25 @@
 import { Router } from 'express';
 import { RedisService, AmbientMetadata } from '../services/redis.service';
 import { createAuthMiddleware } from '../middleware/auth.middleware';
+import { createLobbyMembershipMiddleware } from '../middleware/lobby-membership';
 import { AuthService } from '../services/auth.service';
+import { LobbyRepository } from '../db/lobby.repository';
 import { logger } from '@caroline/shared';
 
-export function createIngressRouter(redisService: RedisService, authService: AuthService) {
+export function createIngressRouter(
+  redisService: RedisService,
+  authService: AuthService,
+  lobbyRepository = new LobbyRepository()
+) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(authService);
+  const requireMembership = createLobbyMembershipMiddleware(lobbyRepository);
 
   /**
    * Ingress: Metadata Telemetry (Client -> Server)
    * Receives ambient metadata (transcripts, telemetry, etc) and pipes to Redis Streams.
    */
-  router.post('/lobby/:id/telemetry', authMiddleware, async (req, res) => {
+  router.post('/lobby/:id/telemetry', authMiddleware, requireMembership, async (req, res) => {
     const lobbyId = req.params.id;
     const user = req.user;
     

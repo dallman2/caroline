@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Data Flow Hardening — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Data Flow Hardening</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 7.8 (Test Coverage &amp; Error Observability) and the End Poem stress test diagnostics from Sprint 7.7</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the critical data flow failures uncovered by the End Poem stress test: LLM serialization quirks that cause batch rejection, tldraw v3 schema mismatches in factory shapes, silent error swallowing in the distiller pipeline, and CRDT sync fragility in the backend SSE service. The goal is to make shape delivery from LLM → canvas reliable and debuggable.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The End Poem stress test (Sprint 7.7) surfaced that <strong>0 of 99 distiller-committed shapes reached the canvas</strong>. RCA revealed three distinct failure families:</p>
+
+  <h3>1. tldraw v3 Schema Incompatibility (FIXED in pre-work)</h3>
+  <p>The project uses tldraw v3 (3.15.6), but factory shapes in <code>packages/shared/src/distiller/factories/</code> produced v2-format records. tldraw v3's <code>ObjectValidator</code> rejects unknown properties and missing required fields. Since <code>store.put()</code> processes all records atomically, one bad record caused <em>all</em> shapes in the batch to be rejected.</p>
+  <table>
+    <tr><th>Shape</th><th>Issue</th><th>Fix</th></tr>
+    <tr><td>Arrow</td><td><code>richText</code> obj instead of <code>text</code> string; missing <code>kind</code>/<code>labelPosition</code>/<code>elbowMidPoint</code></td><td>Replaced with v3 props</td></tr>
+    <tr><td>Geo</td><td><code>fontSizeAdjustment</code> not in v3 geo schema</td><td>Removed</td></tr>
+    <tr><td>Binding</td><td>Missing <code>snap</code> prop</td><td>Added <code>snap: 'none'</code></td></tr>
+  </table>
+
+  <h3>2. LLM Serialization Quirks</h3>
+  <p>The LLM sometimes emits <code>shape</code> as a JSON-encoded string instead of a nested object: e.g., <code>"shape": "{\"_type\":\"text\",...}"</code>. The coercion layer (<code>coerce.ts</code>) handles string→number and case normalization, but <strong>not</strong> string→object. This causes <code>FactoryCreateActionSchema.safeParse</code> to fail with "Expected object, received string", which is silently dropped — no log is emitted for individual failures.</p>
+
+  <h3>3. Silent Error Swallowing</h3>
+  <p>The distiller pipeline has seven identified gaps where errors are caught and discarded without useful diagnostics:</p>
+  <ol>
+    <li><code>coerce.ts:71</code> — No string→object coercion for JSON-encoded nested objects</li>
+    <li><code>distiller/index.ts:72-73</code> — <code>validateToolCall</code> catch returns <code>{success: false}</code> with no error message</li>
+    <li><code>distiller.routes.ts:39-49</code> — Individual Zod failures silently dropped; only logged if ALL fail</li>
+    <li><code>distiller.routes.ts:69-71</code> — <code>applyDistillation</code> throw caught generically, no per-call context</li>
+    <li><code>sync.service.ts:193-200</code> — One bad call in <code>Automerge.change</code> aborts entire batch</li>
+    <li><code>useLobbyStore.ts:138-149</code> — One bad record in <code>store.put</code> drops entire tldraw batch</li>
+  </ol>
+
+  <h3>4. CRDT Sync Fragility</h3>
+  <p>The stress test also revealed that Tab 1 receives 0 shapes while Tab 0 works. The test shares Chrome's <code>--user-data-dir</code> between tabs, causing localStorage auth token collision. Additionally, the backend has several guards missing against zombie SSE clients and broadcast failure propagation.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>P0: LLM coercion hardening</strong> — Add string→object coercion in <code>coerce.ts</code> for JSON-encoded nested objects</li>
+      <li><strong>P0: Individual failure logging</strong> — Log each failed tool call in <code>distiller.routes.ts</code> instead of only when all fail</li>
+      <li><strong>P0: validateToolCall error message</strong> — Restore error details when catch block returns failure</li>
+      <li><strong>P0: Chrome profile isolation</strong> — Fix stress test to use separate <code>--user-data-dir</code> per tab</li>
+      <li><strong>P1: Individual tldraw record put</strong> — Put records one at a time in <code>useLobbyStore.ts</code> so one bad record doesn't block the rest</li>
+      <li><strong>P1: Zombie client prevention</strong> — Don't add SSE client to Set until initial sync succeeds; remove on failure</li>
+      <li><strong>P1: Broadcast resilience</strong> — Wrap each <code>sendSyncMessage</code> in try/catch so one dead client doesn't kill the loop</li>
+      <li><strong>P1: SSE close detection</strong> — Change <code>req.on('close')</code> to <code>res.on('close')</code> for reliable cleanup</li>
+      <li><strong>P2: useLobbyStore cleanup guard</strong> — Add <code>typeName === 'shape'</code> guard so arrow-specific cleanup doesn't affect bindings</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Pre-validation of calls before <code>Automerge.change</code> (separate sprint — requires restructuring the atomic transaction boundary)</li>
+      <li>Partial failure response format in distiller routes (separate sprint — requires distiller-side parsing of failure responses)</li>
+      <li>Adding <code>frame</code> to LLM tool schema (not a bug — frames weren't requested)</li>
+      <li>Preserving LLM arrow direction coordinates (design decision, not a bug — spiral placement is intentional)</li>
+      <li>Full integration test for tldraw store.put with factory shapes (separate sprint — requires real tldraw in test environment)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. LLM Data Flow Fixes (P0)</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.1: Add JSON string→object coercion in coerce.ts</strong>
+        <data data-files="packages/shared/src/distiller/coerce.ts"></data>
+        <p>In <code>coerceValue()</code>, detect when <code>typeof val === 'string' &amp;&amp; val.trim().startsWith('{')</code>, attempt <code>JSON.parse</code>, and recursively coerce the parsed object. Add <code>'string_to_object'</code> to <code>CoercionReason</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.2: Log individual Zod validation failures in distiller.routes.ts</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts"></data>
+        <p>Add <code>logger.warn</code> for each failed tool call (not just when all fail). Include <code>name</code> and <code>error</code> fields.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.3: Restore error message in validateToolCall catch block</strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>The <code>catch</code> at line 72 returns <code>{ success: false }</code> with no error message. Return the error message so callers can log what went wrong.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.4: Fix stress test Chrome profile sharing</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Change <code>launch_chrome()</code> to use unique <code>--user-data-dir</code> per tab (e.g., append tab index to directory name) or use <code>--incognito</code> so localStorage is not shared.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. CRDT Sync Hardening (P1)</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.1: Put tldraw records individually in useLobbyStore.ts</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data>
+        <p>Replace the all-or-nothing <code>store.put(recordsToPut)</code> with individual record puts inside <code>mergeRemoteChanges</code>. Log each rejection so we can identify which specific records fail tldraw validation.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.2: Prevent zombie SSE clients in sync.service.ts</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>In <code>registerClient</code>, add client to <code>this.clients</code> only AFTER <code>sendSyncMessage</code> succeeds. On failure, clean up the client reference.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.3: Add error handling to broadcast loop</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts"></data>
+        <p>Wrap each <code>sendSyncMessage(client)</code> call in try/catch. Log failures per-client and continue to remaining clients instead of aborting the entire broadcast.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.4: Fix SSE close detection</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.ts"></data>
+        <p>Change <code>req.on('close', ...)</code> to <code>res.on('close', ...)</code> for reliable SSE cleanup through the Vite proxy.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. useLobbyStore Safety Net (P2)</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.1: Add typeName guard to arrow-specific cleanup</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.ts"></data>
+        <p>Wrap the arrow-specific cleanup block with <code>if (cleaned.typeName === 'shape')</code> so it doesn't apply shape-specific props (<code>kind</code>, <code>labelPosition</code>, etc.) to binding records, which also have <code>type: 'arrow'</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>Express, Automerge, SSE, Zod</td></tr>
+    <tr><td>Web</td><td>React 19, tldraw v3 (3.15.6), EventSource, Automerge</td></tr>
+    <tr><td>Shared</td><td>Zod schemas, factory functions, validators, coercion</td></tr>
+    <tr><td>Test</td><td>Bash (test-helpers.sh), Chrome CDP, vitest, supertest</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>All packages pass <code>pnpm typecheck</code> with zero errors</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All packages pass <code>pnpm test:ci</code> — Backend 120/120, Web 180/180, Shared 131/131</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>End Poem stress test shows shapes on BOTH tabs (not just Tab 0)</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>No "Expected object, received string" batch rejections in distiller logs</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Distiller logs show per-call validation failures with names and reasons</span>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Rubric score improves from 4/12 (at least arrows/geo shapes appear)</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Data Flow Hardening</span>
+</nav>
+
+</article>
+
+</body>
+</html>

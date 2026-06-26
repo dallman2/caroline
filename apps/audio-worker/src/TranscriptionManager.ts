@@ -278,4 +278,22 @@ export class TranscriptionManager {
       logger.info(`Stopped transcription for producer ${producerId}`);
     }
   }
+
+  /**
+   * Graceful shutdown: stops all active transcriptions, closes UDP sockets.
+   */
+  async shutdown(): Promise<void> {
+    const ids = Array.from(this.activeTranscriptionsMap.keys());
+    logger.info('Shutting down TranscriptionManager', { activeCount: ids.length });
+    for (const id of ids) {
+      try {
+        await this.stopTranscription(id);
+      } catch (err) {
+        logger.error('Error stopping transcription during shutdown', {
+          error: { message: err instanceof Error ? err.message : String(err) },
+          producerId: id,
+        });
+      }
+    }
+  }
 }

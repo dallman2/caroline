@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Real-Seam Contract Tests — Phase 3 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="3" data-sprint="1" data-status="planned">
+
+<header>
+  <h1>Sprint 1: Real-Seam Contract Tests</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 3 / Sprint 0, Phase 1 / Sprint 0, Phase 0 / Sprint 1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Flip the test pyramid toward real-seam verification. Add one real-seam contract test per service boundary (real Redis / real Automerge / real tldraw validator; mock only external HTTP like AssemblyAI and the LLM). Demote mocked-boundary tests to a clearly-marked low-signal tier so coverage reports stop rewarding them.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D1 (locked):</strong> Real seam contract tests per boundary; demote mocked-boundary tests. This is the deepest pattern from the review — 52 test files, zero cross-service verification; every test mocks the boundary that breaks. Sprint 8.0 shipped the first full-pipeline contract test. This sprint catalogs the remaining seams, adds a contract test to each, and tags the mocked-boundary tests so their signal is no longer conflated with real coverage.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Enumerate every service seam (audio→Redis, Redis→distiller, distiller→backend-applyDistillation, backend→SSE, SSE→web-store, web-store→tldraw, WebMCP→backend-tool-call)</li>
+      <li>One real-seam contract test per seam, reusing the sprint-8.0 harness</li>
+      <li>A low-signal marker (e.g. <code>// @low-signal: mocks boundary</code> or a vitest tag) on mocked-boundary tests; exclude them from the "real coverage" gate</li>
+      <li>A shared README/convention for contract-test authoring</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Deleting mocked-boundary tests — they stay as fast smoke; only their signal tier changes</li>
+      <li>Property-based / fuzz testing — additive future work</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Seam inventory + contract-test matrix</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Document each seam, its producer, its consumer, and the contract test that covers it (existing or new). Produce the matrix future sprints check against before touching a boundary.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Contract tests for the remaining seams</strong>
+        <data data-files="apps/backend/src/e2e/seam-audio-redis.test.ts, apps/backend/src/e2e/seam-redis-distiller.test.ts, apps/backend/src/e2e/seam-sse-web.test.ts"></data>
+        <p>Build on the sprint-8.0 harness. Each test uses real Redis + real Automerge; only AssemblyAI and the LLM are HTTP-stubbed. Cover: audio→Redis (synthetic utterance lands in stream), Redis→distiller (consumer group ack), and SSE→web-store (sync frame applies via the real boundary from Phase 3 / Sprint 0).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Low-signal marker for mocked-boundary tests</strong>
+        <data data-files="vitest.config.ts, apps/web/src/test/setup.ts"></data>
+        <p>Adopt a tag (e.g. vitest <code>describe.skipIf</code> pattern or a <code>@low-signal</code> comment parsed by a small reporter). Add the marker to the brittle tests cataloged in the review (<code>MediaService.test.ts</code>, <code>sync.service.test.ts</code>, <code>audio-pipeline.e2e.test.ts</code>, <code>TranscriptionManager.test.ts</code>, <code>transcription-pipeline.test.ts</code>). Coverage reports separate real-seam vs low-signal.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.4: Contract-test authoring convention</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-3/sprint-1-seam-contract-tests/convention.html"></data>
+        <p>Document the rule: any sprint that touches a service boundary must add or update that boundary's contract test. Add to AGENTS.md conventions.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Testing</td><td>Vitest, supertest, real test-instance Redis, real Automerge WASM, real tldraw validator</td></tr>
+    <tr><td>Stubs</td><td>AssemblyAI + LLM at the HTTP boundary only</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Every seam in the SEAMS.md matrix has a passing real-seam contract test</span></li>
+    <li><input type="checkbox"><span>Mocked-boundary tests carry the low-signal marker; coverage report separates tiers</span></li>
+    <li><input type="checkbox"><span>Convention (Task 1.4) added to AGENTS.md</span></li>
+    <li><input type="checkbox"><span>Typecheck + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Real-Seam Contract Tests</span>
+</nav>
+
+</article>
+
+</body>
+</html>

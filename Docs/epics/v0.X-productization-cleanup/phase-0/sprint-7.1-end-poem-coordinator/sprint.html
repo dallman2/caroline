@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.1: End Poem Coordinator — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.1" data-status="planned">
+
+<header>
+  <h1>Sprint 7.1: End Poem Coordinator</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.1</span>
+    <span>Depends on: Sprint 7.0 (manifests + WAVs), Sprint 6 (CDP bridge + test-helpers.sh)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Build the orchestration layer that plays the End Poem through two connected browser clients via the CDP bridge, simulating a realistic two-person conversation for distiller stress testing. The coordinator sources <code>test-helpers.sh</code> and drives interleaved <code>capture_audio</code> calls — alternating between Tab 0 (User A, Voice 1) and Tab 1 (User B, Voice 2) — capturing periodic whiteboard snapshots throughout the ~7.5-minute playback for downstream quality verification (Sprint 7.2).</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p><code>test-helpers.sh</code> already provides all the building blocks for two-client e2e testing: <code>launch_chrome</code> (two tabs with fake audio flags), <code>auth_both</code> (User A + User B authentication), <code>create_lobby</code> / <code>join_lobby</code> (lobby lifecycle), <code>capture_audio</code> (WebRTC audio injection), and <code>poll_canvas</code> / <code>poll_transcript</code> (state polling). The CDP bridge (<code>cdp-bridge.mjs</code>) enables per-tab tool execution via <code>--page-index</code>.</p>
+
+  <p>What's missing is the <strong>interleaved turn scheduler</strong> — the coordinator that reads <code>manifest.json</code>, knows which tab plays each turn, waits for the correct duration, and captures periodic snapshots. This is not a simple single-call playbook like the existing <code>run_two_player_playbook</code> (which plays one audio file per participant). The End Poem requires ~80–90 sequential, interleaved <code>capture_audio</code> calls across two separate browser tabs, each timed to respect the natural conversational rhythm of the dialogue.</p>
+
+  <p>The interleaved structure is critical because it mirrors real usage: two people in a lobby talking in turns, not monologuing sequentially. The distiller sees transcript entries from both speakers in chronological order, which is the natural input for per-speaker shape creation and cross-reference extraction.</p>
+
+  <h3>Key design decisions</h3>
+  <ol>
+    <li><strong>Sequential, not parallel</strong>: Two people don't talk at exactly the same time in a conversation. Each turn plays to completion before the next begins. The coordinator waits <code>durationMs + gapMs</code> between turns.</li>
+    <li><strong>1.5-second inter-turn gap</strong>: After each WAV finishes, the coordinator waits 1.5s before the next turn. This simulates natural conversational pause and prevents the next <code>capture_audio</code> call from interrupting the previous one's <code>onended</code> handler (which restores the microphone track).</li>
+    <li><strong>Tab-per-voice</strong>: Tab 0 is always Voice 1, Tab 1 is always Voice 2. This means the audio worker and AssemblyAI receive RTP packets tagged with the correct <code>participantId</code> per voice, enabling per-speaker transcription attribution in the distiller.</li>
+    <li><strong>Periodic snapshots (every 30s)</strong>: Rather than only verifying final state, the coordinator captures the whiteboard state at 30-second intervals during playback. This produces a snapshot timeline used by Sprint 7.2's monotonic growth check and latency measurement.</li>
+    <li><strong>Post-playback grace period (90s)</strong>: After the last turn, the coordinator waits 90 seconds (6 distiller cycles at 15s each, plus LLM latency) for the distiller to process all accumulated transcripts and produce final shapes. This is generous but necessary for slow LLM responses.</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Write <code>end-poem-playbook.sh</code> that sources <code>test-helpers.sh</code> and implements the full orchestration flow</li>
+      <li>Two-tab Chrome launch with <code>--use-fake-device-for-media-stream</code> and <code>--autoplay-policy=no-user-gesture-required</code> flags</li>
+      <li>Dual user authentication: User A on Tab 0 (Voice 1), User B on Tab 1 (Voice 2)</li>
+      <li>Lobby creation by Tab 0, join by Tab 1, with WebRTC + WebMCP polyfill ready checks</li>
+      <li>Interleaved playback loop: read <code>manifest.json</code>, call <code>capture_audio</code> on the correct tab for each turn, sleep for <code>durationMs / 1000 + 1.5s</code></li>
+      <li>Periodic canvas snapshot capture: every 30s of elapsed playback, call <code>get_canvas_shapes</code> on Tab 0 and store in a snapshot timeline array</li>
+      <li>Post-playback wait: sleep 90s after the last turn to allow final distiller cycles</li>
+      <li>Final state collection: <code>get_canvas_shapes</code> from <em>both</em> tabs (Tab 0 and Tab 1) for CRDT convergence check, plus <code>get_caroline_actions</code> and <code>get_transcript</code></li>
+      <li>Output a JSON result bundle to stdout: <code>{ snapshots: [...], final_shapes_0: [...], final_shapes_1: [...], actions: [...], transcript: [...], manifest: {...} }</code></li>
+      <li>Proper cleanup: restore audio devices if BlackHole was used, log summary statistics</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Modifications to <code>capture_audio</code> WebMCP tool or <code>cdp-bridge.mjs</code> — existing infrastructure is sufficient for this sprint</li>
+      <li>Real-time UI observation — all verification is done via CDP tool calls, no human watching the browser</li>
+      <li>Parallel audio playback — sequential interleaved only; the distiller is not designed for overlapping speech</li>
+      <li>Error recovery during playback — if a single <code>capture_audio</code> call fails, the coordinator logs the error and continues to the next turn (best-effort)</li>
+      <li>Network condition simulation — assumes localhost connectivity throughout</li>
+      <li>Quality verification — that's Sprint 7.2; this sprint only collects and outputs data</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Coordinator Script</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Write setup phase (Chrome + auth + lobby)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Create <code>end-poem-playbook.sh</code> sourcing <code>test-helpers.sh</code>. Setup phase: (1) <code>launch_chrome 9222 end-poem</code> — opens two tabs with fake media stream flags. (2) <code>auth_both 9222</code> — seeds users and authenticates both tabs. (3) <code>create_lobby "End Poem Stress Test" 9222</code> — Tab 0 creates lobby. (4) <code>join_lobby "$LOBBY_ID" 9222</code> — Tab 1 joins. (5) Wait 5s for WebRTC connection + WebMCP polyfill registration in lobby context. Verify both tabs have <code>capture_audio</code> in their tool list via <code>get_tools</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Implement interleaved playback loop</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Read <code>manifest.json</code> from <code>apps/web/public/test-assets/end-poem/</code>. For each turn: (1) Determine tab index: <code>voice === 1 ? 0 : 1</code>. (2) Call <code>capture_audio "/test-assets/end-poem/$FILE" $TAB 9222</code>. (3) Calculate wait time: <code>ceil(durationMs / 1000) + 1.5</code> seconds. (4) <code>sleep</code>. (5) Check if 30s elapsed since last snapshot — if so, call <code>execute get_canvas_shapes '{}' 0 9222</code> and append to <code>SNAPSHOTS</code> array with timestamp. Log progress: turn number, voice, file, duration, tab.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Implement post-playback collection phase</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>After the last turn: (1) Log "Playback complete — waiting for distiller cycles". (2) Sleep 90 seconds. (3) Collect <code>get_canvas_shapes</code> from Tab 0. (4) Collect <code>get_canvas_shapes</code> from Tab 1. (5) Collect <code>get_caroline_actions '{"limit":200}'</code> from Tab 0. (6) Collect <code>get_transcript '{"limit":200}'</code> from Tab 0. (7) Assemble all into a JSON result bundle. (8) Output to stdout and optionally write to <code>/tmp/end-poem-result.json</code>. (9) Restore audio devices via <code>restore_audio_device</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Dry-Run Validation</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Verify with minimal manifest (3 turns)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/public/test-assets/end-poem/manifest.json"></data>
+        <p>Create a <code>manifest-debug.json</code> with only the first 3 turns of the poem. Run the coordinator with this debug manifest to verify: (a) Tab switching works correctly (turn 1 → tab 0, turn 2 → tab 1, turn 3 → tab 0). (b) Duration-based sleep timing is correct. (c) <code>capture_audio</code> calls succeed (return <code>success: true</code>). (d) Snapshot capture fires at the right interval. (e) Result bundle JSON is valid. Fix any issues before running the full ~80-turn manifest.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify tool discovery after lobby navigation</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>After <code>create_lobby</code> and <code>join_lobby</code>, the page context changes from dashboard to lobby. The WebMCP tool set changes (e.g., <code>capture_audio</code> is only available in lobby context). Verify that <code>get_tools</code> on both tabs returns lobby-scoped tools. If tools are missing, add a retry loop with tool re-discovery (the existing <code>wait-ready</code> pattern from <code>test-helpers.sh</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Verify BlackHole audio routing (if available)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>If BlackHole 2ch is installed, verify that audio played through <code>capture_audio</code> is captured by Chrome's fake audio device and flows through the WebRTC pipeline. The existing <code>test-helpers.sh</code> <code>capture_audio</code> function already handles BlackHole routing. Verify with a single-turn test: play one WAV, poll transcript, confirm transcript entry contains expected text from the WAV.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Full Run</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Run full 80-turn playback end-to-end</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Execute the coordinator with the full <code>manifest.json</code>. Expected total runtime: ~7.5 min (playback) + 1.5 min (post-playback wait) = ~9 minutes. Monitor for: (a) No <code>capture_audio</code> failures (all return <code>success: true</code>). (b) Snapshot array has ~15 entries (one per 30s over 7.5 min). (c) Final result bundle has non-empty shapes, actions, and transcript. (d) No process crashes or Chrome disconnections. If issues occur, fix and re-run.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Log summary statistics</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>At the end of the run, output human-readable summary: total turns played, total playback time, number of snapshots captured, final shape count (Tab 0 and Tab 1), number of distiller actions, transcript entry count, and any errors encountered. This summary feeds into Sprint 7.2's verification report.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Orchestration language</td><td>Bash (sources <code>test-helpers.sh</code> for all CDP functions)</td></tr>
+      <tr><td>Browser automation</td><td><code>cdp-bridge.mjs</code> via Chrome DevTools Protocol (WebSocket)</td></tr>
+      <tr><td>Tab control</td><td>CDP <code>--page-index 0</code> (Tab 0) and <code>--page-index 1</code> (Tab 1)</td></tr>
+      <tr><td>Audio injection</td><td><code>capture_audio</code> WebMCP tool → WebRTC → mediasoup → audio-worker</td></tr>
+      <tr><td>State query</td><td><code>get_canvas_shapes</code>, <code>get_caroline_actions</code>, <code>get_transcript</code> WebMCP tools</td></tr>
+      <tr><td>Manifest parsing</td><td><code>jq</code> (JSON processing in shell)</td></tr>
+      <tr><td>Timing</td><td>Bash <code>sleep</code> with sub-second precision (macOS <code>sleep</code> supports floats)</td></tr>
+      <tr><td>Audio loopback</td><td>BlackHole 2ch (optional, for real-audio pipeline testing)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Coordinator runs to completion with full manifest (~80 turns) without crashing</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All <code>capture_audio</code> calls return <code>success: true</code></span>
+      <code>grep -c '"success": true' /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Tab switching is correct: all Voice 1 turns play on Tab 0, all Voice 2 turns on Tab 1</span>
+      <code>Inspect coordinator log output — no cross-voice tab assignments</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Snapshot timeline has ≥ 10 entries for the ~7.5 min playback</span>
+      <code>node -e "const r=require('/tmp/end-poem-result.json'); console.log(r.snapshots.length, 'snapshots')"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Final shapes array is non-empty on both Tab 0 and Tab 1</span>
+      <code>node -e "const r=require('/tmp/end-poem-result.json'); console.log(r.final_shapes_0.length, r.final_shapes_1.length)"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Transcript entries are non-empty (audio was successfully captured and transcribed)</span>
+      <code>node -e "const r=require('/tmp/end-poem-result.json'); console.log(r.transcript.entries?.length || 0, 'entries')"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Coordinator script passes shellcheck (no syntax errors, no unquoted variables)</span>
+      <code>shellcheck apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Documentation: Doc toolchain passes (<code>validate-docs.mjs</code>)</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.1: End Poem Coordinator</span>
+</nav>
+
+</article>
+
+</body>
+</html>

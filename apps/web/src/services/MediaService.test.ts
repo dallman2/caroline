@@ -1,6 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MediaService } from './MediaService';
 
+function mockSyncService() {
+  return {
+    onEvent: vi.fn().mockReturnValue(vi.fn()),
+  };
+}
+
 function createMockProducer() {
   return {
     close: vi.fn(),
@@ -23,7 +29,7 @@ describe('MediaService video methods', () => {
   let service: MediaService;
 
   beforeEach(() => {
-    service = new MediaService('test-lobby');
+    service = new MediaService('test-lobby', mockSyncService());
   });
 
   describe('isVideoActive', () => {
@@ -93,10 +99,10 @@ describe('MediaService video methods', () => {
       navigator.mediaDevices.getUserMedia = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
 
       await expect(service.startVideo()).resolves.toBeUndefined();
-      expect(consoleWarn).toHaveBeenCalledWith(
-        expect.stringContaining('Video capture failed'),
-        expect.any(Error),
-      );
+      expect(consoleWarn).toHaveBeenCalled();
+      const warnArg = consoleWarn.mock.calls[0]?.[0];
+      expect(warnArg).toContain('Video capture failed');
+      expect(warnArg).toContain('NotAllowedError');
 
       navigator.mediaDevices.getUserMedia = originalGetUserMedia;
       consoleWarn.mockRestore();

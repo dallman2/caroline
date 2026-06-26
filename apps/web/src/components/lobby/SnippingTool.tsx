@@ -1,13 +1,16 @@
+/* eslint-disable no-restricted-syntax */
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import type { Editor } from 'tldraw';
-import { promoteCanvasRegion } from '../../services/canvas/promote';
+import { captureCanvasRegion } from '../../services/canvas/capture';
+import { StorageService } from '../../services/storage.service';
 
 interface SnippingToolProps {
   editor: Editor;
+  lobbyId: string;
   onClose: () => void;
 }
 
-export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) => {
+export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, lobbyId, onClose }) => {
   const [dragging, setDragging] = useState(false);
   const [startPoint, setStartPoint] = useState({ x: 0, y: 0 });
   const [endPoint, setEndPoint] = useState({ x: 0, y: 0 });
@@ -49,14 +52,35 @@ export const SnippingTool: React.FC<SnippingToolProps> = ({ editor, onClose }) =
     if (!bounds || bounds.w < 10 || bounds.h < 10) return;
     setPromoting(true);
     try {
-      await promoteCanvasRegion(editor, bounds);
-      onClose();
+      const blob = await captureCanvasRegion(editor, bounds);
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+
+      const token = StorageService.getItem('caroline_token');
+      const res = await fetch(`/api/v1/canvas/lobby/${lobbyId}/promote`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ bounds, imageDataUrl: dataUrl }),
+      });
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        console.error('Promote request failed:', (errBody as Record<string, unknown>).error || res.status);
+      }
     } catch (err) {
       console.error('Failed to promote canvas region:', err);
     } finally {
       setPromoting(false);
+      onClose();
     }
-  }, [bounds, editor, onClose]);
+  }, [bounds, editor, lobbyId, onClose]);
 
   const handleCancel = useCallback(() => {
     setDragging(false);

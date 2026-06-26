@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: mediasoup Worker Supervision — Phase 2 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="2" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: mediasoup Worker Supervision</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Sprint 8.0 (productization) — /metrics, durable shutdown</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace <code>worker.on('died', () =&gt; process.exit(1))</code> with supervised worker management: a worker that dies is restarted, its routers are migrated, and the backend degrades gracefully instead of crashing. mediasoup stays (decision D5); only its failure mode changes.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D5 (locked):</strong> Keep mediasoup, supervise it. Today a single mediasoup worker crash takes down the entire backend (and every active call). Sprint 8.0 added durable shutdown; this sprint adds runtime resilience. The worker is a native C++ subprocess; <code>died</code> is recoverable — a new worker can be created and routers re-homed, though active transports will need to renegotiate. <strong>Single-worker architecture:</strong> per Phase 2 out-of-scope, multi-worker load balancing and router sharding are deferred. One supervisor manages one active worker; the original <code>os.cpus().length</code> round-robin pool is consolidated into a single supervised worker.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Supervised worker lifecycle: create, health-check, restart-on-death</li>
+      <li>Router migration: on worker death, recreate routers on a fresh worker; signal clients to renegotiate transports</li>
+      <li>Degraded-mode health signal: <code>/health</code> reflects worker status; <code>/metrics</code> exposes <code>mediasoup_worker_alive</code>, <code>mediasoup_worker_restarts_total</code></li>
+      <li>Bound on restart storms (max N restarts per window → then fail-fast + alert)</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Multi-worker load balancing / router sharding (one supervisor, one active worker)</li>
+      <li>Replacing mediasoup (D5 keeps it; managed SFU evaluation is deferred per epic out-of-scope)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Worker supervisor class</strong>
+        <data data-files="apps/backend/src/services/webrtc.service.ts, apps/backend/src/services/mediasoup-supervisor.ts"></data>
+        <p>Extract worker creation into a supervisor. On <code>died</code>: log with <code>correlation_id</code>, increment <code>mediasoup_worker_restarts_total</code>, create a new worker, recreate routers, and emit a client-renegotiate SSE event (on the merged stream from Phase 0 / Sprint 1). Remove <code>process.exit(1)</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Router migration + client renegotiation</strong>
+        <data data-files="apps/backend/src/services/webrtc.service.ts, apps/web/src/services/MediaService.ts"></data>
+        <p>Map old router → new router for each lobby. Publish a <code>webrtc:renegotiate</code> SSE event; the web client tears down transports and re-creates them against the new router. Document that active audio/video flows blip during recovery.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Restart-storm guard + health</strong>
+        <data data-files="apps/backend/src/services/mediasoup-supervisor.ts, apps/backend/src/index.ts"></data>
+        <p>Max 3 restarts per 60s window; beyond that, <code>/health</code> returns degraded and an alert fires (via <code>/metrics</code> + Grafana). <code>mediasoup_worker_alive</code> gauge reflects current state.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Supervised-restart contract test</strong>
+        <data data-files="apps/backend/src/e2e/mediasoup-supervision.test.ts"></data>
+        <p>Inject a synthetic worker <code>died</code> event; assert a new worker is created, <code>mediasoup_worker_restarts_total</code> increments, and a renegotiate SSE event is emitted. Assert the process does NOT exit.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>mediasoup (native), supervisor class, Express SSE renegotiation event</td></tr>
+    <tr><td>Web</td><td>Transport teardown + re-create on renegotiate event</td></tr>
+  </table>
+</section>
+
+<section id="recovery-notes">
+  <h2>Recovery Semantics</h2>
+  <p>On mediasoup worker death, the supervisor creates a new worker, the WebRTC service proactively recreates routers for every active lobby (logging the old→new router ID mapping), and a <code>webrtc:renegotiate</code> SSE event is broadcast to all connected clients with a restart <code>correlation_id</code>. The web client tears down its send/recv transports and remote consumer objects but <strong>preserves local MediaStream tracks</strong> — no <code>getUserMedia</code> re-prompt — and feeds the same audio/video tracks into new mediasoup producers on the new router. Active audio/video flows blip for one RTT (typically ~100–500 ms on LAN). If the worker cannot be restarted (≤3 restarts / 60 s), <code>/health</code> returns 503 with <code>mediasoup: degraded</code> and <code>mediasoup_worker_alive</code> is 0.</p>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox" checked><span>No <code>process.exit(1)</code> on worker death — <code>rg "process.exit" apps/backend/src/services/webrtc.service.ts</code> returns 0</span></li>
+    <li><input type="checkbox" checked><span>Supervised-restart contract test (Task 1.4) passes; process stays alive</span></li>
+    <li><input type="checkbox" checked><span><code>mediasoup_worker_restarts_total</code> + <code>mediasoup_worker_alive</code> appear in <code>/metrics</code></span></li>
+    <li><input type="checkbox" checked><span>Typecheck + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: mediasoup Worker Supervision</span>
+</nav>
+
+</article>
+
+</body>
+</html>

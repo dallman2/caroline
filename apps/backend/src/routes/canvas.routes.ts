@@ -1,12 +1,58 @@
-import { Router } from 'express';
+import { Router, Request, Response } from 'express';
 import { logger } from '@caroline/shared';
 import type { SyncService } from '../services/sync.service';
+import { createAuthMiddleware } from '../middleware/auth.middleware';
+import { createLobbyMembershipMiddleware } from '../middleware/lobby-membership';
+import type { AuthService } from '../services/auth.service';
+import { LobbyRepository } from '../db/lobby.repository';
 
-export function createCanvasRoutes(syncService: SyncService): Router {
+const MAX_BODY_SIZE = 5 * 1024 * 1024; // 5MB
+const RATE_LIMIT_WINDOW_MS = 10_000; // 10s cooldown per lobby
+const rateLimitMap = new Map<string, number>();
+
+export function createCanvasRoutes(
+  syncService: SyncService,
+  authService?: AuthService,
+  lobbyRepository = new LobbyRepository()
+): Router {
   const router = Router();
+  const authMiddleware = authService ? createAuthMiddleware(authService) : undefined;
+  const requireMembership = createLobbyMembershipMiddleware(lobbyRepository);
 
-  router.post('/api/v1/lobby/:id/promote', async (req, res) => {
-    const { id: lobbyId } = req.params;
+  const middlewares: Array<(req: Request, res: Response, next: () => void) => void> = [];
+  if (authMiddleware) middlewares.push(authMiddleware);
+  middlewares.push(requireMembership);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  router.post('/lobby/:id/promote', ...middlewares as any, async (req: Request, res: Response) => {
+    const lobbyId = req.params['id'];
+    if (!lobbyId) {
+      res.status(400).json({ error: 'Missing lobby ID' });
+      return;
+    }
+
+    const userId = req.user?.id;
+    if (!userId) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
+    const rawBodySize = JSON.stringify(req.body).length;
+    if (rawBodySize > MAX_BODY_SIZE) {
+      logger.warn('Promote body too large', { lobbyId, userId, size: rawBodySize });
+      res.status(413).json({ error: 'Request body too large' });
+      return;
+    }
+
+    const cooldown = rateLimitMap.get(lobbyId);
+    const now = Date.now();
+    if (cooldown && now - cooldown < RATE_LIMIT_WINDOW_MS) {
+      logger.warn('Rate limiting promote request', { lobbyId, userId });
+      res.status(429).json({ error: 'Too many requests', retryAfterMs: RATE_LIMIT_WINDOW_MS - (now - cooldown) });
+      return;
+    }
+    rateLimitMap.set(lobbyId, now);
+
     const { bounds, imageDataUrl, sourceShapeIds } = req.body as {
       bounds: { x: number; y: number; w: number; h: number };
       imageDataUrl: string;
@@ -38,7 +84,7 @@ export function createCanvasRoutes(syncService: SyncService): Router {
             },
           },
         },
-      ]);
+      ], 'webmcp');
 
       logger.info('Promoted canvas region', {
         lobbyId,

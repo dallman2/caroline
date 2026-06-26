@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Prompt & Parameter Fixes — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="4" data-status="planned">
+
+<header>
+  <h1>Sprint 4: Prompt &amp; Parameter Fixes</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Sprint 0–3 (Arrow infrastructure complete), Sprint 7.9 (Distiller Prompt Tuning — v0.X epic, failed its arrow/frame targets)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Make the distiller LLM (DeepSeek V4 Flash) actually generate arrow and frame shapes by fixing four prompt regressions and three LLM invocation parameters — without any schema changes. Tier 1 of the arrow elicitation fix: fast, high-impact changes to <code>context.ts</code> and <code>index.ts</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The Phase 11 infrastructure sprints (0–3) made arrows work correctly at the plumbing level — the serializer now shows directional connections, the factory computes edge-relative anchors, delete cleans up bindings, and update can reroute arrows. But the end-poem stress test still produces <strong>0 arrows, 0 frames, 0 update actions</strong>. The root cause is not infrastructure; it is the LLM's behavior, driven by four prompt problems and three missing invocation parameters.</p>
+
+  <h3>Prompt regressions from Sprint 7.9</h3>
+  <table>
+    <tr><th>Problem</th><th>Source</th><th>Impact</th></tr>
+    <tr>
+      <td>"At most 1 shape per turn" includes arrows</td>
+      <td>Sprint 7.9 Task 1.1 added the limit with no exclusion</td>
+      <td>If the LLM creates a concept shape, it cannot also create an arrow — arrows require existing shapes and need to be issued in the same or a later turn</td>
+    </tr>
+    <tr>
+      <td>Zero-shot — no few-shot examples</td>
+      <td>Sprint 7.9 Task 2.2 added an arrow instruction but no concrete example</td>
+      <td>V4 Flash (13B active params) needs demonstrations to reliably emit correct <code>fromId</code>/<code>toId</code> tool calls</td>
+    </tr>
+    <tr>
+      <td>"Stay silent if nothing meaningful"</td>
+      <td>Original prompt, kept through 7.9</td>
+      <td>Gives the LLM an easy exit — it defaults to inaction, staying silent ~70% of turns</td>
+    </tr>
+    <tr>
+      <td>No explicit connection-building routine</td>
+      <td>Instruction #2 says "Create arrows" but provides no concrete ID-to-ID examples</td>
+      <td>LLM does not understand how the serialized shape IDs map to <code>fromId</code>/<code>toId</code> values</td>
+    </tr>
+  </table>
+
+  <h3>Missing invocation parameters</h3>
+  <table>
+    <tr><th>Parameter</th><th>Current</th><th>Target</th><th>Rationale</th></tr>
+    <tr><td><code>tool_choice</code></td><td><code>'auto'</code></td><td><code>'required'</code></td><td>Forces the LLM to emit at least one tool call per turn — eliminates the silent-response escape hatch when transcripts are non-empty</td></tr>
+    <tr><td><code>parallel_tool_calls</code></td><td>unset (provider default)</td><td><code>true</code></td><td>Enables the LLM to emit <code>create_concept</code> + <code>create_arrow</code> in a single response — arrows need shapes to exist first</td></tr>
+    <tr><td><code>temperature</code></td><td><code>0.1</code></td><td><code>0.3</code></td><td>0.1 is overly conservative for creative concept extraction and connection inference</td></tr>
+  </table>
+
+  <p>These are Tier 1 fixes: prompt text and API parameters only. No tool schema changes. If successful, Sprint 5–6 (Tier 2: tool partitioning) becomes an optimization rather than a necessity.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Prompt rewrite in <code>context.ts</code></strong> — Exclude arrows/frames from the "1 shape per turn" limit, add 2–3 few-shot examples showing arrow creation with real shape IDs, replace "Stay silent" with a "minimum action" directive, add explicit connection-building language with concrete ID examples.</li>
+      <li><strong>Invocation parameters in <code>index.ts</code></strong> — Set <code>tool_choice: 'required'</code> when transcripts are non-empty (keep <code>'auto'</code> for empty), set <code>parallel_tool_calls: true</code>, raise <code>temperature</code> to <code>0.3</code>.</li>
+      <li><strong>Unit tests</strong> — Verify the prompt construction includes examples and the invocation parameters are correctly set.</li>
+      <li><strong>Stress test re-run</strong> — Rebuild, redeploy, run the end-poem stress test and compare arrow/frame/update counts against the Phase 11 baseline (0 arrows, 0 frames, 0 updates, 3/12 score).</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Tool schema partitioning (splitting <code>create_shape</code> into 3 tools) — Sprint 5.</li>
+      <li>Prompt rewrite for partitioned tools — Sprint 6.</li>
+      <li>Model switching (e.g. V4 Pro instead of V4 Flash) — separate decision.</li>
+      <li>End-poem verification script arrow metric additions (Sprint 3 Task 3.1, deferred) — fold into this sprint's stress test analysis.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Prompt Fixes</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Exclude arrows and frames from the "1 shape per turn" limit</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Rewrite instruction #1 (EXTRACT) to read: "Extract at most 1 genuinely new <strong>concept</strong> shape per turn. Arrow shapes and frame shapes do NOT count against this limit — you may create concept shapes AND arrows/frames in the same turn." This directly addresses the regression introduced by Sprint 7.9 Task 1.1 which constrained all shape types including arrows.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add 2–3 few-shot examples showing arrow creation</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Append a "## Examples" section to the system prompt with concrete tool-call demonstrations. Each example should show: (a) the serialized whiteboard state the LLM sees, (b) the transcript snippet, (c) the tool call(s) the LLM should produce. At least one example must demonstrate creating an arrow with <code>fromId</code> and <code>toId</code> referencing existing shape IDs. Example format:</p>
+        <pre>Whiteboard:
+- [concept-a] text: "The Universe"
+- [concept-b] text: "The Player"
+
+Transcript: "And the player was the universe."
+Tool calls:
+  create_shape: {_type: "arrow", shapeId: "link-1", fromId: "concept-a", toId: "concept-b", text: "became"}</pre>
+        <p>This gives the model a concrete mapping from serialized IDs to <code>fromId</code>/<code>toId</code> values.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Replace "Stay silent" with a "minimum action" directive</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Replace the final instruction "Stay silent if nothing meaningful to add or update." with: "If the transcript contains no substantive new information, look for opportunities to connect existing shapes with arrows or organize them into frames. Only return no tool calls if the whiteboard is already fully connected and organized for the current conversation topic." This removes the inaction escape hatch while still allowing the LLM to avoid redundant work.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Add explicit connection-building prompt language with concrete ID examples</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Augment instruction #2 (CONNECT) with a concrete routine: "After creating a new concept shape, immediately check if it relates to any existing shape on the whiteboard. If it does, create an arrow connecting them in the same turn using the new shape's ID as either <code>fromId</code> or <code>toId</code>. The shape IDs shown in the whiteboard state (e.g. <code>[concept-a]</code>) are the exact values to use in <code>fromId</code> and <code>toId</code> — do not add the 'shape:' prefix." This makes the ID mapping unambiguous.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Invocation Parameter Fixes</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Set <code>tool_choice: 'required'</code> when transcripts are non-empty</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>In the LLM invocation block (line 209), change <code>tool_choice: 'auto'</code> to <code>tool_choice: transcripts.length &gt; 0 ? 'required' : 'auto'</code>. This forces the model to emit at least one tool call per turn when there are transcripts to process, eliminating the silent-response path. When there are no transcripts (empty buffer), keep <code>'auto'</code> to avoid spurious shape creation.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Set <code>parallel_tool_calls: true</code></strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Add <code>parallel_tool_calls: true</code> to the LLM invocation parameters. This explicitly enables the model to emit multiple tool calls (e.g. <code>create_shape</code> for a concept + <code>create_shape</code> for an arrow) in a single response, which is necessary for the "create concept then immediately connect it" workflow.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Raise <code>temperature</code> to 0.3</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Change <code>temperature: 0.1</code> to <code>temperature: 0.3</code>. The 0.1 setting is overly conservative for creative concept extraction and connection inference. At 0.3, the model is still deterministic enough for structural consistency but more likely to surface non-obvious connections between concepts.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Tests &amp; Stress Test</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Update context tests for new prompt content</strong>
+        <data data-files="apps/distiller/src/context.test.ts"></data>
+        <p>Update the existing context tests to verify: (a) the prompt contains the few-shot examples section, (b) the "1 shape per turn" instruction mentions arrows/frames exclusions, (c) the "Stay silent" instruction is replaced or removed. Add a test verifying that the prompt includes at least one example with <code>fromId</code> and <code>toId</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Typecheck, lint, and unit tests pass</strong>
+        <data data-files="apps/distiller/src/context.ts,apps/distiller/src/index.ts"></data>
+        <p>Run <code>pnpm typecheck</code>, <code>pnpm lint</code>, and <code>pnpm --filter @caroline/distiller test --run</code> to confirm no regressions from the prompt and parameter changes.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Rebuild, redeploy, and run end-poem stress test</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Run <code>pnpm build</code>, redeploy with <code>docker compose up -d --build</code>, then run <code>bash apps/web/e2e/end-poem-playbook.sh</code> and verify with <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>. Compare arrow count (was 0), frame count (was 0), update action count (was 0), and overall score (was 3/12). Target: ≥ 3 arrows, ≥ 1 frame, score ≥ 6/12. If arrows appear but frames don't, the Tier 1 fix is sufficient for arrows and Tier 2 can focus on frame-specific issues.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>System prompt</td><td>TypeScript string template (apps/distiller/src/context.ts)</td></tr>
+      <tr><td>LLM invocation</td><td>OpenAI-compatible chat.completions.create (apps/distiller/src/index.ts:204–211)</td></tr>
+      <tr><td>Model</td><td>deepseek-v4-flash (284B MoE, 13B active)</td></tr>
+      <tr><td>Tests</td><td>Vitest (apps/distiller/src/context.test.ts)</td></tr>
+      <tr><td>Stress test</td><td>Bash playbook + Node.js rubric verifier (apps/web/e2e/)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>pnpm lint passes with zero errors</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller unit tests pass (including new prompt content tests)</span>
+      <code>pnpm --filter @caroline/distiller test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 3 arrows (was 0)</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 1 frame (was 0)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem stress test produces ≥ 1 update action (was 0)</span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End-poem rubric score ≥ 6/12 (was 3/12)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No regression: CRDT convergence still passes (shapes equal on both tabs)</span>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: Prompt &amp; Parameter Fixes</span>
+</nav>
+
+</article>
+
+</body>
+</html>

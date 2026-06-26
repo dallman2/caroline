@@ -4,8 +4,13 @@ import { AuthService } from './auth.service';
 import {
   type TranscriptionEvent,
   type TranscriptionTier,
-  type DiarizationMode
+  type DiarizationMode,
+  logger,
 } from '@caroline/shared';
+
+interface SseEventSource {
+  onEvent(eventName: string, handler: (data: unknown) => void): () => void;
+}
 
 export { type TranscriptionEvent, type TranscriptionTier, type DiarizationMode };
 
@@ -29,8 +34,9 @@ export class MediaService {
   private recvTransport: mediasoupTypes.Transport | null = null;
   private audioProducer: mediasoupTypes.Producer | null = null;
   private videoProducer: mediasoupTypes.Producer | null = null;
+  private _startPromise: Promise<void> | null = null;
   private remoteConsumers: Map<string, mediasoupTypes.Consumer> = new Map(); // producerId -> Consumer
-  private eventSource: EventSource | null = null;
+  private eventUnsubscribers: Array<() => void> = [];
   private audioContext: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private volumeInterval: ReturnType<typeof setInterval> | null = null;
@@ -62,8 +68,102 @@ export class MediaService {
 
   private seenTranscripts: Set<string> = new Set();
 
-  constructor(lobbyId: string) {
+  constructor(lobbyId: string, syncService: SseEventSource) {
     this.lobbyId = lobbyId;
+    this.subscribeSseEvents(syncService);
+  }
+
+  private subscribeSseEvents(syncService: SseEventSource) {
+    this.eventUnsubscribers.push(
+      syncService.onEvent('history', (data) => {
+        const history = data as Array<{ userId: string; speaker?: string; content: string; timestamp: string; type?: string }>;
+        for (const item of history) {
+          if ('type' in item && item.type !== 'transcript') continue;
+          const dedupKey = `${item.content}|${item.timestamp}`;
+          if (this.seenTranscripts.has(dedupKey)) continue;
+          this.seenTranscripts.add(dedupKey);
+          const transcriptEvent: TranscriptionEvent = {
+            text: item.content,
+            isFinal: true,
+            confidence: 1,
+            participantId: item.userId,
+            speaker: item.speaker || item.userId,
+            timestamp: item.timestamp,
+            tier: 'cloud-provider',
+            mode: this.mode,
+          };
+          this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
+        }
+      }),
+    );
+
+    this.eventUnsubscribers.push(
+      syncService.onEvent('utterance', (data) => {
+        const d = data as {
+          text: string; isFinal?: boolean; confidence?: number;
+          participantId?: string; speaker?: string; timestamp?: string;
+        };
+        const dedupKey = `${d.text}|${d.timestamp}|${d.participantId || ''}`;
+        if (this.seenTranscripts.has(dedupKey)) return;
+        this.seenTranscripts.add(dedupKey);
+        const transcriptEvent: TranscriptionEvent = {
+          text: d.text,
+          isFinal: d.isFinal ?? true,
+          confidence: d.confidence || 1,
+          participantId: d.participantId || 'unknown',
+          speaker: d.speaker || d.participantId || 'unknown',
+          timestamp: d.timestamp || new Date().toISOString(),
+          tier: 'cloud-provider',
+          mode: this.mode,
+        };
+        this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
+      }),
+    );
+
+    this.eventUnsubscribers.push(
+      syncService.onEvent('peer-producer', (data) => {
+        const d = data as { producerId: string; kind: string; userId: string };
+        logger.info(`[MediaService] peer-producer: kind=${d.kind} userId=${d.userId} producerId=${d.producerId}`);
+        this.consumeRemoteProducer(d.producerId, d.kind, d.userId);
+      }),
+    );
+
+    this.eventUnsubscribers.push(
+      syncService.onEvent('peer-producer-closed', (data) => {
+        const d = data as { producerId: string; userId: string };
+        this.removeRemoteProducer(d.producerId);
+      }),
+    );
+
+    this.eventUnsubscribers.push(
+      syncService.onEvent('peer-joined', (data) => {
+        const d = data as { userId: string; displayName?: string };
+        if (!this.remoteParticipantMap.has(d.userId)) {
+          this.remoteParticipantMap.set(d.userId, {
+            userId: d.userId,
+            displayName: d.displayName,
+            hasAudio: false,
+            hasVideo: false,
+          });
+          this.notifyRemoteParticipantsChange();
+        }
+      }),
+    );
+
+    this.eventUnsubscribers.push(
+      syncService.onEvent('peer-left', (data) => {
+        const d = data as { userId: string };
+        this.removeRemoteParticipant(d.userId);
+      }),
+    );
+
+    // Handle webrtc renegotiation when mediasoup worker restarts
+    this.eventUnsubscribers.push(
+      syncService.onEvent('webrtc:renegotiate', () => {
+        logger.info('[MediaService] webrtc:renegotiate received — restarting transports');
+        this.handleWebrtcRenegotiate();
+      }),
+    );
   }
 
   setUserId(userId: string) {
@@ -75,7 +175,7 @@ export class MediaService {
   }
 
   setLanguage(lang: string) {
-    console.log('Language set to:', lang);
+    logger.info(`Language set to: ${lang}`);
   }
 
   setSelectedVideoDeviceId(deviceId: string) {
@@ -131,28 +231,46 @@ export class MediaService {
    * Pass a MediaStreamTrack to swap the mic input with a synthetic audio source
    * (used by capture_audio tool). Pass null to restore the original mic track.
    */
-  replaceAudioTrack(track: MediaStreamTrack | null): boolean {
+  async replaceAudioTrack(track: MediaStreamTrack | null): Promise<boolean> {
     if (!this.audioProducer) {
-      console.warn('[MediaService] replaceAudioTrack: no audio producer');
+      logger.warn('[MediaService] replaceAudioTrack: no audio producer');
+      return false;
+    }
+    if (this.audioProducer.paused) {
+      logger.warn('[MediaService] replaceAudioTrack: audio producer is paused — injected audio would be silently swallowed');
       return false;
     }
     if (!this.audioTrack) {
-      console.warn('[MediaService] replaceAudioTrack: no original audio track to restore');
+      logger.warn('[MediaService] replaceAudioTrack: no original audio track to restore');
       return false;
     }
     if (track) {
       const producerTrack = track.clone();
-      this.audioProducer.replaceTrack({ track: producerTrack });
+      try {
+        await this.audioProducer.replaceTrack({ track: producerTrack });
+      } catch (e) {
+        logger.warn('[MediaService] replaceAudioTrack: replaceTrack() rejected — producer may be closed or transport failed', { error: { message: e instanceof Error ? e.message : String(e) } });
+        return false;
+      }
       this.replacementTrack?.stop();
       this.replacementTrack = producerTrack;
-      console.log('[MediaService] Replaced audio track with synthetic source');
+      logger.info('[MediaService] Replaced audio track with synthetic source');
       return true;
     } else {
+      if (this.audioTrack.readyState !== 'live') {
+        logger.warn('[MediaService] replaceAudioTrack: original mic track not in live state — cannot restore');
+        return false;
+      }
       const originalClone = this.audioTrack.clone();
-      this.audioProducer.replaceTrack({ track: originalClone });
+      try {
+        await this.audioProducer.replaceTrack({ track: originalClone });
+      } catch (e) {
+        logger.warn('[MediaService] replaceAudioTrack: restore replaceTrack() rejected', { error: { message: e instanceof Error ? e.message : String(e) } });
+        return false;
+      }
       this.replacementTrack?.stop();
       this.replacementTrack = null;
-      console.log('[MediaService] Restored original microphone track');
+      logger.info('[MediaService] Restored original microphone track');
       return true;
     }
   }
@@ -259,12 +377,15 @@ export class MediaService {
         await this.consumeRemoteProducer(p.producerId, p.kind, p.userId, headers);
       }
     } catch (err) {
-      console.warn('[MediaService] Failed to fetch existing producers', err);
+      logger.warn('[MediaService] Failed to fetch existing producers', { error: { message: err instanceof Error ? err.message : String(err) } });
     }
   }
 
   async consumeRemoteProducer(producerId: string, kind: string, userId: string, headers?: Record<string, string>) {
-    if (!this.recvTransport) return;
+    if (!this.recvTransport) {
+      logger.warn(`[MediaService] consumeRemoteProducer skipped — no recvTransport (kind=${kind}, userId=${userId}, producerId=${producerId})`);
+      return;
+    }
     if (this.knownProducerIds.has(producerId)) return;
 
     const token = AuthService.getToken();
@@ -295,6 +416,7 @@ export class MediaService {
       const existing = this.remoteParticipantMap.get(userId) || { userId, hasAudio: false, hasVideo: false };
       if (kind === 'video') {
         existing.hasVideo = true;
+        logger.info(`[MediaService] Remote video consumed: userId=${userId} producerId=${producerId}`);
       } else if (kind === 'audio') {
         existing.hasAudio = true;
       }
@@ -303,7 +425,12 @@ export class MediaService {
 
       // Forward the track to callbacks
       const track = consumer.track;
+      if (!track) {
+        logger.warn(`[MediaService] consumeRemoteProducer: consumer.track is null for kind=${kind} userId=${userId} producerId=${producerId} — cannot forward`);
+        return;
+      }
       if (kind === 'video') {
+        logger.info(`[MediaService] Firing remote video track callback: userId=${userId} track=${track.id} kind=${track.kind}`);
         this.onRemoteVideoTrackCallbacks.forEach(cb => cb(track, userId));
       } else if (kind === 'audio') {
         this.onRemoteAudioTrackCallbacks.forEach(cb => cb(track, userId));
@@ -319,7 +446,7 @@ export class MediaService {
         this.remoteConsumers.delete(producerId);
       });
     } catch (err) {
-      console.warn(`[MediaService] Failed to consume remote producer ${producerId}`, err);
+      logger.warn(`[MediaService] Failed to consume remote producer ${producerId}`, { error: { message: err instanceof Error ? err.message : String(err) } });
     }
   }
 
@@ -344,9 +471,23 @@ export class MediaService {
     this.notifyRemoteParticipantsChange();
   }
 
-  async start(audioDeviceId?: string) {
+  async start(audioDeviceId?: string, existing?: { audioTrack?: MediaStreamTrack; audioStream?: MediaStream; videoTrack?: MediaStreamTrack; videoStream?: MediaStream }) {
+    if (this._startPromise) {
+      logger.info('[MediaService] start() already in progress, waiting...');
+      return this._startPromise;
+    }
+
+    this._startPromise = this._doStart(audioDeviceId, existing);
     try {
-      console.log('[MediaService] Starting...', { lobbyId: this.lobbyId, userId: this.userId, audioDeviceId });
+      await this._startPromise;
+    } finally {
+      this._startPromise = null;
+    }
+  }
+
+  private async _doStart(audioDeviceId?: string, existing?: { audioTrack?: MediaStreamTrack; audioStream?: MediaStream; videoTrack?: MediaStreamTrack; videoStream?: MediaStream }) {
+    try {
+      logger.info('[MediaService] Starting...', { lobbyId: this.lobbyId, userId: this.userId, audioDeviceId });
       this.onStatusCallbacks.forEach(cb => cb('initializing', 'Connecting to media service...'));
 
       const token = AuthService.getToken();
@@ -366,7 +507,7 @@ export class MediaService {
       this.transport = this.device.createSendTransport(transportInfo);
 
       this.transport.on('connectionstatechange', (state: string) => {
-        console.log('[MediaService] Send transport ICE state:', state);
+        logger.info(`[MediaService] Send transport ICE state: ${state}`);
       });
 
       this.transport.on('connect', ({ dtlsParameters }: { dtlsParameters: mediasoupTypes.DtlsParameters }, callback: () => void, errback: (error: Error) => void) => {
@@ -404,7 +545,7 @@ export class MediaService {
       this.recvTransport = this.device.createRecvTransport(recvTransportInfo);
 
       this.recvTransport.on('connectionstatechange', (state: string) => {
-        console.log('[MediaService] Recv transport ICE state:', state);
+        logger.info(`[MediaService] Recv transport ICE state: ${state}`);
       });
 
       this.recvTransport.on('connect', ({ dtlsParameters }: { dtlsParameters: mediasoupTypes.DtlsParameters }, callback: () => void, errback: (error: Error) => void) => {
@@ -416,95 +557,106 @@ export class MediaService {
           .catch(err => errback(err instanceof Error ? err : new Error(String(err))));
       });
 
-      // Capture audio
-      await this.captureAudio(audioDeviceId);
+      // Capture audio (reuses existing track when provided for renegotiation)
+      await this.captureAudio(audioDeviceId, existing?.audioTrack, existing?.audioStream);
 
-      // Capture video
-      await this.captureVideo();
+      // Capture video (reuses existing track when provided for renegotiation)
+      await this.captureVideo(existing?.videoTrack, existing?.videoStream);
 
       // Consume existing producers in the lobby (late-joiner case)
       await this.consumeExistingProducers(headers);
 
-      this.startSSE(token);
-
       this.onStatusCallbacks.forEach(cb => cb('ready', 'Connected'));
     } catch (err) {
       const error = err as Error;
-      console.error('[MediaService] Failed to start', error);
+      logger.error('[MediaService] Failed to start', { error: { message: error instanceof Error ? error.message : String(error) } });
       this.onStatusCallbacks.forEach(cb => cb('error', error.message || 'Connection failed'));
     }
   }
 
-  private async captureAudio(deviceId?: string) {
-    const baseAudioConstraints: MediaTrackConstraints = {
-      sampleRate: 16000,
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true
-    };
+  private async captureAudio(deviceId?: string, existingTrack?: MediaStreamTrack, existingStream?: MediaStream) {
+    if (existingTrack && existingStream) {
+      this.audioStream = existingStream;
+      this.audioTrack = existingTrack;
+    } else {
+      const baseAudioConstraints: MediaTrackConstraints = {
+        sampleRate: 16000,
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true
+      };
 
-    const constraints: MediaStreamConstraints = (deviceId && deviceId !== '')
-      ? { audio: { ...baseAudioConstraints, deviceId: { exact: deviceId } } }
-      : { audio: baseAudioConstraints };
+      const constraints: MediaStreamConstraints = (deviceId && deviceId !== '')
+        ? { audio: { ...baseAudioConstraints, deviceId: { exact: deviceId } } }
+        : { audio: baseAudioConstraints };
 
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-    this.audioStream = stream;
-    const track = stream.getAudioTracks()[0];
-    if (!track) throw new Error('No audio track found in stream');
-    this.audioTrack = track;
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      this.audioStream = stream;
+      const track = stream.getAudioTracks()[0];
+      if (!track) throw new Error('No audio track found in stream');
+      this.audioTrack = track;
+    }
 
-    const producerTrack = track.clone();
+    const producerTrack = this.audioTrack.clone();
     if (this.transport) {
       this.audioProducer = await this.transport.produce({ track: producerTrack });
-      console.log('[MediaService] Audio producer created:', { id: this.audioProducer.id, paused: this.audioProducer.paused });
+      logger.info('[MediaService] Audio producer created:', { id: this.audioProducer.id, paused: this.audioProducer.paused });
 
       // Monitor producer stats to verify RTP is flowing
       const statsInterval = setInterval(async () => {
         try {
           const stats = await this.audioProducer?.getStats();
           const score = (stats as unknown as Array<{ score?: number }>)?.[0]?.score;
-          console.log('[MediaService] Audio producer stats:', { score, byteCount: (stats as unknown as Array<{ byteCount?: number }>)?.[0]?.byteCount });
+          logger.info('[MediaService] Audio producer stats:', { score, byteCount: (stats as unknown as Array<{ byteCount?: number }>)?.[0]?.byteCount });
         } catch { /* stats not available yet */ }
       }, 3000);
       setTimeout(() => clearInterval(statsInterval), 15000);
     }
 
-    await this.setupVolumeMonitoring(stream);
+    await this.setupVolumeMonitoring(this.audioStream);
   }
 
-  private async captureVideo() {
+  private async captureVideo(existingTrack?: MediaStreamTrack, existingStream?: MediaStream) {
     try {
-      const videoConstraints: MediaTrackConstraints = {
-        width: { ideal: 480 },
-        height: { ideal: 270 },
-        frameRate: { ideal: 30 }
-      };
+      if (existingTrack && existingStream) {
+        this.videoStream = existingStream;
+        this.videoTrack = existingTrack;
+      } else {
+        const videoConstraints: MediaTrackConstraints = {
+          width: { ideal: 480 },
+          height: { ideal: 270 },
+          frameRate: { ideal: 30 }
+        };
 
-      if (this.selectedVideoDeviceId) {
-        videoConstraints.deviceId = { exact: this.selectedVideoDeviceId };
+        if (this.selectedVideoDeviceId) {
+          videoConstraints.deviceId = { exact: this.selectedVideoDeviceId };
+        }
+
+        const constraints: MediaStreamConstraints = { video: videoConstraints };
+
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        this.videoStream = stream;
+        const track = stream.getVideoTracks()[0];
+        if (!track) {
+          logger.warn('[MediaService] No video track found');
+          return;
+        }
+        this.videoTrack = track;
       }
 
-      const constraints: MediaStreamConstraints = { video: videoConstraints };
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      this.videoStream = stream;
-      const track = stream.getVideoTracks()[0];
-      if (!track) {
-        console.warn('[MediaService] No video track found');
-        return;
-      }
-      this.videoTrack = track;
-
-      if (this.transport) {
+      if (this.transport && this.videoTrack) {
         this.videoProducer = await this.transport.produce({
-          track,
+          track: this.videoTrack,
           codecOptions: { videoGoogleStartBitrate: 300 }
         });
+        logger.info(`[MediaService] Video producer created: id=${this.videoProducer.id} userId=${this.userId} lobbyId=${this.lobbyId}`);
       }
 
-      this.onVideoStreamCallbacks.forEach(cb => cb(stream));
+      if (this.videoStream) {
+        this.onVideoStreamCallbacks.forEach(cb => cb(this.videoStream));
+      }
     } catch (err) {
-      console.warn('[MediaService] Video capture failed (non-fatal)', err);
+      logger.warn('[MediaService] Video capture failed (non-fatal)', { error: { message: err instanceof Error ? err.message : String(err) } });
     }
   }
 
@@ -552,153 +704,8 @@ export class MediaService {
         }
       }, 100);
     } catch (e) {
-      console.error('[MediaService] Failed to setup volume monitoring', e);
+      logger.error('[MediaService] Failed to setup volume monitoring', { error: { message: e instanceof Error ? e.message : String(e) } });
     }
-  }
-
-  private async fetchTranscriptionHistory(headers: Record<string, string>) {
-    try {
-      const { data } = await axios.get<{ data: Array<{ userId: string; content: string; timestamp: string; type: string }> }>(
-        `/api/v1/lobby/${this.lobbyId}/buffer?windowMs=60000&type=transcript`,
-        { headers }
-      );
-
-      for (const item of data.data) {
-        if (item.type !== 'transcript') continue;
-
-        const dedupKey = `${item.content}|${item.timestamp}`;
-        if (this.seenTranscripts.has(dedupKey)) continue;
-        this.seenTranscripts.add(dedupKey);
-
-        const transcriptEvent: TranscriptionEvent = {
-          text: item.content,
-          isFinal: true,
-          confidence: 1,
-          participantId: item.userId,
-          speaker: item.userId,
-          timestamp: item.timestamp,
-          tier: 'cloud-provider',
-          mode: this.mode
-        };
-        this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
-      }
-    } catch (e) {
-      console.error('[MediaService] Failed to fetch history', e);
-    }
-  }
-
-  private startSSE(token: string | null) {
-    const url = `/api/v1/transcript/${this.lobbyId}/stream${token ? `?token=${token}` : ''}`;
-    const headers = { Authorization: `Bearer ${token}` };
-
-    this.eventSource = new EventSource(url);
-
-    this.eventSource.onopen = () => {
-      void this.fetchTranscriptionHistory(headers);
-    };
-    this.eventSource.onerror = (e) => console.error('[MediaService] SSE Error', e);
-
-    this.eventSource.addEventListener('history', (event: MessageEvent) => {
-      try {
-        const history = JSON.parse(event.data) as Array<{ userId: string; content: string; timestamp: string; type?: string }>;
-
-        for (const data of history) {
-          if ('type' in data && data.type !== 'transcript') continue;
-
-          const dedupKey = `${data.content}|${data.timestamp}`;
-          if (this.seenTranscripts.has(dedupKey)) continue;
-          this.seenTranscripts.add(dedupKey);
-
-          const transcriptEvent: TranscriptionEvent = {
-            text: data.content,
-            isFinal: true,
-            confidence: 1,
-            participantId: data.userId,
-            speaker: data.userId,
-            timestamp: data.timestamp,
-            tier: 'cloud-provider',
-            mode: this.mode
-          };
-          this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
-        }
-      } catch (e) {
-        console.error('[MediaService] Failed to parse SSE history', e);
-      }
-    });
-
-    this.eventSource.addEventListener('utterance', (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as {
-          text: string;
-          isFinal?: boolean;
-          confidence?: number;
-          participantId?: string;
-          speaker?: string;
-          timestamp?: string;
-        };
-        const transcriptEvent: TranscriptionEvent = {
-          text: data.text,
-          isFinal: data.isFinal ?? true,
-          confidence: data.confidence || 1,
-          participantId: data.participantId || 'unknown',
-          speaker: data.speaker || data.participantId || 'unknown',
-          timestamp: data.timestamp || new Date().toISOString(),
-          tier: 'cloud-provider',
-          mode: this.mode
-        };
-        this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
-      } catch (e) {
-        console.error('[MediaService] Failed to parse SSE transcript', e);
-      }
-    });
-
-    // Peer producer: a remote participant started producing media
-    this.eventSource.addEventListener('peer-producer', (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { producerId: string; kind: string; userId: string };
-        this.consumeRemoteProducer(data.producerId, data.kind, data.userId);
-      } catch (e) {
-        console.error('[MediaService] Failed to handle peer-producer SSE', e);
-      }
-    });
-
-    // Peer producer closed: a remote participant stopped producing
-    this.eventSource.addEventListener('peer-producer-closed', (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { producerId: string; userId: string };
-        this.removeRemoteProducer(data.producerId);
-      } catch (e) {
-        console.error('[MediaService] Failed to handle peer-producer-closed SSE', e);
-      }
-    });
-
-    // Peer joined: a participant entered the lobby
-    this.eventSource.addEventListener('peer-joined', (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { userId: string; displayName?: string };
-        if (!this.remoteParticipantMap.has(data.userId)) {
-          this.remoteParticipantMap.set(data.userId, {
-            userId: data.userId,
-            displayName: data.displayName,
-            hasAudio: false,
-            hasVideo: false,
-          });
-          this.notifyRemoteParticipantsChange();
-        }
-      } catch (e) {
-        console.error('[MediaService] Failed to handle peer-joined SSE', e);
-      }
-    });
-
-    // Peer left: a participant disconnected
-    this.eventSource.addEventListener('peer-left', (event: MessageEvent) => {
-      try {
-        const data = JSON.parse(event.data) as { userId: string };
-        this.removeRemoteParticipant(data.userId);
-      } catch (e) {
-        console.error('[MediaService] Failed to handle peer-left SSE', e);
-      }
-    });
   }
 
   stopVideo() {
@@ -719,6 +726,64 @@ export class MediaService {
     return this.videoStream !== null && this.videoTrack !== null;
   }
 
+  /**
+   * Handles mediasoup worker restart by tearing down transports without
+   * stopping the user's local MediaStream tracks. The same audio/video tracks
+   * are fed into new producers on the renegotiated mediasoup router.
+   *
+   * Recovery semantics: transports and producers are torn down and re-created;
+   * active audio/video flows blip for one RTT (typically ~100–500ms on LAN).
+   * No getUserMedia re-prompt is triggered; existing permissions are preserved.
+   */
+  private async handleWebrtcRenegotiate(): Promise<void> {
+    this.onStatusCallbacks.forEach(cb => cb('reconnecting', 'Worker restarted — renegotiating transports...'));
+
+    // Snapshot existing tracks before teardown (don't stop them — reuse)
+    const existingAudioTrack = this.audioTrack;
+    const existingVideoTrack = this.videoTrack;
+    const existingAudioStream = this.audioStream;
+    const existingVideoStream = this.videoStream;
+
+    // Close producers without stopping their source tracks
+    this.audioProducer?.close();
+    this.audioProducer = null;
+    this.videoProducer?.close();
+    this.videoProducer = null;
+
+    for (const consumer of this.remoteConsumers.values()) {
+      consumer.close();
+    }
+    this.remoteConsumers.clear();
+    this.knownProducerIds.clear();
+    this.remoteParticipantMap.clear();
+
+    this.recvTransport?.close();
+    this.recvTransport = null;
+    this.transport?.close();
+    this.transport = null;
+
+    // Clear ownership references (tracks survive)
+    this.audioStream = null;
+    this.audioTrack = null;
+    this.videoStream = null;
+    this.videoTrack = null;
+
+    if (this.volumeInterval) clearInterval(this.volumeInterval);
+    void this.audioContext?.close().catch(() => {});
+    this.audioContext = null;
+    this.analyser = null;
+
+    this.onVideoStreamCallbacks.forEach(cb => cb(null));
+
+    // Re-initialize against the new router, reusing existing tracks
+    await this.start(undefined, {
+      audioTrack: existingAudioTrack ?? undefined,
+      audioStream: existingAudioStream ?? undefined,
+      videoTrack: existingVideoTrack ?? undefined,
+      videoStream: existingVideoStream ?? undefined,
+    });
+  }
+
   stop() {
     this.audioProducer?.track?.stop();
     this.audioProducer?.close();
@@ -734,7 +799,8 @@ export class MediaService {
 
     this.recvTransport?.close();
     this.transport?.close();
-    this.eventSource?.close();
+    for (const unsub of this.eventUnsubscribers) unsub();
+    this.eventUnsubscribers = [];
 
     this.audioStream?.getTracks().forEach(t => t.stop());
     this.videoStream?.getTracks().forEach(t => t.stop());

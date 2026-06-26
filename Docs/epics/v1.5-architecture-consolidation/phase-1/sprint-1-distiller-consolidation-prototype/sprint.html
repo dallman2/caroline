@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Distiller→Backend Consolidation Prototype — Phase 1 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="1" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Distiller→Backend Consolidation Prototype</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 1 / Sprint 0 (consumer groups)</span>
+    <span><strong>GATE: validate-or-abandon</strong></span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Validate whether folding the distiller into the backend as a background worker is worth committing to (4→3 services). Prototype the in-process worker, measure the wins (PSK reverse-HTTP gone, snapshot roundtrip gone, one fewer deployable) and the costs (resource contention, blast radius), then decide: migrate or abandon. <strong>This sprint ends with a decision, not necessarily a merge.</strong></p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D4 (locked):</strong> Prototype distiller→backend consolidation; decision gate before migration. The distiller currently POSTs tool calls back to the backend over HTTP with a header-checked PSK, round-tripping a full Automerge doc snapshot per cycle. An in-process worker would call <code>syncService.applyDistillation</code> directly, eliminating that dance. But the distiller shares Redis with the backend and runs a hot LLM loop — colocating it risks CPU/contention with the Express server. D4 deliberately defers the merge until a prototype measures the tradeoff.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Run the distiller worker loop inside the backend process (behind a feature flag), consuming the consumer groups from Phase 1 / Sprint 0</li>
+      <li>Direct in-process call to <code>syncService.applyDistillation</code> (no HTTP, no snapshot roundtrip)</li>
+      <li>Measure: LLM latency p50/p95, SSE broadcast latency, Express p95 under load, memory</li>
+      <li>A written findings doc with the migrate-or-abandon recommendation</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Removing the standalone distiller service — only after the gate approves (would be a follow-up sprint)</li>
+      <li>Folding the audio-worker (D4 keeps it separate)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: In-process distiller worker behind a flag</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts, apps/backend/src/index.ts, apps/distiller/src/index.ts"></data>
+        <p>Extract the distiller loop into a class that can run standalone (today) or in-process (new). Gate with <code>DISTILLER_IN_PROCESS=1</code>. In-process mode: the backend starts the loop in a worker thread (or async loop with cooperative yielding) and calls <code>syncService.applyDistillation</code> directly.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Eliminate the HTTP/snapshot roundtrip in-process</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts, apps/backend/src/routes/distiller.routes.ts"></data>
+        <p>In-process mode reads the live <code>activeDocs</code> doc directly (no <code>/snapshot</code> HTTP call) and calls <code>applyDistillation</code> without serialization. Verify the audit log still tags <code>source: 'distiller'</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Load + contention measurement</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/findings.html"></data>
+        <p>Run the End Poem stress test in both modes (standalone vs in-process). Capture: LLM call p50/p95, SSE broadcast p95, Express request p95, RSS, event-loop lag. Write a findings doc. Determine whether LLM latency or loop blocking degrades the Express server's responsiveness.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Decision gate</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/decision.html"></data>
+        <p>Record the call: MIGRATE (open follow-up sprint to remove the standalone distiller) or ABANDON (keep standalone, document why, leave the flag-gated path as dead-or-removed code). Update the epic overview's phase-structure status accordingly.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>Express + in-process worker (Node worker_thread or cooperative async loop)</td></tr>
+    <tr><td>Measurement</td><td>End Poem stress test, <code>clinic.js</code> or <code>--prof</code> for event-loop lag</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox" checked><span>In-process mode runs the End Poem stress test to completion (CRDT converges)</span></li>
+    <li><input type="checkbox" checked><span>Findings doc (Task 1.3) documents measured p50/p95 for LLM, SSE, Express in both modes</span></li>
+    <li><input type="checkbox" checked><span>Decision doc (Task 1.4) records MIGRATE or ABANDON with rationale</span></li>
+    <li><input type="checkbox" checked><span>Typecheck + tests green in the chosen mode</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Distiller→Backend Consolidation Prototype</span>
+</nav>
+
+</article>
+
+</body>
+</html>

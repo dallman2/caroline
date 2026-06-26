@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Dead Code Sweep &amp; Mandate Reconciliation — Phase 4 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="4" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Dead Code Sweep &amp; Mandate Reconciliation</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: — (safe to run anytime; no structural prerequisites)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Sweep dead and stub code (D11) and reconcile AGENTS.md with reality (D2). Delete the modules that mislead; strike (or backlog) the mandates that aren't built. After this sprint, AGENTS.md describes only what exists, and the repo contains no orphaned modules.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D11 (locked):</strong> Full sweep. <strong>Decision D2 (locked):</strong> Build runtime mandates in sprint 8.0; strike the embedding novelty pre-filter until the distiller-quality backlog wants it. Dead code and aspirational mandates both give false confidence: a reader can't tell what's load-bearing. Sprint 8.0 built the runtime mandates (<code>AppError</code>, <code>correlation_id</code>, <code>/metrics</code>, shutdown flush); this sprint finishes the reconciliation and removes the misleading leftovers.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Delete legacy <code>apps/distiller/src/executor.ts</code> (old <code>create_node</code>/<code>update_node</code>/<code>link_nodes</code> tool names that diverge from <code>applyToolCall</code>)</li>
+      <li>Delete orphaned web Whisper modules (<code>apps/web/src/services/transcription/transcription.worker.ts</code>, <code>audio.processor.ts</code>) — written but never imported</li>
+      <li>Decide on <code>apps/mcp-bridge</code> (empty stub memorialized in <code>.env.example</code>) — delete or build; default delete</li>
+      <li>Snapshot rotation: expose history via a UI/API, OR remove <code>rotateSnapshots</code> from <code>automerge.service.ts</code></li>
+      <li>AGENTS.md: strike the embedding-based novelty pre-filter mandate (move to the distiller-quality backlog); verify the runtime mandates built in sprint 8.0 now match the doc</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Building the embedding novelty pre-filter (deferred to distiller-quality backlog)</li>
+      <li>Docs CMS / Gas Town / ApiContract unwind (D10 deferred)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Delete legacy distiller executor</strong>
+        <data data-files="apps/distiller/src/executor.ts, apps/distiller/src/executor.test.ts"></data>
+        <p>Verify zero non-test importers (expected — replaced by <code>applyToolCall</code> in <code>@caroline/shared</code>). Delete the file and its test. Remove any re-export.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Delete orphaned web Whisper modules</strong>
+        <data data-files="apps/web/src/services/transcription/transcription.worker.ts, apps/web/src/services/transcription/audio.processor.ts, apps/web/src/services/transcription/audio-pipeline.e2e.test.ts"></data>
+        <p>Grep confirms no production importers. Delete the worker, the AudioWorklet processor, and the "simulated e2e" test that mocks everything. Audit <code>package.json</code> for the <code>@huggingface/transformers</code> dependency and Vite worker-bundling config tied to these — remove if unused elsewhere.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Decide on <code>apps/mcp-bridge</code></strong>
+        <data data-files="apps/mcp-bridge/, .env.example, docker-compose.yml"></data>
+        <p>Default: delete the empty stub and its <code>MCP_BRIDGE_HOST_PORT</code> env entry. If a WebMCP relay is still wanted, move it to the <code>v0.X-webmcp-architecture-compliance</code> backlog with a deadline instead of leaving a stub.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.4: Snapshot rotation — expose or remove</strong>
+        <data data-files="apps/backend/src/services/automerge.service.ts"></data>
+        <p>If no consumer ships this sprint, remove <code>rotateSnapshots</code> and the 5-day PG history (add it back when a UI exists). Document the decision in the epic-backlog if deferred.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.5: Reconcile AGENTS.md mandates</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Strike the embedding-based novelty pre-filter (move to <code>v0.X-productization-cleanup</code> epic-backlog or a distiller-quality backlog). Verify <code>AppError</code>, <code>correlation_id</code>, <code>/metrics</code>, and the durable-shutdown descriptions now match the code built in sprint 8.0. Fix any remaining doc/code drift.</p>
+      </div>
+    </li>
+    <li data-task-id="1.6">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.6: Confirm no importers broke</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm typecheck</code> and <code>pnpm test:ci</code> after each deletion. Run <code>node Docs/scripts/check-doc-drift.mjs</code> to catch any <code>data-files</code> references to deleted paths; prune them from sprint docs.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Verification</td><td><code>pnpm typecheck</code>, <code>pnpm test:ci</code>, <code>check-doc-drift.mjs</code></td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>executor.ts</code> gone — <code>rg "executor" apps/distiller/src</code> returns nothing</span></li>
+    <li><input type="checkbox"><span>Whisper worker/processor and their test gone; <code>@huggingface/transformers</code> removed if unused</span></li>
+    <li><input type="checkbox"><span><code>apps/mcp-bridge</code> deleted or moved to an explicit backlog (no empty stub in <code>.env.example</code>)</span></li>
+    <li><input type="checkbox"><span>Snapshot rotation either has a consumer or is removed</span></li>
+    <li><input type="checkbox"><span>AGENTS.md contains no unimplemented mandates (struck or backlogged); runtime mandates match code</span></li>
+    <li><input type="checkbox"><span>Typecheck + tests green; <code>check-doc-drift.mjs</code> clean for deleted files</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 4</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Dead Code Sweep &amp; Mandate Reconciliation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

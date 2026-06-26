@@ -100,13 +100,30 @@ Object.defineProperty(global.navigator, 'mediaDevices', {
 
 const LOBBY_ID = 'e2e-test-lobby';
 
+function mockSyncService() {
+  const eventHandlers: Map<string, (data: unknown) => void> = new Map();
+  return {
+    onEvent: vi.fn().mockImplementation((event: string, handler: (data: unknown) => void) => {
+      eventHandlers.set(event, handler);
+      return vi.fn(); // unsubscribe
+    }),
+    connect: vi.fn().mockResolvedValue(undefined),
+    subscribe: vi.fn().mockReturnValue(vi.fn()),
+    change: vi.fn(),
+    disconnect: vi.fn(),
+    getDoc: vi.fn().mockReturnValue({}),
+    _eventHandlers: eventHandlers,
+  };
+}
+
 describe('Audio Pipeline E2E (Simulated)', () => {
   beforeEach(() => {
     callCount = 0;
   });
 
   it('should process audio data and simulate the flow to transcription', async () => {
-    const service = new MediaService(LOBBY_ID);
+    const syncMock = mockSyncService();
+    const service = new MediaService(LOBBY_ID, syncMock as any);
     
     let transcriptionReceived: { text: string } | null = null;
     service.onTranscript((ev) => {
@@ -115,24 +132,16 @@ describe('Audio Pipeline E2E (Simulated)', () => {
 
     await service.start();
 
-    const EventSourceMock = (global as any).EventSource;
-    const mockSSE = EventSourceMock.instances[0];
-    
-    expect(mockSSE).toBeDefined();
+    // Simulate SSE utterance event through the sync service handler
+    const utteranceHandler = (syncMock as any)._eventHandlers.get('utterance');
+    expect(utteranceHandler).toBeDefined();
 
-    const utteranceEvent = new MessageEvent('utterance', {
-      data: JSON.stringify({
-        text: 'Hello, test, test extraction, hello.',
-        isFinal: true,
-        participantId: 'test-user',
-        timestamp: new Date().toISOString()
-      })
+    utteranceHandler({
+      text: 'Hello, test, test extraction, hello.',
+      isFinal: true,
+      participantId: 'test-user',
+      timestamp: new Date().toISOString(),
     });
-
-    const listener = mockSSE.listeners['utterance'];
-    if (listener) {
-      listener(utteranceEvent);
-    }
 
     expect(transcriptionReceived).not.toBeNull();
     expect(transcriptionReceived!.text).toBe('Hello, test, test extraction, hello.');

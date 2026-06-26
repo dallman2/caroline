@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.0: End Poem Test Dataset — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.0" data-status="completed">
+
+<header>
+  <h1>Sprint 7.0: End Poem Test Dataset</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.0</span>
+    <span>Depends on: Sprint 6 (E2E Playbook Runner — CDP bridge and test-helpers.sh)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create a structured, repeatable qualitative test dataset from the Minecraft End Poem — a ~7.5-minute two-voice philosophical dialogue — to serve as the canonical stress test input for the distiller pipeline. Split the transcript into interleaved turns by voice, generate TTS WAV audio files via macOS <code>say</code>, and produce a manifest for playback orchestration by the downstream coordinator (Sprint 7.1).</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The distiller currently has no qualitative output benchmark. The <code>golden-path.wav</code> file is a technical validation artifact — it proves audio flows through the pipeline and triggers a distiller cycle, but says nothing about whether the distiller produces <em>meaningful</em> whiteboard content. Tuning the distiller prompt (Sprint 4.8) without a qualitative test is flying blind — there is no systematic way to know if prompt changes improve or degrade output.</p>
+
+  <p>The End Poem (by Julian Gough, CC0) is an ideal stress test because it has all the properties that challenge a distiller:</p>
+
+  <table>
+    <thead><tr><th>Property</th><th>Why it stresses the distiller</th></tr></thead>
+    <tbody>
+      <tr><td>Two distinct voices</td><td>Tests per-speaker shape attribution — Voice 1 (assured/cosmic) vs Voice 2 (curious/questioning) have different perspectives that should produce different shape content</td></tr>
+      <tr><td>Rich conceptual hierarchy</td><td>Universe → stars → atoms → player → game → dream → reality → love — the distiller must extract and relate concepts at multiple abstraction levels</td></tr>
+      <tr><td>Cross-references</td><td>Concepts evolve across the poem ("player" is introduced, refined, and revisited) — tests whether the distiller updates existing shapes or creates duplicates</td></tr>
+      <tr><td>Deliberate noise</td><td>Scrambled text passages (<code>***§§§???</code>) — tests whether the distiller filters non-semantic content or naively creates shapes for nonsense</td></tr>
+      <tr><td>Emotional arc</td><td>Philosophical opening → scientific middle → intimate closing — the distiller should maintain coherent structure across the tonal shift</td></tr>
+      <tr><td>Length (~80 turns)</td><td>Long enough to test context window limits, short enough to be practical (~7.5 min audio, ~90 shapes max)</td></tr>
+      <tr><td>Repetition with variation</td><td>"You are the player" motif repeats with new layers — tests whether the distiller updates or duplicates</td></tr>
+    </tbody>
+  </table>
+
+  <p>The dataset uses macOS <code>say</code> (free, local, deterministic) rather than a cloud TTS API. Two distinct voices are used: <strong>Samantha</strong> for Voice 1 (the assured narrator, matching the dark aqua <code>§3</code> formatting) and <strong>Daniel</strong> for Voice 2 (the curious questioner, matching the dark green <code>§2</code> formatting). The WAVs are pre-generated and committed to the repository as test fixtures, ensuring reproducibility without TTS variability.</p>
+
+  <p>Each turn is a single voice speaking one or a few consecutive lines — the natural breath of the dialogue. Turns alternate strictly: Voice 1 → Voice 2 → Voice 1 → ... across the entire poem. This interleaved structure enables Sprint 7.1's two-client playback where Tab 0 (User A) plays Voice 1 and Tab 1 (User B) plays Voice 2, creating a realistic two-person conversation through the WebRTC pipeline.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Extract and validate the full End Poem transcript from the Minecraft Wiki (CC0 licensed)</li>
+      <li>Split the transcript into interleaved turns by voice, respecting the original <code>§3</code> / <code>§2</code> formatting code conventions</li>
+      <li>Write <code>transcript.json</code> — structured JSON with turn number, voice (1 or 2), and full text for each turn</li>
+      <li>Replace <code>PLAYERNAME</code> and <code>*PLAYERNAME*</code> placeholders with test user names</li>
+      <li>Write <code>generate.mjs</code> — Node ESM script that invokes macOS <code>say</code> for TTS, converts to WAV via <code>ffmpeg</code>, and measures durations via <code>ffprobe</code></li>
+      <li>Generate ~80–90 interleaved turn WAV files at 16kHz/16-bit/mono PCM in <code>apps/web/public/test-assets/end-poem/</code></li>
+      <li>Produce <code>manifest.json</code> with file name, voice number, and duration in milliseconds for each turn</li>
+      <li>Validate total duration approximates 7.5 minutes and turns strictly alternate voice</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Cloud TTS (ElevenLabs, Google Cloud, AWS Polly) — macOS <code>say</code> is sufficient for initial tuning; cloud TTS can be added later if AssemblyAI transcription quality suffers</li>
+      <li>Non-English translations of the End Poem</li>
+      <li>Real-time TTS generation — all WAVs are pre-generated and committed</li>
+      <li>Audio post-processing beyond basic format conversion (no EQ, normalization, or background atmosphere)</li>
+      <li>Transcript analysis or annotation beyond voice splitting (no semantic tagging, no ground-truth shape definitions)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Dataset Extraction</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Fetch and validate End Poem transcript</strong>
+        <data data-files=""></data>
+        <p>The full End Poem transcript has been fetched from <code>minecraft.wiki/w/End_Poem</code> (CC0 license). Verify completeness against the official <code>end.txt</code> from the Minecraft client JAR. Identify the two voices: Voice 1 (dark aqua <code>§3</code>) is the assured, cosmic narrator; Voice 2 (dark green <code>§2</code>) is the curious, questioning companion. Note the scrambled text passages (<code>***§§§???</code>) that represent content the player cannot read — these must be preserved in the transcript as negative test cases for noise filtering.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Split into turns and write transcript.json</strong>
+        <data data-files="apps/web/test-assets/end-poem/transcript.json"></data>
+        <p>Split the transcript into turns at voice boundaries. Each turn is one voice speaking one or a few consecutive lines. Include the full text, turn number, and voice (1 or 2). Replace <code>PLAYERNAME</code> and <code>*PLAYERNAME*</code> with <code>User A</code> (since the voice is addressing the player, and User A is the lobby creator in the two-client setup). Target ~80–90 turns. Verify: turns strictly alternate voice (odd = Voice 1, even = Voice 2) and no two consecutive turns are the same voice.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Review turn boundaries for semantic coherence</strong>
+        <data data-files="apps/web/test-assets/end-poem/transcript.json"></data>
+        <p>Review the turn splitting to ensure each turn is a coherent, speakable unit. Avoid splitting mid-thought. Some short rapid exchanges (e.g., "No." / "Yes.") should be kept as separate turns to preserve the conversational dynamic. Some longer monologues should be split at natural pause points to avoid excessively long WAV files. Document the 12 thematic phases of the poem for downstream verification reference.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. TTS Generation Script</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Write generate.mjs</strong>
+        <data data-files="apps/web/test-assets/end-poem/generate.mjs"></data>
+        <p>Node ESM script (zero external dependencies). For each turn in <code>transcript.json</code>: (1) Write the text to a temp file <code>/tmp/end-poem-turn-N.txt</code>. (2) Invoke macOS <code>say</code>: Voice 1 → <code>-v Samantha</code>, Voice 2 → <code>-v Daniel</code>. Output AIFF to <code>/tmp/turn-N.aiff</code>. (3) Convert to WAV: <code>ffmpeg -i /tmp/turn-N.aiff -acodec pcm_s16le -ar 16000 -ac 1 -y apps/web/public/test-assets/end-poem/turn-NNN-voice-V.wav</code>. (4) Measure duration: <code>ffprobe -v error -show_entries format=duration -of csv=p=0 out.wav</code>. (5) Collect into <code>manifest.json</code> array: <code>{ file: "turn-NNN-voice-V.wav", voice: V, durationMs: N }</code>. Use zero-padded turn numbers for natural sort order. Handle errors per-turn so a single failure doesn't abort the batch.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify macOS voice availability</strong>
+        <data data-files="apps/web/test-assets/end-poem/generate.mjs"></data>
+        <p>The script must check that both Samantha and Daniel voices are installed on macOS before generating. If unavailable, fall back to the system default voice with a warning, or exit with instructions: <code>System Preferences → Accessibility → Spoken Content → Manage Voices</code>. Daniel is a high-quality voice that may need to be downloaded. Samantha is included by default on modern macOS. Document in the script header and in the sprint plan.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Implement ffmpeg/ffprobe availability checks</strong>
+        <data data-files="apps/web/test-assets/end-poem/generate.mjs"></data>
+        <p>Check for <code>ffmpeg</code> and <code>ffprobe</code> in PATH at script start. Both are required. If missing, exit with a clear error message and installation instructions (<code>brew install ffmpeg</code>).</p>
+        <p><strong>WAV format justification — 16kHz/16-bit/mono PCM</strong>: These WAVs are consumed by the <code>capture_audio</code> WebMCP tool, which plays them through an <code>HTMLAudioElement</code> and captures the output via <code>captureStream()</code> into the WebRTC pipeline. The browser's audio pipeline automatically resamples to whatever sample rate WebRTC uses (typically 48kHz). The audio-worker receives 48kHz stereo Opus from mediasoup and downsamples to 16kHz mono for AssemblyAI. 16kHz mono is therefore the natural format for WAV files in this path — it produces the smallest files (~160KB per 5‑second turn at ~13MB total) without any quality loss downstream, since the audio-worker's final output is 16kHz mono regardless of the input sample rate.</p>
+        <p>This is different from Chrome's <code>--use-file-for-fake-audio-capture</code> flag (used by <code>test-helpers.sh</code> for the golden-path WAV), which requires 44.1kHz or 48kHz because Chrome's internal <code>WavAudioReader</code> rejects any other sample rate. The End Poem coordinator does not use that flag — it relies exclusively on the <code>capture_audio</code> WebMCP tool for audio injection.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Generation &amp; Validation</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Run generation and verify all WAVs</strong>
+        <data data-files="apps/web/public/test-assets/end-poem/"></data>
+        <p>Execute <code>node apps/web/test-assets/end-poem/generate.mjs</code>. Verify: (a) All turns in transcript.json produced a WAV file. (b) All WAV files are playable (<code>afplay turn-NNN-voice-V.wav</code> produces audible speech). (c) No file is silent (check max amplitude &gt; 0). (d) All files are 16kHz/mono/16-bit PCM (verify with <code>ffprobe</code>). Fix any generation errors and re-run until clean.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Validate manifest.json</strong>
+        <data data-files="apps/web/public/test-assets/end-poem/manifest.json"></data>
+        <p>Verify manifest.json correctness: (a) Total duration of all turns is ~450 seconds (7.5 min ± 60s). The original poem duration is 7m38s; TTS will be slightly different. (b) Turns strictly alternate: all odd-numbered turns are voice 1, all even-numbered are voice 2. (c) Each turn's file path exists and matches the actual file. (d) Each turn has a positive, non-zero durationMs. (e) No two turns have the same file name.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Commit generated assets</strong>
+        <data data-files="apps/web/public/test-assets/end-poem/"></data>
+        <p>Commit all generated WAV files and <code>manifest.json</code> to the repository. These are deterministic test fixtures — every developer and CI run uses the exact same audio. Do not <code>.gitignore</code> the generated files. The <code>generate.mjs</code> script is for regeneration if the transcript changes, not for per-run generation. Total size estimate: ~80 turns × ~5s avg × 16kHz × 16-bit × 1 channel = ~80 × 160KB ≈ 13MB — acceptable for a git-tracked test fixture.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>TTS engine</td><td>macOS <code>say</code> command (Voice 1: Samantha, Voice 2: Daniel)</td></tr>
+      <tr><td>Audio conversion</td><td><code>ffmpeg</code> (AIFF → 16kHz 16-bit mono PCM WAV)</td></tr>
+      <tr><td>Duration measurement</td><td><code>ffprobe</code></td></tr>
+      <tr><td>Generation script</td><td>Node.js ESM (<code>.mjs</code>), zero external dependencies</td></tr>
+      <tr><td>Transcript format</td><td>JSON (<code>transcript.json</code>)</td></tr>
+      <tr><td>Manifest format</td><td>JSON (<code>manifest.json</code>) — consumed by Sprint 7.1 coordinator</td></tr>
+      <tr><td>Output audio format</td><td>WAV, 16kHz sample rate, 16-bit depth, 1 channel (mono) PCM — matches AssemblyAI's final input format; browser handles WebRTC resampling</td></tr>
+      <tr><td>Asset location</td><td><code>apps/web/public/test-assets/end-poem/</code> — served by Vite dev server</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>transcript.json</code> contains ~80–90 turns covering all 12 thematic phases of the poem, with strictly alternating voices</span>
+      <code>node -e "const t = require('./apps/web/test-assets/end-poem/transcript.json'); console.log(t.length, 'turns')"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>generate.mjs</code> runs to completion without errors and produces all WAVs + manifest.json</span>
+      <code>node apps/web/test-assets/end-poem/generate.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All generated WAVs are playable and non-silent</span>
+      <code>for f in apps/web/public/test-assets/end-poem/turn-*.wav; do afplay "$f" 2&gt;/dev/null &amp;&amp; echo "OK: $f"; done</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All WAVs are 16kHz/16-bit/mono PCM (matches AssemblyAI's target format; browser resamples for WebRTC)</span>
+      <code>ffprobe apps/web/public/test-assets/end-poem/turn-001-voice-1.wav 2&gt;&amp;1 | grep -E "Stream|Duration"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Total duration is 450s ± 60s (~7.5 minutes)</span>
+      <code>node -e "const m = require('./apps/web/public/test-assets/end-poem/manifest.json'); console.log(m.turns.reduce((s,t) =&gt; s + t.durationMs, 0) / 1000, 'seconds')"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Manifest turns strictly alternate voice (no two consecutive same-voice turns)</span>
+      <code>node -e "const m = require('./apps/web/public/test-assets/end-poem/manifest.json'); const v=m.turns.map(t=&gt;t.voice); for(let i=1;i&lt;v.length;i++) if(v[i]===v[i-1]) console.log('FAIL at turn', i)"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Documentation: Doc toolchain passes (<code>validate-docs.mjs</code>)</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.0: End Poem Test Dataset</span>
+</nav>
+
+</article>
+
+</body>
+</html>

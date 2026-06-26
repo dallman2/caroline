@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.2: Distiller Quality Verification — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.2" data-status="planned">
+
+<header>
+  <h1>Sprint 7.2: Distiller Quality Verification</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.2</span>
+    <span>Depends on: Sprint 7.1 (produces result bundles), Sprint 4.8 (distiller prompt/temperature fixes needed first)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Implement a 12-point quality verification rubric that assesses distiller whiteboard output against known expectations for the End Poem transcript. Produce a structured PASS/FAIL report per check with detailed explanations, enabling iterative prompt tuning with a quantitative feedback loop. Wire the verifier into the end-poem-playbook.sh pipeline and create supporting Vitest + HTML playbook artifacts.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>Sprint 7.1 produces a JSON result bundle from a full End Poem playback — shapes from both tabs, distiller actions, transcript entries, and a snapshot timeline. This is raw data. Without a systematic assessment framework, we're reduced to eyeballing shapes and guessing whether the distiller "did a good job." That's not tunable.</p>
+
+  <p>The verification rubric turns the End Poem into a <strong>quantitative feedback loop</strong> for distiller prompt engineering:</p>
+
+  <ol>
+    <li><strong>Run the playbook</strong> → get raw shapes, actions, timeline</li>
+    <li><strong>Run the rubric</strong> → get numeric score (X/12) with per-check detail</li>
+    <li><strong>Tune the prompt</strong> (adjust instructions, temperature, context window in Sprint 4.8)</li>
+    <li><strong>Re-run</strong> → did the score improve? Which checks got worse?</li>
+  </ol>
+
+  <p>Each of the 12 checks targets a specific distiller capability. The checks are deterministic (no ML evaluation, no LLM judging LLM output) — they operate on shape text, shape types, action types, and structural relationships. This makes results reproducible and actionable.</p>
+
+  <h3>The 12-point rubric</h3>
+
+  <table>
+    <thead><tr><th>#</th><th>Check</th><th>What it measures</th><th>Why it matters</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Concept coverage</td><td>≥ 10 of 15 key phrases appear in shape text</td><td>The distiller must extract the core ideas from the conversation — not miss major themes</td></tr>
+      <tr><td>2</td><td>Relationship density</td><td>≥ 3 arrow or line shapes connecting concepts</td><td>The distiller must identify cross-references and create visual links between related ideas</td></tr>
+      <tr><td>3</td><td>Structural grouping</td><td>≥ 1 frame shape grouping related shapes</td><td>The distiller should organize concepts into thematic clusters, not scatter them randomly</td></tr>
+      <tr><td>4</td><td>Noise filtering</td><td>Zero shapes contain <code>***</code>, <code>§§§</code>, or <code>??</code></td><td>The poem has deliberate scrambled text the distiller must ignore — creating shapes for gibberish is a critical failure</td></tr>
+      <tr><td>5</td><td>Conciseness</td><td>Shape count ≤ 40 (vs ~90 turns)</td><td>The distiller extracts insights, not verbatim transcripts. A 1:1 shape-to-turn ratio indicates the prompt is too wordy</td></tr>
+      <tr><td>6</td><td>No duplicates</td><td>No two shapes with identical text (case-insensitive trim)</td><td>Duplicate shapes mean the distiller isn't checking existing state before creating — wastes canvas space</td></tr>
+      <tr><td>7</td><td>Update actions</td><td>≥ 1 <code>shape_update</code> action in caroline actions</td><td>The distiller should refine shapes as the conversation evolves, not just create new ones</td></tr>
+      <tr><td>8</td><td>Completion</td><td>Final shape count ≥ 10</td><td>The whiteboard must not be empty after a 7.5-minute conversation — basic sanity check</td></tr>
+      <tr><td>9</td><td>CRDT convergence</td><td>Tab 0 shapes === Tab 1 shapes (by id + text deep compare)</td><td>Both clients must see identical state — Automerge sync must work correctly under distiller load</td></tr>
+      <tr><td>10</td><td>Intent quality</td><td>All <code>get_caroline_actions</code> entries have non-empty <code>description</code></td><td>Every distiller action should explain why it was taken — empty intents suggest the LLM is generating mechanically</td></tr>
+      <tr><td>11</td><td>Monotonic growth</td><td>Snapshot timeline shape count never decreases</td><td>The distiller creates and refines — it should not delete shapes during initial extraction (deletes are for cleanup of truly obsolete content)</td></tr>
+      <tr><td>12</td><td>Latency</td><td>First shape appears within 120s of first turn playback start</td><td>Distiller pipeline latency must be reasonable — if it takes &gt;2 min for the first shape, something is broken</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Write <code>end-poem-verification.mjs</code> — Node ESM script (zero external deps) implementing all 12 rubric checks as pure functions</li>
+      <li>Accept the Sprint 7.1 JSON result bundle as input (via stdin, file path, or command-line argument)</li>
+      <li>Implement content coverage check with configurable keyword list matching the poem's key concepts</li>
+      <li>Implement structural checks: arrow/line count, frame count, update action count</li>
+      <li>Implement quality checks: noise filter, duplicate detection, intent completeness</li>
+      <li>Implement CRDT convergence: deep compare Tab 0 vs Tab 1 shapes (by id, type, text content)</li>
+      <li>Implement timeline checks: monotonic growth verification, latency measurement</li>
+      <li>Output structured JSON: <code>{ checks: [{ name, pass: bool, detail: str }], score: "X/12", summary: str }</code></li>
+      <li>Wire verifier into <code>end-poem-playbook.sh</code> as final pipeline step (pipe result bundle → verification → report)</li>
+      <li>Create <code>Docs/playbooks/end-poem-distiller.playbook.html</code> — human-readable playbook documenting objectives, prerequisites, tool schemas, steps, and expected outcomes</li>
+      <li>Create <code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> — Vitest playbook for fast-path CI testing without real audio</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Automated prompt tuning based on rubric scores — the rubric identifies gaps; a human adjusts the prompt</li>
+      <li>LLM-based quality assessment (e.g., "ask GPT-4 to judge distiller output") — rubric is fully deterministic</li>
+      <li>Real-time quality monitoring during playback — verification is batch, running after the coordinator completes</li>
+      <li>Historical score tracking or dashboard — scores are consumable via JSON; a tracking system can be added later</li>
+      <li>Shape positional/layout quality — the rubric checks content, not whether shapes overlap or are arranged nicely</li>
+      <li>Non-End-Poem transcript verification — the rubric is currently specific to the poem's known content; generalizing it to arbitrary transcripts is future work</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Verification Script</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Write verification script scaffold</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Create <code>end-poem-verification.mjs</code> — Node ESM script with zero external dependencies. Accept input via <code>--file &lt;path&gt;</code> flag or stdin pipe. Parse the JSON result bundle: <code>snapshots</code>, <code>final_shapes_0</code>, <code>final_shapes_1</code>, <code>actions</code>, <code>transcript</code>, <code>manifest</code>. Define a <code>CheckResult</code> type: <code>{ name: string, pass: boolean, detail: string }</code>. Implement the check runner as a function that takes the parsed bundle and returns <code>CheckResult[]</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Implement content and structural checks (1–4)</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p><strong>Check 1 (Concept coverage)</strong>: Define <code>KEY_PHRASES</code> array of 15 lowercase strings: "universe", "dream", "player", "atoms", "star", "information", "milk and love", "code", "long dream", "short dream", "mountain", "electrons", "protons", "alive", "love". Extract all text from all shapes (handle both <code>text</code> and <code>richText</code> properties). Count how many key phrases appear as substrings in shape text (case-insensitive). PASS if ≥ 10. Detail includes which phrases were found and which were missed.</p>
+        <p><strong>Check 2 (Relationship density)</strong>: Count shapes where <code>type === 'arrow'</code> or <code>type === 'line'</code>. PASS if ≥ 3. Detail includes count.</p>
+        <p><strong>Check 3 (Structural grouping)</strong>: Count shapes where <code>type === 'frame'</code>. PASS if ≥ 1. Detail includes frame names if available.</p>
+        <p><strong>Check 4 (Noise filtering)</strong>: Search all shape text for <code>***</code>, <code>§§§</code>, or <code>??</code>. PASS if zero matches. Detail lists any offending shape IDs and their text. This is a hard fail — even one noise shape is unacceptable.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Implement quality and convergence checks (5–7, 9–10)</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p><strong>Check 5 (Conciseness)</strong>: Shape count ≤ 40. The poem has ~90 turns; the distiller should extract insights, not transcribe. PASS if shape count ≤ 40. Detail includes actual count and ratio (shapes/turns).</p>
+        <p><strong>Check 6 (No duplicates)</strong>: Normalize all shape text (lowercase, trim, collapse whitespace). Check for any two shapes with identical normalized text. PASS if zero duplicates. Detail lists any duplicates found.</p>
+        <p><strong>Check 7 (Update actions)</strong>: Count actions where <code>type === 'shape_update'</code> in caroline actions. PASS if ≥ 1. Without updates, the distiller is only creating — it should refine as the conversation deepens.</p>
+        <p><strong>Check 9 (CRDT convergence)</strong>: Deep compare Tab 0 and Tab 1 shapes. For each shape id in Tab 0, verify the same id exists in Tab 1 with identical <code>type</code> and text content. Also verify no extra shapes in Tab 1 not in Tab 0. PASS if identical. Detail lists any mismatches.</p>
+        <p><strong>Check 10 (Intent quality)</strong>: Iterate all caroline actions. Verify each has a non-empty <code>description</code> field (string, length &gt; 0, not just whitespace). PASS if all actions have intents. Detail lists any actions with missing/empty intents.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Implement timeline and latency checks (8, 11–12)</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p><strong>Check 8 (Completion)</strong>: Total shape count in final Tab 0 snapshot ≥ 10. This is the minimum viable whiteboard. If the distiller produces fewer than 10 shapes for a 7.5-minute conversation, the prompt is likely too conservative. PASS if count ≥ 10. Detail includes actual count.</p>
+        <p><strong>Check 11 (Monotonic growth)</strong>: Iterate the snapshot timeline array. Extract shape count from each snapshot. Verify count[i+1] ≥ count[i] for all i. The distiller may delete shapes for cleanup, but during active extraction (first pass through the poem), shape count should only grow or stay flat. PASS if monotonic. Detail notes any regression point (snapshot index, before/after count).</p>
+        <p><strong>Check 12 (Latency)</strong>: If snapshots array is non-empty, check the timestamp of the first snapshot that has shapes. If snapshots are empty, check the distiller actions array for the earliest <code>timestamp</code>. PASS if first shape appears ≤ 120 seconds after first manifest turn start. Detail includes actual first-shape time. Note: this is a soft check — slow LLM responses may push latency beyond 120s, but a consistent &gt;120s indicates infrastructure issues.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Implement output formatting</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>After running all checks, compute <code>score = passed / 12</code>. Produce a <code>summary</code> string: one-line pass/fail summary, then per-check bullets with pass/fail indicator and detail. Output as JSON to stdout. Exit code 0 if score ≥ 8/12 (reasonable threshold for v0), exit code 1 otherwise (so the coordinator can fail CI). The threshold is intentionally lenient — the rubric is a tuning tool, not a gate.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Coordinator Integration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Wire verifier into end-poem-playbook.sh</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Add as the final step in <code>end-poem-playbook.sh</code>: pipe the JSON result bundle to <code>node apps/web/e2e/end-poem-verification.mjs</code>. The verifier reads the bundle from stdin, runs all 12 checks, and outputs the verification report. The coordinator prints the report and exits with the verifier's exit code. This makes the full pipeline: <code>bash end-poem-playbook.sh</code> → playback → collection → verification → report.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: End-to-end validation run</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Run the full pipeline: <code>bash apps/web/e2e/end-poem-playbook.sh</code>. Verify: (a) Coordinator runs to completion. (b) Verification script runs and produces a report. (c) Report has 12 checks, each with pass/fail and detail. (d) Score is computed correctly. (e) Exit code reflects the score threshold. Document the initial score as the baseline for prompt tuning.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Playbook Artifacts</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create HTML playbook doc</strong>
+        <data data-files="Docs/playbooks/end-poem-distiller.playbook.html"></data>
+        <p>Create <code>Docs/playbooks/end-poem-distiller.playbook.html</code> following the existing playbook HTML structure (see <code>Docs/playbooks/transcription.playbook.html</code> as template). Document: objective (stress-test distiller with the End Poem), prerequisites (full stack, generated WAVs, two Chrome tabs), relevant tool schemas (<code>capture_audio</code>, <code>get_canvas_shapes</code>, <code>get_caroline_actions</code>, <code>get_transcript</code>), step-by-step execution plan, expected outcomes per rubric check, and timing expectations. Mark as <code>data-playbook-name="end-poem-distiller"</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Create Vitest fast-path playbook</strong>
+        <data data-files="apps/web/src/test/playbooks/end-poem-distiller.playbook.ts"></data>
+        <p>Create <code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> following the existing playbook pattern (see <code>transcription.playbook.ts</code>). Mock the transcription state with End Poem text injected directly (no real audio). Register mock <code>get_transcript</code>, <code>get_canvas_shapes</code>, and <code>get_caroline_actions</code> tools. Define steps: (1) inject transcript entries, (2) simulate distiller processing, (3) verify shapes created, (4) verify action count &gt; 0, (5) verify no noise shapes. Import in <code>playbooks.spec.ts</code>. This provides a &lt; 1s CI check for the distiller tool interface without real audio or LLM calls.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Verification script</td><td>Node.js ESM (<code>.mjs</code>), zero external dependencies</td></tr>
+      <tr><td>Input format</td><td>JSON result bundle from Sprint 7.1 coordinator</td></tr>
+      <tr><td>Output format</td><td>JSON: <code>{ checks: [...], score: "X/12", summary: "..." }</code></td></tr>
+      <tr><td>Shape text extraction</td><td>Handle both <code>text</code> (string) and <code>richText</code> (tldraw ProseMirror structure)</td></tr>
+      <tr><td>CRDT comparison</td><td>Deep equality by shape id, type, and extracted text content</td></tr>
+      <tr><td>Playbook doc</td><td>HTML with <code>data-playbook-name</code>, <code>data-tool-schema</code>, <code>data-step-id</code> attributes</td></tr>
+      <tr><td>Vitest playbook</td><td>TypeScript, <code>definePlaybook</code> pattern from <code>playbook-runner.ts</code></td></tr>
+      <tr><td>CI integration</td><td>Exit code 0 if score ≥ 8/12, exit code 1 otherwise</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Verification script runs and produces valid JSON output with 12 checks</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json | jq '.score'</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Each check has <code>name</code>, <code>pass</code> (boolean), and <code>detail</code> (non-empty string) fields</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json | jq '.checks | length'</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full pipeline runs end-to-end: coordinator → verification → report</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Verifier correctly identifies known-bad input (test with deliberately bad fixture: empty shapes, noise text, duplicate shapes)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file apps/web/e2e/test-fixtures/bad-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Vitest playbook passes in CI (fast path, no real audio)</span>
+      <code>pnpm --filter @caroline/web test --run -- test/playbooks/end-poem-distiller</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>HTML playbook doc validates with doc toolchain</span>
+      <code>node Docs/scripts/validate-docs.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>TypeScript: <code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Lint: <code>pnpm lint</code> passes with zero errors</span>
+      <code>pnpm lint</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.2: Distiller Quality Verification</span>
+</nav>
+
+</article>
+
+</body>
+</html>

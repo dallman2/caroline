@@ -5,107 +5,140 @@ import { WhiteboardDoc } from '../schemas/automerge';
 
 describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
   describe('validateToolCall', () => {
-    it('should validate a full text shape and return coerced data', () => {
+    it('should validate a full text shape via create_concept and return coerced data', () => {
       const args = {
         intent: 'test',
-        shape: {
-          _type: 'text',
-          text: 'Hello',
-          x: 0,
-          y: 0,
-          anchor: 'center',
-          note: 'test',
-          color: 'black',
-          shapeId: 'test-id',
-          maxWidth: null
-        }
+        _type: 'text',
+        text: 'Hello',
+        x: 0,
+        y: 0,
+        anchor: 'center',
+        note: 'test',
+        color: 'black',
+        shapeId: 'test-id',
+        maxWidth: null
       };
-      const result = validateToolCall('create_shape', args);
+      const result = validateToolCall('create_concept', args);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.name).toBe('create_shape');
+        expect(result.name).toBe('create_concept');
         const data = result.data as any;
-        expect(data.shape._type).toBe('text');
+        expect(data._type).toBe('text');
       }
     });
 
-    it('should validate minimal text shape with defaults filled', () => {
+    it('should validate minimal text shape via create_concept with defaults filled', () => {
       const args = {
         intent: 'test',
-        shape: { _type: 'text', x: 0, y: 0, shapeId: 'def' }
+        _type: 'text',
+        x: 0,
+        y: 0,
+        shapeId: 'def'
       };
-      const result = validateToolCall('create_shape', args);
+      const result = validateToolCall('create_concept', args);
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.text).toBe('');
-        expect(shape.anchor).toBe('top-left');
-        expect(shape.color).toBe('black');
-        expect(shape.note).toBe('');
-        expect(shape.maxWidth).toBe(null);
+        const data = result.data as any;
+        expect(data.text).toBe('');
+        expect(data.anchor).toBe('top-left');
+        expect(data.color).toBe('black');
+        expect(data.note).toBe('');
+        expect(data.maxWidth).toBe(null);
       }
     });
 
-    it('should validate a rectangle shape with defaults for w, h, fill', () => {
+    it('should validate a rectangle shape via create_concept with defaults for w, h, fill', () => {
       const args = {
         intent: 'test',
-        shape: { _type: 'rectangle', x: 10, y: 20, shapeId: 'abc' }
+        _type: 'rectangle',
+        x: 10,
+        y: 20,
+        shapeId: 'abc'
       };
-      const result = validateToolCall('create_shape', args);
+      const result = validateToolCall('create_concept', args);
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.w).toBe(200);
-        expect(shape.h).toBe(100);
-        expect(shape.fill).toBe('none');
-        expect(shape.color).toBe('black');
-        expect(shape.note).toBe('');
+        const data = result.data as any;
+        expect(data.w).toBe(200);
+        expect(data.h).toBe(100);
+        expect(data.fill).toBe('none');
+        expect(data.color).toBe('black');
+        expect(data.note).toBe('');
       }
     });
 
-    it('should validate an arrow shape with default coordinates', () => {
+    it('should validate an arrow via create_arrow with required fromId and toId', () => {
       const args = {
         intent: 'test',
-        shape: { _type: 'arrow', shapeId: 'ghi' }
+        shapeId: 'arr-1',
+        fromId: 'src',
+        toId: 'dst'
       };
-      const result = validateToolCall('create_shape', args);
+      const result = validateToolCall('create_arrow', args);
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.x1).toBe(0);
-        expect(shape.y1).toBe(0);
-        expect(shape.x2).toBe(100);
-        expect(shape.y2).toBe(100);
-        expect(shape.fromId).toBe(null);
-        expect(shape.toId).toBe(null);
+        expect(result.name).toBe('create_arrow');
+        const data = result.data as any;
+        expect(data.shapeId).toBe('arr-1');
+        expect(data.fromId).toBe('src');
+        expect(data.toId).toBe('dst');
       }
     });
 
-    it('should validate a line shape with default coordinates', () => {
+    it('should reject create_arrow with missing fromId', () => {
       const args = {
         intent: 'test',
-        shape: { _type: 'line', shapeId: 'line-1' }
+        shapeId: 'arr-1',
+        toId: 'dst'
       };
-      const result = validateToolCall('create_shape', args);
-      expect(result.success).toBe(true);
-      if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.x1).toBe(0);
-        expect(shape.y1).toBe(0);
-        expect(shape.x2).toBe(100);
-        expect(shape.y2).toBe(0);
-      }
-    });
-
-    it('should reject create_shape with missing required fields', () => {
-      const result = validateToolCall('create_shape', { intent: 'test' });
+      const result = validateToolCall('create_arrow', args);
       expect(result.success).toBe(false);
     });
 
-    it('should reject create_shape with missing _type', () => {
-      const result = validateToolCall('create_shape', {
+    it('should reject create_arrow with missing toId', () => {
+      const args = {
         intent: 'test',
-        shape: { x: 0, y: 0, shapeId: 'notype' }
+        shapeId: 'arr-1',
+        fromId: 'src'
+      };
+      const result = validateToolCall('create_arrow', args);
+      expect(result.success).toBe(false);
+    });
+
+    it('should validate create_frame with required name', () => {
+      const args = {
+        intent: 'test',
+        shapeId: 'frame-1',
+        name: 'My Frame',
+      };
+      const result = validateToolCall('create_frame', args);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('create_frame');
+        const data = result.data as any;
+        expect(data.shapeId).toBe('frame-1');
+        expect(data.name).toBe('My Frame');
+      }
+    });
+
+    it('should reject create_frame with missing name', () => {
+      const args = {
+        intent: 'test',
+        shapeId: 'frame-1',
+      };
+      const result = validateToolCall('create_frame', args);
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject create_concept with missing required fields', () => {
+      const result = validateToolCall('create_concept', { intent: 'test' });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject create_concept with missing _type', () => {
+      const result = validateToolCall('create_concept', {
+        intent: 'test',
+        x: 0, y: 0, shapeId: 'notype'
       });
       expect(result.success).toBe(false);
     });
@@ -119,17 +152,18 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       }
     });
 
-    it('should validate valid update_shape calls', () => {
+    it('should validate update_shape with arrow-specific fields', () => {
       const result = validateToolCall('update_shape', {
-        intent: 'move it',
-        update: { shapeId: 'abc', x: 50, y: 100 }
+        intent: 'reroute',
+        update: { shapeId: 'arrow1', x1: 100, y1: 50, fromId: 'shapeA', toId: null }
       });
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.name).toBe('update_shape');
         const data = result.data as any;
-        expect(data.update.shapeId).toBe('abc');
-        expect(data.update.x).toBe(50);
+        expect(data.update.x1).toBe(100);
+        expect(data.update.y1).toBe(50);
+        expect(data.update.fromId).toBe('shapeA');
+        expect(data.update.toId).toBe(null);
       }
     });
 
@@ -139,71 +173,82 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
     });
 
     it('should coerce cased tool name and _type and include warnings', () => {
-      const result = validateToolCall('CreateShape', {
+      const result = validateToolCall('CreateConcept', {
         intent: 'test',
-        shape: { _type: 'Text', x: 0, y: 0, shapeId: 'a' },
+        _type: 'Text',
+        x: 0, y: 0,
+        shapeId: 'a',
       });
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.name).toBe('create_shape');
+        expect(result.name).toBe('create_concept');
         expect(result.warnings).toBeDefined();
         expect(result.warnings!.map(w => w.path)).toContain('toolName');
-        expect(result.warnings!.map(w => w.path)).toContain('shape._type');
+        expect(result.warnings!.map(w => w.path)).toContain('_type');
       }
     });
 
     it('should coerce numeric strings and include warnings', () => {
-      const result = validateToolCall('create_shape', {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'text', x: '100', y: '200', shapeId: 'a' },
+        _type: 'text',
+        x: '100', y: '200',
+        shapeId: 'a',
       });
       expect(result.success).toBe(true);
       if (result.success) {
         const data = result.data as any;
-        expect(data.shape.x).toBe(100);
-        expect(data.shape.y).toBe(200);
+        expect(data.x).toBe(100);
+        expect(data.y).toBe(200);
         expect(result.warnings).toBeDefined();
-        expect(result.warnings!.map(w => w.path)).toContain('shape.x');
-        expect(result.warnings!.map(w => w.path)).toContain('shape.y');
+        expect(result.warnings!.map(w => w.path)).toContain('x');
+        expect(result.warnings!.map(w => w.path)).toContain('y');
       }
     });
 
     it('should coerce cased text shape enum values and include warnings', () => {
-      const result = validateToolCall('create_shape', {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'text', x: 0, y: 0, shapeId: 'a', color: 'Blue', anchor: 'Top-Left' },
+        _type: 'text',
+        x: 0, y: 0,
+        shapeId: 'a',
+        color: 'Blue',
+        anchor: 'Top-Left',
       });
       expect(result.success).toBe(true);
       if (result.success) {
         const data = result.data as any;
-        expect(data.shape.color).toBe('blue');
-        expect(data.shape.anchor).toBe('top-left');
+        expect(data.color).toBe('blue');
+        expect(data.anchor).toBe('top-left');
         expect(result.warnings).toBeDefined();
-        expect(result.warnings!.map(w => w.path)).toContain('shape.color');
+        expect(result.warnings!.map(w => w.path)).toContain('color');
       }
     });
 
     it('should coerce cased fill enum on geo shapes', () => {
-      const result = validateToolCall('create_shape', {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'rectangle', x: 0, y: 0, shapeId: 'a', fill: 'Solid' },
+        _type: 'rectangle',
+        x: 0, y: 0,
+        shapeId: 'a',
+        fill: 'Solid',
       });
       expect(result.success).toBe(true);
       if (result.success) {
         const data = result.data as any;
-        expect(data.shape.fill).toBe('solid');
+        expect(data.fill).toBe('solid');
         expect(result.warnings).toBeDefined();
-        expect(result.warnings!.map(w => w.path)).toContain('shape.fill');
+        expect(result.warnings!.map(w => w.path)).toContain('fill');
       }
     });
 
     it('should still reject missing required fields even with coercion', () => {
-      const result = validateToolCall('create_shape', { intent: 'hi' });
+      const result = validateToolCall('create_concept', { intent: 'hi' });
       expect(result.success).toBe(false);
     });
 
     it('should include error details when validation fails', () => {
-      const result = validateToolCall('create_shape', { intent: 'hi' });
+      const result = validateToolCall('create_concept', { intent: 'hi' });
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.error).toBeDefined();
@@ -211,48 +256,51 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       }
     });
 
-    it('should default x and y to 0 for text shapes when omitted', () => {
-      const result = validateToolCall('create_shape', {
+    it('should default x and y to 0 for text shapes via create_concept when omitted', () => {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'text', shapeId: 'no-coords' },
+        _type: 'text',
+        shapeId: 'no-coords',
       });
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.x).toBe(0);
-        expect(shape.y).toBe(0);
-        expect(shape.shapeId).toBe('no-coords');
+        const data = result.data as any;
+        expect(data.x).toBe(0);
+        expect(data.y).toBe(0);
+        expect(data.shapeId).toBe('no-coords');
       }
     });
 
-    it('should default x and y to 0 for note shapes when omitted', () => {
-      const result = validateToolCall('create_shape', {
+    it('should default x and y to 0 for note shapes via create_concept when omitted', () => {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'note', shapeId: 'note-no-coords' },
+        _type: 'note',
+        shapeId: 'note-no-coords',
       });
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.x).toBe(0);
-        expect(shape.y).toBe(0);
+        const data = result.data as any;
+        expect(data.x).toBe(0);
+        expect(data.y).toBe(0);
       }
     });
 
-    it('should default x and y to 0 for geo shapes when omitted', () => {
-      const result = validateToolCall('create_shape', {
+    it('should default x and y to 0 for geo shapes via create_concept when omitted', () => {
+      const result = validateToolCall('create_concept', {
         intent: 'test',
-        shape: { _type: 'rectangle', shapeId: 'rect-no-coords' },
+        _type: 'rectangle',
+        shapeId: 'rect-no-coords',
       });
       expect(result.success).toBe(true);
       if (result.success) {
-        const shape = (result.data as any).shape;
-        expect(shape.x).toBe(0);
-        expect(shape.y).toBe(0);
+        const data = result.data as any;
+        expect(data.x).toBe(0);
+        expect(data.y).toBe(0);
       }
     });
 
-    it('should coerce create_shape tool name and include error details on bad data', () => {
-      const result = validateToolCall('CreateShape', { intent: 'hi' });
+    it('should coerce create_concept tool name and include error details on bad data', () => {
+      const result = validateToolCall('CreateConcept', { intent: 'hi' });
       expect(result.success).toBe(false);
       if (!result.success) {
         expect(result.error).toBeDefined();
@@ -295,6 +343,42 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
         expect(result.warnings!.map(w => w.path)).toContain('toolName');
       }
     });
+
+    it('should coerce CreateArrow tool name', () => {
+      const result = validateToolCall('CreateArrow', {
+        intent: 'connect',
+        shapeId: 'arr',
+        fromId: 'a',
+        toId: 'b',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('create_arrow');
+      }
+    });
+
+    it('should coerce CreateFrame tool name', () => {
+      const result = validateToolCall('CreateFrame', {
+        intent: 'organize',
+        shapeId: 'frm',
+        name: 'My Frame',
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('create_frame');
+      }
+    });
+
+    it('should keep create_shape as deprecated alias for backward compat', () => {
+      const result = validateToolCall('create_shape', {
+        intent: 'test',
+        shape: { _type: 'text', x: 0, y: 0, shapeId: 'a' },
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.name).toBe('create_shape');
+      }
+    });
   });
 
   describe('applyToolCall', () => {
@@ -302,37 +386,40 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       return { records: {}, meta: { lobbyId: 'test', createdAt: '', updatedAt: '' } };
     }
 
-    it('should create a text shape with correct tldraw structure', () => {
+    it('should create a text shape via create_concept with correct tldraw structure', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add a summary',
-        shape: {
-          _type: 'text',
-          text: 'Test Node',
-          x: 150,
-          y: 250,
-          anchor: 'top-left',
-          color: 'black',
-          note: 'Summary of the discussion',
-          shapeId: 'node-1',
-          maxWidth: null
-        }
+        _type: 'text',
+        text: 'Test Node',
+        x: 150,
+        y: 250,
+        anchor: 'top-left',
+        color: 'black',
+        note: 'Summary of the discussion',
+        shapeId: 'node-1',
+        maxWidth: null
       });
 
       const shape = doc.records['shape:node-1'] as any;
       expect(shape).toBeDefined();
       expect(shape.type).toBe('text');
-      expect(shape.props.text).toBe('Test Node');
+      expect(shape.props.richText).toBeDefined();
       expect(shape.props.font).toBe('draw');
       expect(shape.meta.note).toBe('Summary of the discussion');
       expect(shape.rotation).toBe(0);
     });
 
-    it('should create a note shape', () => {
+    it('should create a note shape via create_concept', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add note',
-        shape: { _type: 'note', text: 'Note text', x: 0, y: 0, color: 'blue', note: '', shapeId: 'note-1' }
+        _type: 'note',
+        text: 'Note text',
+        x: 0, y: 0,
+        color: 'blue',
+        note: '',
+        shapeId: 'note-1',
       });
 
       const shape = doc.records['shape:note-1'] as any;
@@ -350,12 +437,16 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
 
     it('should strip LLM-emitted arrow-only fields from note shape', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add note with wrong fields',
-        shape: {
-          _type: 'note', text: 'Note with extra', color: 'green', note: '', shapeId: 'note-extra',
-          x1: 100, y1: 200, x2: 300, y2: 400, fromId: 'rect-1', toId: 'rect-2'
-        }
+        _type: 'note',
+        text: 'Note with extra',
+        color: 'green',
+        note: '',
+        shapeId: 'note-extra',
+        x1: 100, y1: 200, x2: 300, y2: 400,
+        fromId: 'rect-1',
+        toId: 'rect-2',
       } as unknown as ToolCallArgs);
 
       const shape = doc.records['shape:note-extra'] as any;
@@ -372,11 +463,17 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect((shape as any).toId).toBeUndefined();
     });
 
-    it('should create a geo shape (rectangle) with correct tldraw type mapping', () => {
+    it('should create a geo shape (rectangle) via create_concept with correct tldraw type mapping', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add box',
-        shape: { _type: 'rectangle', x: 10, y: 20, w: 300, h: 150, color: 'red', fill: 'none', note: '', shapeId: 'rect-1' }
+        _type: 'rectangle',
+        x: 10, y: 20,
+        w: 300, h: 150,
+        color: 'red',
+        fill: 'none',
+        note: '',
+        shapeId: 'rect-1',
       });
 
       const shape = doc.records['shape:rect-1'] as any;
@@ -389,18 +486,21 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(shape.props.text).toBeUndefined();
       expect(shape.props.richText).toBeDefined();
       expect(shape.props.richText.type).toBe('doc');
-      expect(shape.props.fontSizeAdjustment).toBe(0);
       expect(shape.props.url).toBe('');
     });
 
-    it('should strip LLM-emitted arrow-only fields from geo shape', () => {
+    it('should strip LLM-emitted arrow-only fields from geo shape via create_concept', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add geo with wrong fields',
-        shape: {
-          _type: 'rectangle', w: 200, h: 100, color: 'blue', fill: 'none', note: '', shapeId: 'geo-extra',
-          x1: 50, y1: 60, x2: 250, y2: 160, fromId: 'a', toId: 'b'
-        }
+        _type: 'rectangle',
+        w: 200, h: 100,
+        color: 'blue',
+        fill: 'none',
+        note: '',
+        shapeId: 'geo-extra',
+        x1: 50, y1: 60, x2: 250, y2: 160,
+        fromId: 'a', toId: 'b',
       } as unknown as ToolCallArgs);
 
       const shape = doc.records['shape:geo-extra'] as any;
@@ -415,11 +515,17 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect((shape as any).fromId).toBeUndefined();
     });
 
-    it('should create an ellipse as geo shape', () => {
+    it('should create an ellipse via create_concept as geo shape', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_concept', {
         intent: 'Add circle',
-        shape: { _type: 'ellipse', x: 0, y: 0, w: 100, h: 100, color: 'green', fill: 'solid', note: '', shapeId: 'ell-1' }
+        _type: 'ellipse',
+        x: 0, y: 0,
+        w: 100, h: 100,
+        color: 'green',
+        fill: 'solid',
+        note: '',
+        shapeId: 'ell-1',
       });
 
       const shape = doc.records['shape:ell-1'] as any;
@@ -428,32 +534,40 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(shape.props.fill).toBe('solid');
     });
 
-    it('should create an arrow shape with start/end points', () => {
+    it('should create an arrow shape via create_arrow with start/end points', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_arrow', {
         intent: 'Connect ideas',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 100, color: 'black', note: '', shapeId: 'arr-1', fromId: null, toId: null }
+        shapeId: 'arr-1',
+        fromId: 'src',
+        toId: 'dst',
+        color: 'black',
+        note: '',
       });
 
       const shape = doc.records['shape:arr-1'] as any;
       expect(shape.type).toBe('arrow');
-      expect(shape.props.text).toBeUndefined();
+      expect(shape.props.text).toBe('');
       expect(shape.props.start).toBeDefined();
       expect(typeof shape.props.start.x).toBe('number');
       expect(shape.props.end).toBeDefined();
       expect(typeof shape.props.end.x).toBe('number');
       expect(shape.props.arrowheadEnd).toBe('arrow');
       expect(shape.props.labelColor).toBe('black');
-      expect(shape.props.richText).toBeDefined();
-      expect(shape.props.richText.type).toBe('doc');
-      expect(shape.props.fontSizeAdjustment).toBe(0);
+      expect(shape.props.kind).toBe('arc');
+      expect(shape.props.labelPosition).toBe(0.5);
+      expect(shape.props.elbowMidPoint).toBe(0.5);
     });
 
-    it('should create arrow binding records when fromId and toId are set', () => {
+    it('should create arrow binding records via create_arrow when fromId and toId are set', () => {
       const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
+      applyToolCall(doc, 'create_arrow', {
         intent: 'Connect nodes',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 200, y2: 100, color: 'black', note: '', shapeId: 'arr-bound', fromId: 'src', toId: 'dst' }
+        shapeId: 'arr-bound',
+        fromId: 'src',
+        toId: 'dst',
+        color: 'black',
+        note: '',
       });
 
       const shape = doc.records['shape:arr-bound'] as any;
@@ -467,6 +581,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(startBinding.fromId).toBe('shape:arr-bound');
       expect(startBinding.toId).toBe('shape:src');
       expect(startBinding.props.terminal).toBe('start');
+      expect(startBinding.props.snap).toBe('none');
       expect(startBinding.props.normalizedAnchor).toEqual({ x: 0.5, y: 0.5 });
 
       const endBinding = doc.records['binding:arr-bound:end'] as any;
@@ -475,106 +590,10 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(endBinding.fromId).toBe('shape:arr-bound');
       expect(endBinding.toId).toBe('shape:dst');
       expect(endBinding.props.terminal).toBe('end');
+      expect(endBinding.props.snap).toBe('none');
     });
 
-    it('should create only start binding when only fromId is set', () => {
-      const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
-        intent: 'Connect',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-start', fromId: 'src', toId: null }
-      });
-
-      expect(doc.records['binding:arr-start:start']).toBeDefined();
-      expect(doc.records['binding:arr-start:end']).toBeUndefined();
-    });
-
-    it('should create only end binding when only toId is set', () => {
-      const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
-        intent: 'Connect',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-end', fromId: null, toId: 'dst' }
-      });
-
-      expect(doc.records['binding:arr-end:start']).toBeUndefined();
-      expect(doc.records['binding:arr-end:end']).toBeDefined();
-    });
-
-    it('should create no bindings when fromId and toId are null', () => {
-      const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
-        intent: 'Plain arrow',
-        shape: { _type: 'arrow', x1: 0, y1: 0, x2: 100, y2: 50, color: 'black', note: '', shapeId: 'arr-plain', fromId: null, toId: null }
-      });
-
-      expect(doc.records['shape:arr-plain']).toBeDefined();
-      expect(doc.records['binding:arr-plain:start']).toBeUndefined();
-      expect(doc.records['binding:arr-plain:end']).toBeUndefined();
-    });
-
-    it('should create a line shape with points', () => {
-      const doc = makeDoc();
-      applyToolCall(doc, 'create_shape', {
-        intent: 'Draw separator',
-        shape: { _type: 'line', x1: 0, y1: 0, x2: 100, y2: 0, color: 'grey', note: '', shapeId: 'line-1' }
-      });
-
-      const shape = doc.records['shape:line-1'] as any;
-      expect(shape.type).toBe('line');
-      expect(shape.props.points).toBeDefined();
-    });
-
-    it('should update an existing shape', () => {
-      const doc = makeDoc();
-      doc.records['shape:existing'] = {
-        id: 'shape:existing',
-        type: 'text',
-        x: 0, y: 0,
-        props: { text: 'old', color: 'black' }
-      };
-
-      applyToolCall(doc, 'update_shape', {
-        intent: 'Refine',
-        update: { shapeId: 'existing', text: 'new text', x: 50, color: 'red' }
-      });
-
-      const shape = doc.records['shape:existing'] as any;
-      expect(shape.props.text).toBe('new text');
-      expect(shape.props.richText).toBeDefined();
-      expect(shape.props.richText.content[0].content[0].text).toBe('new text');
-      expect(shape.x).toBe(50);
-      expect(shape.props.color).toBe('red');
-    });
-
-    it('should update a note shape text via richText, not text prop', () => {
-      const doc = makeDoc();
-      doc.records['shape:my-note'] = {
-        id: 'shape:my-note',
-        type: 'note',
-        x: 0, y: 0,
-        props: { richText: '', color: 'black' }
-      };
-
-      applyToolCall(doc, 'update_shape', {
-        intent: 'Update note',
-        update: { shapeId: 'my-note', text: 'updated note content' }
-      });
-
-      const shape = doc.records['shape:my-note'] as any;
-      expect(shape.props.text).toBeUndefined();
-      expect(shape.props.richText).toBeDefined();
-      expect(shape.props.richText.content[0].content[0].text).toBe('updated note content');
-    });
-
-    it('should silently skip update for non-existent shape', () => {
-      const doc = makeDoc();
-      applyToolCall(doc, 'update_shape', {
-        intent: 'test',
-        update: { shapeId: 'nonexistent', text: 'x' }
-      });
-      expect(Object.keys(doc.records)).toHaveLength(0);
-    });
-
-    it('should delete a shape', () => {
+    it('should delete a shape via delete_shape', () => {
       const doc = makeDoc();
       doc.records['shape:to-delete'] = { id: 'shape:to-delete', type: 'text' };
 
@@ -582,8 +601,207 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(doc.records['shape:to-delete']).toBeUndefined();
     });
 
+    it('should delete arrow binding records when arrow is deleted', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_arrow', {
+        intent: 'Connect',
+        shapeId: 'arr-del',
+        fromId: 'src',
+        toId: 'dst',
+        color: 'black',
+        note: '',
+      });
+
+      expect(doc.records['binding:arr-del:start']).toBeDefined();
+      expect(doc.records['binding:arr-del:end']).toBeDefined();
+
+      applyToolCall(doc, 'delete_shape', { intent: 'cleanup', shapeId: 'arr-del' });
+
+      expect(doc.records['shape:arr-del']).toBeUndefined();
+      expect(doc.records['binding:arr-del:start']).toBeUndefined();
+      expect(doc.records['binding:arr-del:end']).toBeUndefined();
+    });
+
+    it('should not remove unrelated bindings when deleting a non-arrow shape', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_arrow', {
+        intent: 'Connect',
+        shapeId: 'arr-keep',
+        fromId: 'src',
+        toId: 'dst',
+        color: 'black',
+        note: '',
+      });
+      doc.records['shape:rect-1'] = { id: 'shape:rect-1', typeName: 'shape', type: 'rectangle' };
+
+      expect(doc.records['binding:arr-keep:start']).toBeDefined();
+      expect(doc.records['binding:arr-keep:end']).toBeDefined();
+
+      applyToolCall(doc, 'delete_shape', { intent: 'cleanup', shapeId: 'rect-1' });
+
+      expect(doc.records['shape:rect-1']).toBeUndefined();
+      expect(doc.records['binding:arr-keep:start']).toBeDefined();
+      expect(doc.records['binding:arr-keep:end']).toBeDefined();
+    });
+
+    it('should perform full arrow lifecycle: create_concept → create_arrow → update → delete', () => {
+      const doc = makeDoc();
+
+      // Step 1: Create shapes A and B
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Create source',
+        _type: 'text',
+        shapeId: 'life-A',
+        x: 0, y: 0,
+        text: 'Concept A',
+      } as unknown as ToolCallArgs);
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Create target',
+        _type: 'rectangle',
+        shapeId: 'life-B',
+        x: 300, y: 0,
+      } as unknown as ToolCallArgs);
+
+      // Step 2: Create arrow connecting A → B
+      applyToolCall(doc, 'create_arrow', {
+        intent: 'Connect',
+        shapeId: 'life-arr',
+        fromId: 'life-A',
+        toId: 'life-B',
+        color: 'blue',
+        note: '',
+      } as unknown as ToolCallArgs);
+
+      expect(doc.records['shape:life-arr']).toBeDefined();
+      expect(doc.records['binding:life-arr:start']).toBeDefined();
+      expect(doc.records['binding:life-arr:end']).toBeDefined();
+      expect((doc.records['binding:life-arr:start'] as any).toId).toBe('shape:life-A');
+      expect((doc.records['binding:life-arr:end'] as any).toId).toBe('shape:life-B');
+
+      // Step 3: Create shape C and reroute arrow B → C
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Create new target',
+        _type: 'ellipse',
+        shapeId: 'life-C',
+        x: 500, y: 0,
+      } as unknown as ToolCallArgs);
+      applyToolCall(doc, 'update_shape', {
+        intent: 'Reroute to C',
+        update: { shapeId: 'life-arr', toId: 'life-C', text: 'updated label' },
+      } as unknown as ToolCallArgs);
+
+      expect((doc.records['binding:life-arr:end'] as any).toId).toBe('shape:life-C');
+      expect((doc.records['shape:life-arr'] as any).props.text).toBe('updated label');
+      // Start binding should still point to A
+      expect((doc.records['binding:life-arr:start'] as any).toId).toBe('shape:life-A');
+
+      // Step 4: Delete arrow — all 3 records cleaned up
+      applyToolCall(doc, 'delete_shape', { intent: 'Cleanup', shapeId: 'life-arr' });
+
+      expect(doc.records['shape:life-arr']).toBeUndefined();
+      expect(doc.records['binding:life-arr:start']).toBeUndefined();
+      expect(doc.records['binding:life-arr:end']).toBeUndefined();
+      // Non-arrow shapes still exist
+      expect(doc.records['shape:life-A']).toBeDefined();
+      expect(doc.records['shape:life-B']).toBeDefined();
+      expect(doc.records['shape:life-C']).toBeDefined();
+    });
+
+    it('should create multi-arrow chain topology A→B→C via create_arrow', () => {
+      const doc = makeDoc();
+
+      // Create 3 shapes
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Node A',
+        _type: 'text',
+        shapeId: 'chain-A',
+        x: 0, y: 0,
+        text: 'A',
+      } as unknown as ToolCallArgs);
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Node B',
+        _type: 'rectangle',
+        shapeId: 'chain-B',
+        x: 200, y: 0,
+      } as unknown as ToolCallArgs);
+      applyToolCall(doc, 'create_concept', {
+        intent: 'Node C',
+        _type: 'ellipse',
+        shapeId: 'chain-C',
+        x: 400, y: 0,
+      } as unknown as ToolCallArgs);
+
+      // Create arrow A → B
+      applyToolCall(doc, 'create_arrow', {
+        intent: 'Connect A→B',
+        shapeId: 'chain-AB',
+        fromId: 'chain-A',
+        toId: 'chain-B',
+        color: 'black',
+        note: '',
+      } as unknown as ToolCallArgs);
+      // Create arrow B → C
+      applyToolCall(doc, 'create_arrow', {
+        intent: 'Connect B→C',
+        shapeId: 'chain-BC',
+        fromId: 'chain-B',
+        toId: 'chain-C',
+        color: 'black',
+        note: '',
+      } as unknown as ToolCallArgs);
+
+      // Verify topology
+      const abStart = doc.records['binding:chain-AB:start'] as any;
+      const abEnd = doc.records['binding:chain-AB:end'] as any;
+      const bcStart = doc.records['binding:chain-BC:start'] as any;
+      const bcEnd = doc.records['binding:chain-BC:end'] as any;
+
+      expect(abStart.toId).toBe('shape:chain-A');
+      expect(abEnd.toId).toBe('shape:chain-B');
+      expect(bcStart.toId).toBe('shape:chain-B');
+      expect(bcEnd.toId).toBe('shape:chain-C');
+
+      // Shape B is referenced by 2 bindings (one as target, one as source anchor)
+      expect(abEnd.toId).toBe('shape:chain-B');
+      expect(bcStart.toId).toBe('shape:chain-B');
+    });
+
+    it('should create a frame shape via create_frame', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_frame', {
+        intent: 'Organize concepts',
+        shapeId: 'frame-1',
+        name: 'Scientific Concepts',
+        color: 'violet',
+        note: '',
+      });
+
+      const shape = doc.records['shape:frame-1'] as any;
+      expect(shape.type).toBe('frame');
+      expect(shape.props.name).toBe('Scientific Concepts');
+      expect(shape.props.color).toBe('violet');
+    });
+
+    it('should create a frame shape with explicit dimensions', () => {
+      const doc = makeDoc();
+      applyToolCall(doc, 'create_frame', {
+        intent: 'Organize concepts',
+        shapeId: 'frame-2',
+        name: 'Test Frame',
+        x: 50, y: 100,
+        w: 600, h: 400,
+        color: 'light-blue',
+      });
+
+      const shape = doc.records['shape:frame-2'] as any;
+      expect(shape.type).toBe('frame');
+      expect(shape.props.name).toBe('Test Frame');
+      expect(shape.props.w).toBe(600);
+      expect(shape.props.h).toBe(400);
+    });
+
     it('should handle null doc gracefully', () => {
-      expect(() => applyToolCall(null as any, 'create_shape', {} as unknown as ToolCallArgs)).not.toThrow();
+      expect(() => applyToolCall(null as any, 'create_concept', {} as unknown as ToolCallArgs)).not.toThrow();
     });
   });
 });

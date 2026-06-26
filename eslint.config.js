@@ -16,6 +16,14 @@ export default defineConfig([
     ],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-unused-vars': ['error', { caughtErrors: 'all' }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression[callee.object.name="console"][callee.property.name="error"]',
+          message: 'Use the shared logger from @caroline/shared instead of console.error for structured observability.',
+        },
+      ],
     },
   },
 
@@ -23,6 +31,7 @@ export default defineConfig([
     files: ['**/*.test.ts', '**/*.spec.ts', '**/*.test.tsx', '**/test/**/*.ts', '**/test/**/*.tsx'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
+      'no-restricted-syntax': 'off',
     },
   },
 

@@ -16,19 +16,10 @@ interface RedisUtterance {
   isFinal: boolean;
 }
 
-interface RedisUtterance {
-  text: string;
-  confidence: number;
-  participantId: string;
-  speaker: string;
-  lobbyId: string;
-  timestamp: number;
-  isFinal: boolean;
-}
-
 export class TranscriptionService {
   private redis: Redis;
   private workerClient: ReturnType<typeof createInternalClient>;
+  private activePipelines: Map<string, string> = new Map();
 
   constructor(
     private webrtcService: WebRtcService,
@@ -77,7 +68,37 @@ export class TranscriptionService {
 
   private async handleAudioProducer(producer: mediasoup.types.Producer, lobbyId: string) {
     try {
-      const participantId = (producer.appData['userId'] as string | undefined) || producer.id;
+      const appData = producer.appData as Record<string, unknown>;
+      const rawUserId = appData['userId'];
+      const participantId: string = (typeof rawUserId === 'string' && rawUserId.length > 0)
+        ? rawUserId
+        : producer.id;
+      if (typeof rawUserId !== 'string' || rawUserId.length === 0) {
+        logger.warn('participantId fallback to producer.id — appData[\'userId\'] missing or invalid', {
+          extra: { producerId: producer.id, lobbyId, rawUserId },
+        });
+      }
+
+      const pipelineKey = `${lobbyId}:${participantId}`;
+      const existingProducerId = this.activePipelines.get(pipelineKey);
+      if (existingProducerId && existingProducerId !== producer.id) {
+        logger.info('Replacing existing transcription pipeline for user', {
+          extra: { participantId, lobbyId, oldProducerId: existingProducerId, newProducerId: producer.id },
+        });
+        void this.workerClient('/transcribe/stop', {
+          method: 'POST',
+          params: {},
+          body: { producerId: existingProducerId },
+        }).catch(err => {
+          logger.error('Failed to stop old transcription pipeline during replacement', {
+            error: { message: err instanceof Error ? err.message : String(err) },
+            extra: { oldProducerId: existingProducerId },
+          });
+        });
+        this.activePipelines.delete(pipelineKey);
+      }
+
+      this.activePipelines.set(pipelineKey, producer.id);
       
       logger.info(`Notifying Audio Worker to start transcription`, { 
         extra: { producerId: producer.id, lobbyId, participantId } 
@@ -205,6 +226,9 @@ export class TranscriptionService {
           const error = err as Error;
           logger.error('Failed to notify Audio Worker to stop transcription', { error: { message: error.message } });
         });
+        if (this.activePipelines.get(pipelineKey) === producer.id) {
+          this.activePipelines.delete(pipelineKey);
+        }
         transport.close();
       });
 
@@ -228,5 +252,32 @@ export class TranscriptionService {
         });
       });
     }
+  }
+
+  /**
+   * Stops all active transcription pipelines (called during graceful shutdown).
+   */
+  async stopAllPipelines(): Promise<void> {
+    const pipelines = Array.from(this.activePipelines.entries());
+    logger.info('Stopping all active transcription pipelines', { count: pipelines.length });
+
+    const stops = pipelines.map(async ([key, producerId]) => {
+      try {
+        await this.workerClient('/transcribe/stop', {
+          method: 'POST',
+          params: {},
+          body: { producerId },
+        });
+        this.activePipelines.delete(key);
+        logger.info('Stopped transcription pipeline', { pipelineKey: key, producerId });
+      } catch (err) {
+        logger.error('Failed to stop transcription pipeline during shutdown', {
+          error: { message: err instanceof Error ? err.message : String(err) },
+          pipelineKey: key,
+        });
+      }
+    });
+
+    await Promise.allSettled(stops);
   }
 }

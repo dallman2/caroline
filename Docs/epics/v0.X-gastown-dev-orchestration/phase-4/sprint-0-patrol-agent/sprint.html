@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: OpenCode Patrol Agent — Phase 4 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="4" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: OpenCode Patrol Agent (v4-flash)</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 2 (Agent Ecosystem)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create an OpenCode agent using <code>deepseek/deepseek-v4-flash</code> for patrol-level work (Witness, Refinery, Deacon, Mayor). Register it as a gastown custom agent preset and update all rig role_agents to use the cheap model for background monitoring. Only polecat workers keep <code>deepseek/deepseek-v4-pro</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Patrol agents (Witness, Refinery, Deacon, Mayor) run continuous polling loops calling the LLM every ~30 seconds. At 8 sessions × v4-pro pricing × overnight, idle burn reached $10/night — unsustainable for a personal project. By pinning patrol roles to <code>deepseek-v4-flash</code> (~1/10th the cost of v4-pro), patrol token costs drop ~90%. Implementation uses two layers: (1) an OpenCode agent with the flash model via frontmatter, and (2) gastown custom agent presets wrapping <code>opencode --agent patrol</code>. Polecats doing implementation work continue using v4-pro for quality.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create opencode patrol agent with <code>model: deepseek/deepseek-v4-flash</code></li>
+      <li>Register <code>patrol</code> as a gastown custom agent preset</li>
+      <li>Update all rig configs: Witness, Refinery, Mayor, Deacon → patrol</li>
+      <li>Keep polecats on default (v4-pro)</li>
+      <li>Verify agent preset is selectable and functional</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Local LLM integration (Ollama, LM Studio)</li>
+      <li><code>deepseek-chat</code> or free-tier models</li>
+      <li>Interval/lifecycle tuning (Sprint 4.1)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. OpenCode Patrol Agent</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create patrol agent config</strong>
+        <data data-files="~/gt/.opencode/agents/patrol.md"></data>
+        <p>Create opencode agent at <code>~/gt/.opencode/agents/patrol.md</code> with frontmatter: <code>model: deepseek/deepseek-v4-flash</code>, <code>mode: primary</code>, <code>description: Gas Town patrol agent — low-cost monitoring, no code changes.</code></p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify patrol agent is selectable</strong>
+        <p><code>opencode --agent patrol run "hello"</code> starts a session using v4-flash. Verify via <code>opencode stats</code> that the model used is <code>deepseek/deepseek-v4-flash</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Gastown Registration</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Register patrol as gastown agent preset</strong>
+        <p><code>gt config agent set patrol "opencode --agent patrol" --provider opencode</code>. Verify with <code>gt config agent get patrol</code> shows opencode provider.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Update town-level role assignments</strong>
+        <p>Set town defaults so Mayor and Deacon use patrol agent by changing the town default-agent to <code>patrol</code> or updating role_agents.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Rig Configuration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Update caroline rig role_agents</strong>
+        <data data-files="~/gt/caroline/config.json"></data>
+        <p>Set <code>role_agents.witness</code> and <code>role_agents.refinery</code> to <code>patrol</code>. Keep <code>polecat</code> and <code>default</code> on <code>opencode</code> (v4-pro).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update ai_job_search and beads rigs</strong>
+        <data data-files="~/gt/ai_job_search/config.json"></data>
+        <p>Same pattern: witness and refinery → patrol, polecat/default → opencode.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Custom Agent Presets</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Update type-safety-auditor etc. to use patrol base</strong>
+        <data data-files="~/gt/caroline/settings/agents.json"></data>
+        <p>Re-register the 3 custom role agents (type-safety-auditor, testing-substrate-builder, automerge-specialist) with provider <code>patrol</code> so they use v4-flash by default. Upgrading to v4-pro for a specific bead is done via <code>--agent opencode</code> at sling time.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Patrol model</td><td><code>deepseek/deepseek-v4-flash</code> (via OpenCode agent frontmatter)</td></tr>
+      <tr><td>Worker model</td><td><code>deepseek/deepseek-v4-pro</code> (OpenCode default)</td></tr>
+      <tr><td>Agent format</td><td>Markdown with YAML frontmatter (<code>.opencode/agents/</code>)</td></tr>
+      <tr><td>Gastown integration</td><td><code>gt config agent set patrol "opencode --agent patrol" --provider opencode</code></td></tr>
+      <tr><td>Rig config</td><td><code>role_agents</code> in <code>config.json</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Patrol agent config exists at <code>~/gt/.opencode/agents/patrol.md</code></span></li>
+    <li><input type="checkbox"><span><code>opencode --agent patrol run "hello"</code> uses v4-flash</span><code>opencode stats</code></li>
+    <li><input type="checkbox"><span><code>gt config agent get patrol</code> shows opencode provider</span></li>
+    <li><input type="checkbox"><span>Caroline rig: witness and refinery use patrol agent</span><code>cat ~/gt/caroline/config.json</code></li>
+    <li><input type="checkbox"><span>Custom agents re-registered with patrol provider</span><code>gt config agent list | grep -E "safety|testing|automerge"</code></li>
+    <li><input type="checkbox"><span>Polecat dispatch still uses v4-pro by default</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 4</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: OpenCode Patrol Agent (v4-flash)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

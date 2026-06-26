@@ -9,14 +9,19 @@ describe('Health Check Smoke Test', () => {
     const mockRedisService = {} as any;
     const mockAutomergeService = {
       startMaintenanceLoop: vi.fn(),
+      setMaintenanceLockProvider: vi.fn(),
+      saveSnapshot: vi.fn().mockResolvedValue(undefined),
     } as any;
-    const mockSyncService = {} as any;
+    const mockSyncService = {
+      acquireMaintenanceLock: vi.fn().mockResolvedValue(vi.fn()),
+      shutdown: vi.fn().mockResolvedValue(0),
+    } as any;
     const mockWebRtcService = {
       on: vi.fn(),
     } as any;
     const mockSseService = {} as any;
 
-    const app = createApp(
+    const { app } = createApp(
       mockAuthService,
       mockRedisService,
       mockAutomergeService,

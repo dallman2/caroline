@@ -65,7 +65,7 @@ function ParticipantTile({ p, globalMuted }: { p: Participant; globalMuted: bool
             ref={videoRef}
             className="w-full h-full object-cover"
             autoPlay
-            muted={p.isLocal}
+            muted
             playsInline
           />
           {globalMuted && (

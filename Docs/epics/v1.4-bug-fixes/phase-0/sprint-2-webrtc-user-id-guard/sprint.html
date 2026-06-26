@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: WebRTC userId Guard — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: WebRTC userId Guard</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1 (Data Flow Hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix two interrelated production bugs: (1) all transcripts attributed to a single user as one merged block, and (2) remote video streams not appearing in the participants sidebar. Both traced to the same root cause: <code>MediaService</code> auto-starting with <code>userId='unknown'</code> before auth resolves.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>User reports showed that User A could not see User B's video, and transcript entries were all attributed to User A in one big block. Code investigation traced both to a race condition in the WebRTC media startup pipeline.</p>
+
+  <h3>Root Cause: userId Defaults to 'unknown'</h3>
+  <p><code>MediaService.ts</code> line 40 defaults <code>userId</code> to <code>'unknown'</code>. <code>LobbyView.tsx</code> line 36 sets <code>userId = user?.id || 'unknown'</code>. When the lobby view first renders, <code>useAuth()</code> hasn't resolved yet → <code>user</code> is null → <code>userId</code> is <code>'unknown'</code>.</p>
+
+  <p>The <code>useTranscription</code> hook created a <code>MediaService</code> with <code>userId='unknown'</code> and immediately auto-started it in a <code>useEffect</code>. This caused:</p>
+
+  <h3>Bug 1: Transcript Attribution Collapse</h3>
+  <ol>
+    <li>Audio producer created with <code>appData.userId = 'unknown'</code></li>
+    <li>Backend <code>TranscriptionService.handleAudioProducer()</code> extracted <code>participantId = 'unknown'</code></li>
+    <li>All utterances from this producer had <code>speaker = 'unknown'</code> (AssemblyAIProvider always sets speaker = participantId in per-mic mode)</li>
+    <li>Frontend coalescing logic (<code>useTranscription.ts</code> lines 56-68) merges consecutive same-speaker entries into one block</li>
+    <li>Since <em>both</em> users' audio was transcribed as speaker <code>'unknown'</code>, all entries coalesced into one big block</li>
+  </ol>
+
+  <h3>Bug 2: Remote Video Invisible</h3>
+  <ol>
+    <li>Video producer created with <code>appData.userId = 'unknown'</code></li>
+    <li>Backend broadcast <code>peer-producer</code> SSE with <code>userId='unknown'</code></li>
+    <li>Frontend consumed the track and fired <code>onRemoteVideoTrack</code> callback with <code>remoteUserId='unknown'</code></li>
+    <li>Since <code>'unknown'</code> didn't match any real participant name, the video was rendered as a participant named <code>'unknown'</code></li>
+    <li>When the <em>real</em> service started (after auth resolved), a new audio/video producer was created with the correct userId, but the old <code>'unknown'</code> producers were still active and consuming attention</li>
+    <li>The user never saw a properly-attributed video stream because the callback chain delivered overlapping/conflicting streams</li>
+  </ol>
+
+  <p>Additionally, when the <code>useMemo</code> recreated <code>MediaService</code> on <code>userId</code> change, the old service's <code>stop()</code> was called in cleanup. But the new service's <code>_doStart()</code> ran before the old one fully cleaned up, creating a window where two audio/video producers existed simultaneously — one with <code>'unknown'</code> and one with the real ID.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Guard <code>MediaService</code> auto-start until <code>userId</code> transitions from <code>'unknown'</code> to a real ID</li>
+      <li>Add structured console logging to remote consumer/video producer flow for future diagnostics</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Changing the coalescing behavior (correct by design — same-speaker entries should merge)</li>
+      <li>Adding per-turn diarization to AssemblyAI (per-mic mode is the intended architecture)</li>
+      <li>Re-architecting <code>MediaService</code> lifecycle (separation of transcription from WebRTC is a separate architectural concern)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Prevent Auto-Start with Unknown userId</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 1.1: Guard auto-start useEffect</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Added <code>if (userId === 'unknown') return;</code> guard to the auto-start useEffect (line 169). Added <code>userId</code> to the dependency array so the effect re-runs when auth resolves and userId changes from 'unknown' to a real ID. The service is still created by useMemo, but does not call <code>start()</code> until the guard passes.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Add Diagnostics Logging</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.1: Log remote consumer lifecycle</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Added console.warn when <code>consumeRemoteProducer</code> is skipped due to missing <code>recvTransport</code> (line 287), including kind/userId/producerId context. Added console.log for successful remote video consumption and callback firing. Added console.log for video producer creation with userId/lobbyId.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 2.2: Log SSE peer-producer events</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Added console.log in the SSE 'peer-producer' handler to surface kind/userId/producerId of each incoming remote producer, making it easy to trace whether video producers are arriving at all.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Fix Remote Video Autoplay Blocked by Browser Policy</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.1: Mute all video elements for autoplay</strong>
+        <data data-files="apps/web/src/components/lobby/ParticipantsSidebar.tsx"></data>
+        <p>Changed <code>muted={p.isLocal}</code> to <code>muted</code> (always true) on the remote video element. Modern browsers block autoplay for unmuted video elements. Since remote video tracks from mediasoup are video-only (no audio), muting is semantically correct and enables autoplay. Previously, <code>p.isLocal</code> was <code>false</code> for remote participants, causing the browser to block video playback entirely.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 3.2: Add null guard on consumer.track</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Added null guard before accessing <code>consumer.track.id</code> in <code>consumeRemoteProducer</code>. <code>consumer.track</code> is typed as <code>MediaStreamTrack | null</code> in mediasoup-client. If null due to transport negotiation delay, the previous code threw a TypeError that silently swallowed the <code>onRemoteVideoTrackCallbacks</code> — the video stream was never stored in React state.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Fix Transcript History Lost on Refresh</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 4.1: Expand transcript history window from 60s to 1 hour</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Changed <code>fetchTranscriptionHistory</code> query parameter from <code>windowMs=60000</code> (60 seconds) to <code>windowMs=3600000</code> (1 hour), matching the SSE server-side replay window. Previously, refreshing the page more than 60 seconds after the last transcript entry resulted in zero history being fetched.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 4.2: Fix SSE history replay race condition</strong>
+        <data data-files="apps/backend/src/routes/transcript.routes.ts"></data>
+        <p>Reordered <code>addClient</code> before <code>replayHistory</code> in the SSE stream setup. Previously, the server sent the <code>history</code> event immediately on connection before the client's <code>addEventListener('history', ...)</code> had registered. On fast localhost connections, the history event could arrive before the JS listener was attached, silently dropping all historical transcripts.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input type="checkbox" checked>
+      <div>
+        <strong>Task 4.3: Preserve speaker field through Redis round-trip</strong>
+        <data data-files="apps/backend/src/services/redis.service.ts, apps/web/src/services/MediaService.ts"></data>
+        <p>Added <code>speaker</code> to the <code>AmbientMetadata</code> interface and Redis stream read/write mapping. The audio-worker stores <code>speaker</code> in Redis streams, but the backend's <code>getBufferWindow</code>/<code>getBufferFragment</code> silently dropped it. The frontend <code>fetchTranscriptionHistory</code> and SSE <code>history</code> handler now use <code>data.speaker || data.userId</code> to correctly attribute historical transcripts.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Frontend</td><td>React 19, TypeScript</td></tr>
+    <tr><td>Media</td><td>mediasoup-client, WebRTC</td></tr>
+    <tr><td>Backend</td><td>Express, mediasoup, Redis Pub/Sub</td></tr>
+    <tr><td>Transcription</td><td>AssemblyAI via audio-worker</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox" checked>
+      <span>MediaService auto-start is guarded: service is not started when userId is 'unknown'</span>
+      <code>apps/web/src/hooks/useTranscription.ts:169 — if (userId === 'unknown') return;</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Diagnostic logging covers: video producer creation, remote consumer skip, remote consumer success, SSE peer-producer receipt</span>
+      <code>apps/web/src/services/MediaService.ts</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>Typecheck clean — all packages</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>All tests pass — Backend 123/123, Web 180/180, Shared 135/135, Distiller 25/25</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox" checked>
+      <span>End Poem stress test: 0 turn errors, 9 shapes both tabs converged, score 8/12</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: WebRTC userId Guard</span>
+</nav>
+
+</article>
+
+</body>
+</html>

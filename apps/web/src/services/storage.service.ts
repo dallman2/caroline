@@ -18,35 +18,30 @@ export class StorageService {
       const value = localStorage.getItem(key);
       if (value === null) return null;
       
-      // Attempt to parse JSON if it looks like an object/array, 
-      // but for simple strings (like tokens) we return them directly.
-      // In our current schema, both are strings/unions.
       return value as StorageSchema[K];
-    } catch (error) {
-      console.error(`Error reading from localStorage key "${key}":`, error);
+    } catch (err) {
+      const message = `Error reading from localStorage key "${key}"`;
+      // Use dynamic import to avoid circular dep — StorageService is low-level
+      void import('@caroline/shared').then(({ logger }) => {
+        logger.warn(message, { key, error: { message: err instanceof Error ? err.message : String(err) } });
+      }).catch(() => {});
       return null;
     }
   }
 
-  /**
-   * Sets an item in local storage with type safety.
-   */
   static setItem<K extends keyof StorageSchema>(key: K, value: StorageSchema[K]): void {
     try {
       localStorage.setItem(key, value);
-    } catch (error) {
-      console.error(`Error writing to localStorage key "${key}":`, error);
+    } catch {
+      // Silently fail — storage may be unavailable (private browsing, quota exceeded)
     }
   }
 
-  /**
-   * Removes an item from local storage.
-   */
   static removeItem<K extends keyof StorageSchema>(key: K): void {
     try {
       localStorage.removeItem(key);
-    } catch (error) {
-      console.error(`Error removing localStorage key "${key}":`, error);
+    } catch {
+      // Silently fail
     }
   }
 

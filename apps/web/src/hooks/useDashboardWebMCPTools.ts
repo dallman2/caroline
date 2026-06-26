@@ -8,6 +8,7 @@ interface DashboardWebMCPToolsOptions {
   logout: () => void;
   createLobby: (name: string) => Promise<{ id: string } | null>;
   deleteLobby: (id: string) => Promise<boolean>;
+  joinLobby: (id: string) => Promise<boolean>;
 }
 
 function def(name: string): ToolDefinition {
@@ -17,7 +18,7 @@ function def(name: string): ToolDefinition {
 }
 
 export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
-  const { navigate, logout, createLobby, deleteLobby } = options;
+  const { navigate, logout, createLobby, deleteLobby, joinLobby } = options;
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
     const tools: WebMCPToolRegistration[] = [];
@@ -29,8 +30,9 @@ export function useDashboardWebMCPTools(options: DashboardWebMCPToolsOptions) {
         description: d.description,
         inputSchema: d.inputSchema,
         external: d.external,
-        execute: (input: Record<string, unknown>) => {
+        execute: async (input: Record<string, unknown>) => {
           const lobbyId = input.lobbyId as string;
+          await joinLobby(lobbyId);
           navigate(`/lobby/${lobbyId}`);
           return { id: lobbyId, name: '', participantCount: 0, muted: false };
         },

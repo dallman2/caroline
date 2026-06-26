@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax */
 import './env';
 import fs from 'fs';
 import path from 'path';

@@ -2,11 +2,18 @@ import { Router } from 'express';
 import { WebRtcService } from '../services/webrtc.service';
 import { AuthService } from '../services/auth.service';
 import { createAuthMiddleware } from '../middleware/auth.middleware';
+import { createLobbyMembershipMiddleware } from '../middleware/lobby-membership';
+import { LobbyRepository } from '../db/lobby.repository';
 import { logger } from '@caroline/shared';
 
-export function createWebRtcRouter(webrtcService: WebRtcService, authService: AuthService) {
+export function createWebRtcRouter(
+  webrtcService: WebRtcService,
+  authService: AuthService,
+  lobbyRepository = new LobbyRepository()
+) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(authService);
+  const requireMembership = createLobbyMembershipMiddleware(lobbyRepository);
 
   const transportParams = (transport: { id: string; iceParameters: unknown; iceCandidates: unknown; dtlsParameters: unknown }) => ({
     id: transport.id,
@@ -16,7 +23,7 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
   });
 
   // Get Router RTP Capabilities
-  router.get('/:lobbyId/capabilities', authMiddleware, async (req, res) => {
+  router.get('/:lobbyId/capabilities', authMiddleware, requireMembership, async (req, res) => {
     try {
       const { lobbyId } = req.params;
       if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
@@ -29,7 +36,7 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
   });
 
   // Create Send Transport
-  router.post('/:lobbyId/transport', authMiddleware, async (req, res) => {
+  router.post('/:lobbyId/transport', authMiddleware, requireMembership, async (req, res) => {
     try {
       const { lobbyId } = req.params;
       if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
@@ -45,7 +52,7 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
   });
 
   // Create Receive Transport (for consuming remote producers)
-  router.post('/:lobbyId/recv-transport', authMiddleware, async (req, res) => {
+  router.post('/:lobbyId/recv-transport', authMiddleware, requireMembership, async (req, res) => {
     try {
       const { lobbyId } = req.params;
       if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });
@@ -92,7 +99,7 @@ export function createWebRtcRouter(webrtcService: WebRtcService, authService: Au
   });
 
   // List producers in a lobby
-  router.get('/:lobbyId/producers', authMiddleware, async (req, res) => {
+  router.get('/:lobbyId/producers', authMiddleware, requireMembership, async (req, res) => {
     try {
       const { lobbyId } = req.params;
       if (!lobbyId) return res.status(400).json({ error: 'Missing lobby ID' });

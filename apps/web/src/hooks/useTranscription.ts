@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { MediaService, type TranscriptionEvent, type DiarizationMode } from '../services/MediaService';
 import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
 import type { MuteState } from '../services/MediaService';
+
+interface SseEventSource {
+  onEvent(eventName: string, handler: (data: unknown) => void): () => void;
+}
 
 export interface RemoteParticipant {
   userId: string;
@@ -10,7 +14,7 @@ export interface RemoteParticipant {
   audioTrack: MediaStreamTrack | null;
 }
 
-export function useTranscription(lobbyId: string, userId: string = 'unknown') {
+export function useTranscription(lobbyId: string, syncService: SseEventSource, userId: string = 'unknown') {
   const { selectedDeviceId, selectedVideoDeviceId } = useAudioDeviceContext();
   const [transcripts, setTranscripts] = useState<TranscriptionEvent[]>([]);
   const [isRecording, setIsRecording] = useState(false);
@@ -24,14 +28,14 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
   const [remoteParticipants, setRemoteParticipants] = useState<Map<string, RemoteParticipant>>(new Map());
 
   const service = useMemo(() => {
-    const s = new MediaService(lobbyId);
+    const s = new MediaService(lobbyId, syncService);
     s.setUserId(userId);
     s.setMode(mode);
     s.setLanguage(language);
     s.setSelectedVideoDeviceId(selectedVideoDeviceId);
     return s;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lobbyId, userId, selectedVideoDeviceId]);
+  }, [lobbyId, userId]);
 
   // Sync mode and language to the service without recreating it
   useEffect(() => {
@@ -153,8 +157,8 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     service.setGlobalMuteState(state);
   }, [service]);
 
-  const replaceAudioTrack = useCallback((track: MediaStreamTrack | null): boolean => {
-    return service.replaceAudioTrack(track);
+  const replaceAudioTrack = useCallback(async (track: MediaStreamTrack | null): Promise<boolean> => {
+    return await service.replaceAudioTrack(track);
   }, [service]);
 
   const toggleVideo = useCallback(() => {
@@ -165,16 +169,16 @@ export function useTranscription(lobbyId: string, userId: string = 'unknown') {
     }
   }, [service]);
 
-  // Auto-start when lobby mounts
-  const autoStarted = useRef(false);
+  // Auto-start when service instance mounts, restart on service change.
+  // Guard: do NOT start with 'unknown' userId — prevents transcript attribution
+  // and video producer misidentification before auth resolves.
   useEffect(() => {
-    if (autoStarted.current) return;
-    autoStarted.current = true;
-
+    if (userId === 'unknown') return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingStatus({ status: 'initializing', message: 'Starting media...' });
     service.start(selectedDeviceId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [service, userId]);
 
   return {
     transcripts,

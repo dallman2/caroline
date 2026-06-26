@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.4: Audio Pipeline Fixes — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.4" data-status="completed">
+
+<header>
+  <h1>Sprint 7.4: Audio Pipeline Fixes</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.4</span>
+    <span>Depends on: Sprint 7.3 (stress test hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix five root-cause issues blocking the End Poem stress test from producing a valid distiller score: (1) base64 data URLs exceeding Chrome's <code>Runtime.evaluate</code> size limit, (2) absent concurrency safety in <code>capture_audio</code> causing interleaved track swaps, (3) fire-and-forget <code>replaceTrack</code> with no error or pause-state checking, (4) stderr suppression that deletes all error observability, and (5) the sample-rate upsampling that inflated WAV sizes and triggered issue (1). Fixes span the CDP bridge, browser WebMCP tool, MediaService, and bash helpers.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>A four-subagent audit (14 June 2026) of the End Poem stress test pipeline identified these failures after the Sprint 7.3 hardening was completed. The stress test ran to 76 turns without Chrome crashes, but 73/76 <code>capture_audio</code> calls returned <code>"execution failed"</code>. The resulting distiller score was 5/12 (below the prior 9/12 baseline), effectively a false result — the distiller had zero transcript data to process.</p>
+
+  <h3>Bug 1: Runtime.evaluate expression size limit</h3>
+  <p>Sprint 7.3 (Task 4.2) introduced CDP-side WAV pre-fetch + base64 embedding to bypass browser connection-pool exhaustion. However, Chrome's <code>Runtime.evaluate</code> has a practical expression-size limit of ~2 MB. The End Poem WAV files range from 73 KB to 2.55 MB raw. At the 48 kHz sample rate (introduced separately for mediasoup compatibility), base64 encoding inflates the largest file to ~3.4 MB — well past Chrome's ~2 MB limit. Early turns with short audio (small files) succeed; mid-to-late turns with long monologues fail silently. The CDP bridge exits non-zero, and the bash <code>|| echo '{"error":"execution failed"}'</code> fallback replaces the real error.</p>
+  <p>This is the <strong>primary failure mode</strong>. The base64 approach is sound for small test files (<code>silence.wav</code>, <code>golden-path.wav</code>) but inappropriate for a variable-length dataset where individual files can reach several megabytes.</p>
+
+  <h3>Bug 2: No concurrency guard on capture_audio</h3>
+  <p>The <code>capture_audio</code> WebMCP tool has no mutex, flag, or deduplication logic. The end-poem playbook calls <code>execute capture_audio</code> with a 1.5-second inter-turn gap. If a previous call's <code>onended</code> restore hasn't completed by the time the next call starts, two <code>replaceAudioTrack</code> calls can interleave — one injecting the new synthetic track while the other restores the original mic. The result is an audio producer with a dead or wrong track. The tool returns <code>{success: true}</code> without awareness of the corrupted state.</p>
+
+  <h3>Bug 3: replaceTrack return value not awaited, pause state not checked</h3>
+  <p><code>MediaService.replaceAudioTrack()</code> calls <code>audioProducer.replaceTrack()</code> as a fire-and-forget — the promise is neither awaited nor checked. If the producer has been closed or is in a bad state, the replacement silently fails and the method returns <code>true</code> based on existence checks alone. Additionally, no check is made for the producer's paused state — if the user is muted, injected audio is silently swallowed. Both bugs cause <code>capture_audio</code> to report success when audio is not actually flowing.</p>
+
+  <h3>Bug 4: Stderr discarded in all bash wrappers</h3>
+  <p>Every <code>capture_audio</code> call in the playbook and test-helpers discards stderr via <code>2&gt;/dev/null</code>. The CDP bridge writes error messages to stderr, so all failure diagnostics are lost. The <code>|| echo '{"error":"execution failed"}'</code> pattern replaces every distinct error (size limit exceeded, JS exception, WebSocket timeout, tool timeout) with a single generic string. The 5/12 rubric report was produced from 73 identical generic errors with no way to differentiate root causes.</p>
+
+  <h3>Bug 5: 48 kHz upsampling inflated WAV sizes into the base64 limit</h3>
+  <p>WAV files were batch-upsampled from 16 kHz to 48 kHz (June 2026) to match the WebRTC pipeline's sample rate. This 3× increase in raw byte size pushed the largest files past Chrome's <code>Runtime.evaluate</code> limit. Chrome's WebRTC encoder handles sample rate conversion automatically (<code>captureStream</code> output → Opus 48 kHz — the encoder resamples any input to 48 kHz). The 16 kHz WAVs would produce identical Opus output, at one-third the CDP bridge overhead.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Remove base64 embedding in CDP bridge — pass the relative URL through to the browser tool for native fetch</li>
+      <li>Add <code>capturingRef</code> concurrency guard to <code>capture_audio</code> WebMCP tool</li>
+      <li>Await <code>replaceTrack()</code> promise and check producer pause state in <code>MediaService</code></li>
+      <li>Preserve stderr in playbook <code>capture_audio</code> calls — route to a debug log file, include in error fallback</li>
+      <li>Revert WAV generation to 16 kHz and regenerate test assets</li>
+      <li>Update <code>generate.mjs</code> comment to document the 16 kHz / 48 kHz design decision</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Distiller prompt tuning — Sprint 4.8 (changes already applied in <code>apps/distiller/src/context.ts</code>; awaiting valid audio pipeline to evaluate)</li>
+      <li>AssemblyAI integration / real transcription fidelity — the stress test uses synthetic audio through WebRTC</li>
+      <li>CRDT convergence fixes — Automerge sync is not modified</li>
+      <li>Multi-participant playbook ffplay cleanup — documented as a future concern (the end-poem script uses the CDP bridge path, not the ffplay path)</li>
+      <li>WebRTC sample rate negotiation — Chrome's encoder handles resampling automatically; no mediasoup codec changes needed</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Remove Base64 Embedding from CDP Bridge</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Remove WAV pre-fetch and base64 embedding in actionExecute</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Remove lines 182–196 (the entire <code>if (toolName === 'capture_audio' &amp;&amp; params.url ...)</code> block) from <code>actionExecute()</code>. The pre-fetched base64 data URL is the root cause of <code>Runtime.evaluate</code> expression-size failures. The browser-side <code>capture_audio</code> tool's native <code>fetch()</code> path (with 10 s <code>AbortController</code> timeout) handles URL-based loading adequately. The browser connection-pool exhaustion concern (noted in Sprint 7.3) is a theoretical limit that hasn't manifested — the end-poem test makes 78 sequential calls, not concurrent ones.</p>
+        <p>After removal, the CDP bridge passes <code>{url: "/test-assets/end-poem/turn-NNN-voice-N.wav"}</code> directly to <code>Runtime.evaluate</code>. The expression string is ~150 bytes per call, well within Chrome's limits.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Remove browser-side data URL support from capture_audio tool</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Remove lines 436–437 (the <code>if (typeof input.data === 'string' &amp;&amp; input.data.length &gt; 0)</code> path that sets <code>blobUrl = input.data</code>). The <code>data</code> parameter was introduced in Sprint 7.3 Task 4.3 to receive the CDP bridge's pre-fetched base64 data URL. With Task 1.1 removing the injection side, this receiver is dead code. The tool now always follows the <code>fetch(url)</code> path.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Add Concurrency Guard to capture_audio</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add capturingRef boolean guard</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>At the top of the <code>capture_audio</code> tool's <code>execute</code> function, add:</p>
+        <pre><code>if (capturingRef.current) {
+  return { success: false, duration: 0, message: 'Audio capture already in progress' };
+}
+capturingRef.current = true;</code></pre>
+        <p>In the <code>onended</code> handler and all early-return / catch blocks, add <code>capturingRef.current = false;</code>. The ref is declared alongside the tool definition (not inside <code>execute</code> — must outlive a single call). This prevents overlapping track swaps across consecutive turns with tight timing (1.5 s gap).</p>
+        <p>While the ref blocks concurrent captures, it does <em>not</em> queue them. The playbook's 1.5 s gap + per-turn WAV duration (~5 s avg) should naturally serialize without a queue. Add a 10 s hard timeout on the guard in case <code>onended</code> never fires:</p>
+        <pre><code>setTimeout(() =&gt; { capturingRef.current = false; }, 10000);</code></pre>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Await replaceTrack + Check Producer State</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Await replaceTrack and check paused state</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>In <code>replaceAudioTrack()</code> (~line 135):</p>
+        <ol type="a">
+          <li>Add a check for <code>this.audioProducer.paused</code> before replacing — if paused, return <code>false</code> with a warning log. A muted producer silently swallows all injected audio.</li>
+          <li>Wrap <code>this.audioProducer.replaceTrack()</code> in a try/catch and <code>await</code> the promise. If it rejects (producer closed, transport failed), return <code>false</code> instead of <code>true</code>.</li>
+          <li>On the restore path (<code>track === null</code>), verify that <code>this.audioTrack.readyState === 'live'</code> before cloning. If the original mic track has been stopped, log a warning and return <code>false</code>.</li>
+        </ol>
+        <p>These changes ensure the <code>capture_audio</code> tool receives accurate success/failure feedback instead of false positives.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Preserve Stderr for Error Observability</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Route CDP bridge stderr to debug log, include in error fallback</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Replace the current pattern on line 159:</p>
+        <pre><code>RESULT=$(execute capture_audio '...' 2&gt;/dev/null || echo '{"error":"execution failed"}')</code></pre>
+        <p>With:</p>
+        <pre><code>CAPTURE_ERR=$(mktemp)
+RESULT=$(execute capture_audio '...' 2&gt;"$CAPTURE_ERR" || echo "{\"error\":\"$(tr '\n' ' ' &lt; "$CAPTURE_ERR" | sed 's/"/\\"/g' | cut -c1-200)\"}")
+rm -f "$CAPTURE_ERR"</code></pre>
+        <p>This preserves the CDP bridge's actual error message (up to 200 characters) in the <code>"error"</code> field. The current <code>"execution failed"</code> string is a bash-level fallback that throws away the real diagnostic. Make the same change on lines 126 and 134 (diagnostic <code>capture_audio</code> calls).</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Add --debug flag to playbook for verbose stderr passthrough</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Add a <code>--debug</code> CLI flag. When set, don't redirect stderr at all — let CDP bridge errors print to the terminal in real time. In non-debug mode (default), use the capture-to-tempfile pattern from Task 4.1.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Revert WAVs to 16 kHz</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Revert generate.mjs to 16 kHz output</strong>
+        <data data-files="apps/web/test-assets/end-poem/generate.mjs"></data>
+        <p>Change <code>-ar 48000</code> back to <code>-ar 16000</code> on line 91. Chrome's WebRTC encoder resamples any <code>captureStream()</code> output to 48 kHz Opus automatically. The 16 kHz source produces identical Opus payloads at one-third the file size, keeping all 76 WAVs well under the base64 limit (had we kept the embedding) and reducing browser fetch times.</p>
+        <p>Add a comment above the ffmpeg call documenting the design decision:</p>
+        <pre><code>// Output 16 kHz mono PCM. Chrome's WebRTC encoder resamples to 48 kHz Opus
+// automatically — no need to generate 48 kHz source files. 16 kHz files are
+// 3× smaller, keeping well within Chrome Runtime.evaluate expression limits
+// (~2 MB) when embedded as base64 by the CDP bridge.
+// See Docs/architecture/audio-topology.html §2 "Fixed 48kHz Sample Rate".</code></pre>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Regenerate End Poem WAV assets at 16 kHz</strong>
+        <data data-files="apps/web/public/test-assets/end-poem/turn-*-voice-*.wav"></data>
+        <p>Run <code>node apps/web/test-assets/end-poem/generate.mjs</code> to regenerate all 76 turn WAV files at 16 kHz, then verify the largest file is under the Runtime.evaluate limit:</p>
+        <pre><code>node apps/web/test-assets/end-poem/generate.mjs
+# Verify largest WAV: max size in KB
+ls -lS apps/web/public/test-assets/end-poem/turn-*.wav | head -1 | awk '{print $5}'
+# Confirm largest base64 size &lt; 2 MB: (raw_size * 4/3) &lt; 2,097,152
+</code></pre>
+        <p>The prior 16 kHz dataset (before the upsampling) produced a 9/12 distiller score. Returning to 16 kHz restores the working baseline.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>CDP bridge</td><td>Node.js 20+, <code>--experimental-websocket</code>, Chrome DevTools Protocol</td></tr>
+      <tr><td>Browser tools</td><td>React 19, TypeScript 6.x, WebMCP polyfill</td></tr>
+      <tr><td>WebRTC</td><td>mediasoup client, <code>MediaService</code> class</td></tr>
+      <tr><td>Bash scripting</td><td>Bash 5.x (macOS zsh-compatible), <code>set -euo pipefail</code></td></tr>
+      <tr><td>Audio generation</td><td>macOS <code>say</code> + ffmpeg (16 kHz mono PCM WAV)</td></tr>
+      <tr><td>Testing</td><td>Vitest 4.x, End Poem stress test playbook</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>Typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>All web tests pass (no regressions)</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No base64 data URL in CDP bridge output — params contain only URL, not inline data</span>
+      <code>grep -c "base64" apps/web/e2e/cdp-bridge.mjs</code> → expect 0
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Concurrent capture_audio calls return "already in progress" instead of interleaving</span>
+      <code>grep -c "already in progress" /tmp/end-poem-result.json</code> → expect 0 (no concurrency collisions)
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>replaceTrack errors are surfaced — no false-positive "success" returns when producer is paused</span>
+      <code>grep -c "producer paused" /tmp/end-poem-result.json</code> → expect 0
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>CDP bridge error messages appear in result bundle (not generic "execution failed")</span>
+      <code>grep -c '"execution failed"' /tmp/end-poem-result.json</code> → expect 0
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full stress test runs to completion — 76 turns, result bundle written, summary printed</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Audio pipeline produces transcript data — distiller receives non-zero transcript entries</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code> — shape count ≥ 10
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller score ≥ 9/12 (restoring the pre-regression baseline; may exceed with Sprint 4.8 prompt improvements)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Doc toolchain: validate-docs and generate-index pass</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.4: Audio Pipeline Fixes</span>
+</nav>
+
+</article>
+
+</body>
+</html>

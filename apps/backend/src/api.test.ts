@@ -7,7 +7,7 @@ import type { AutomergeService } from './services/automerge.service';
 import type { SyncService } from './services/sync.service';
 
 describe('API Smoke Tests', () => {
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof createApp>['app'];
   let mockAuthService: Record<string, ReturnType<typeof vi.fn>>;
   let mockRedisService: Record<string, ReturnType<typeof vi.fn>>;
   let mockAutomergeService: Record<string, ReturnType<typeof vi.fn>>;
@@ -25,18 +25,22 @@ describe('API Smoke Tests', () => {
     };
     mockAutomergeService = {
       loadSnapshot: vi.fn().mockResolvedValue(null),
-      startMaintenanceLoop: vi.fn()
+      startMaintenanceLoop: vi.fn(),
+      setMaintenanceLockProvider: vi.fn(),
     };
     mockSyncService = {
-      kickUser: vi.fn()
+      kickUser: vi.fn(),
+      acquireMaintenanceLock: vi.fn().mockResolvedValue(vi.fn()),
+      shutdown: vi.fn().mockResolvedValue(0),
     };
 
-    app = createApp(
+    const result = createApp(
       mockAuthService as unknown as AuthService,
       mockRedisService as unknown as RedisService,
       mockAutomergeService as unknown as AutomergeService,
       mockSyncService as unknown as SyncService
     );
+    app = result.app;
   });
 
   it('GET /health should return 200', async () => {

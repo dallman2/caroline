@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax */
 import { pipeline, env } from '@huggingface/transformers';
 
 // Configuration for Transformers.js

@@ -21,6 +21,12 @@ export const transcriptionErrors = new Counter({
   labelNames: ['type']
 });
 
+export const transcriptionFailures = new Counter({
+  name: 'transcription_failures_total',
+  help: 'Total number of transcription failures after retries exhausted',
+  labelNames: ['reason']
+});
+
 export const decodingDuration = new Histogram({
   name: 'audio_worker_decoding_duration_seconds',
   help: 'Time spent decoding Opus to PCM',

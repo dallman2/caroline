@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Serializer Topology Visibility — Phase 11 — v1.0-local-canvas</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.0-local-canvas" data-phase="11" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Serializer Topology Visibility</h1>
+  <div class="meta">
+    <span>Phase: 11</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 10 (Distiller Model Pivot — arrow/frame creation verified operational)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Make the distiller's serialized whiteboard state show existing arrow connections and binding records so the LLM can see the relationship graph it has already built. Currently the LLM is blind to its own topology — it cannot distinguish between connected and unconnected shapes, leading to duplicate arrows and missed connection opportunities.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The <code>serializeWhiteboard()</code> function in <code>apps/distiller/src/serializer.ts</code> filters records to <code>typeName === 'shape'</code> only (line 30). Binding records (<code>typeName === 'binding'</code>) are completely invisible. Existing arrows are rendered as flat entries like <code>- [abc] arrow: "label"</code> with no indication of direction, endpoints, or which shapes they connect. This is the single largest gap preventing the distiller from correctly using arrows — the LLM has zero topological awareness.</p>
+  <p>The Phase 10 prompt already instructs the LLM to create arrows ("Arrows are not optional; an unconnected whiteboard is incomplete and incoherent"), but the LLM cannot obey this instruction because it cannot see which connections already exist. This sprint fixes the information asymmetry.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Include binding records in serialized output</strong> — Parse <code>binding:{id}:start</code> and <code>binding:{id}:end</code> records to resolve arrow → shape relationships.</li>
+      <li><strong>Format directional connections</strong> — Render arrows as <code>arrow X: A → B ("label")</code> instead of flat <code>[id] arrow: "label"</code>.</li>
+      <li><strong>Show orphaned arrows</strong> — Arrows with missing bindings should be labeled as unconnected so the LLM knows they need attention.</li>
+      <li><strong>Update the distiller system prompt</strong> — Add instruction for the LLM to scan existing connections before creating new arrows, avoiding redundant bindings.</li>
+      <li><strong>Maintain backward-compatible ID format</strong> — IDs are still shown without the <code>"shape:"</code> prefix so <code>fromId</code>/<code>toId</code> fields work as before.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><code>update_shape</code> schema changes — handled in Sprint 1.</li>
+      <li>Orphaned binding cleanup on delete — handled in Sprint 1.</li>
+      <li>Edge-relative anchor calculations — handled in Sprint 2.</li>
+      <li>E2E pipeline testing — handled in Sprint 3.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Serializer Binding Resolution</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Build a connection index from binding records</strong>
+        <data data-files="apps/distiller/src/serializer.ts"></data>
+        <p>Before iterating shapes, scan all records with <code>typeName === 'binding'</code> and build a map: <code>binding → { shapeId, direction, targetId }</code>. For each binding record, parse <code>fromId</code> (the arrow's shape record) and <code>toId</code> (the target shape). Extract <code>terminal</code> (<code>'start'</code> or <code>'end'</code>) from the binding props. The result is a <code>Map&lt;arrowId, { from?: shapeId, to?: shapeId }&gt;</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Resolve and format arrow-to-shape labels</strong>
+        <data data-files="apps/distiller/src/serializer.ts"></data>
+        <p>When rendering an arrow shape, consult the connection index. Format output as <code>- [arrowId] arrow: [fromShapeId] → [toShapeId] ("label")</code>. If one or both bindings are missing, render as <code>[fromShapeId] → ?</code> or <code>? → [toShapeId]</code>. For unconnected arrows (no bindings at all), render as <code>arrow (unconnected)</code>. Strip the <code>"shape:"</code> prefix from all IDs using the existing <code>stripPrefix()</code> helper. Show the shape type for the connected endpoints in parentheses: <code>[abc] arrow: [xyz] (text) → [pqr] (rectangle) ("causes")</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Write unit tests for serializer topology output</strong>
+        <data data-files="apps/distiller/src/serializer.test.ts"></data>
+        <p>Add Vitest tests covering: (a) whiteboard with no arrows produces only shape list, (b) arrow with both bindings shows A → B format, (c) arrow with only fromId shows A → ?, (d) arrow with only toId shows ? → B, (e) unconnected arrow shows unconnected label, (f) multiple arrows resolve correctly, (g) empty whiteboard returns empty message. Use the existing serializer import pattern.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Prompt Update</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add connection-awareness instructions to the distiller prompt</strong>
+        <data data-files="apps/distiller/src/context.ts"></data>
+        <p>Update the CONNECT section of the system prompt to instruct the LLM: (a) scan the existing connections shown in the whiteboard state before creating new arrows, (b) do not create an arrow between two shapes that are already connected, (c) prefer adding a label to an existing unlabeled arrow over creating a duplicate. Keep the existing "Arrows are not optional" mandate but soften it to acknowledge that not every turn requires a new arrow. Example addition: <code>Check the connection listings in the current whiteboard before creating arrows — avoid redundant connections between shapes that are already linked.</code></p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Serializer</td><td>TypeScript (apps/distiller/src/serializer.ts)</td></tr>
+      <tr><td>Prompt</td><td>TypeScript string template (apps/distiller/src/context.ts)</td></tr>
+      <tr><td>Tests</td><td>Vitest (apps/distiller/src/serializer.test.ts)</td></tr>
+      <tr><td>Schema</td><td>ShapeRecord, binding records from @caroline/shared/schemas/automerge</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span>pnpm typecheck passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Serializer unit tests pass (arrow topology output)</span>
+      <code>pnpm --filter @caroline/distiller test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Serialized output for a whiteboard with 2 shapes + 1 arrow shows "A → B" format</span>
+      <code>node -e "const { serializeWhiteboard } = require('...'); console.log(serializeWhiteboard(doc))"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Existing distiller E2E tests still pass (no regression)</span>
+      <code>pnpm --filter @caroline/shared test --run</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.0-local-canvas</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 11</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Serializer Topology Visibility</span>
+</nav>
+
+</article>
+
+</body>
+</html>

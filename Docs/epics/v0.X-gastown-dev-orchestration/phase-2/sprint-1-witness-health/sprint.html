@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Witness & Health Monitoring — Phase 2 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="2" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Witness &amp; Health Monitoring</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 2.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Configure Gas Town's three-tier watchdog system (Daemon → Deacon → Witness) for the Caroline rig. Define escalation routes and test fault recovery: zombie polecat detection, crash recovery via seance, and blocked-task escalation.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Gas Town's health monitoring prevents silent failures in autonomous agent operations. The three-tier system works bottom-up: the Daemon (mechanical, Go process) detects dead sessions and orphaned work; the Deacon (AI agent) performs intelligent cross-rig patrol; the Witness (per-rig AI agent) monitors individual polecats. For Caroline, the Witness is the most important — it needs to know what constitutes a "stuck" polecat (e.g., hung build, API rate limit, infinite loop) and how to escalate (CRITICAL for build breaking on main, HIGH for typecheck cascade, MEDIUM for test flakiness).</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Configure Witness settings (zombie detection threshold, nudge/handoff policy)</li>
+      <li>Define escalation routes in town-level <code>escalation.json</code></li>
+      <li>Test zombie recovery: kill a polecat mid-task, verify Witness detects and respawns</li>
+      <li>Test seance session continuation after crash</li>
+      <li>Configure Deacon for cross-rig patrol (future-proofing)</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Custom Deacon patrol logic (use Gas Town defaults)</li>
+      <li>PagerDuty/Slack alerting (future integration)</li>
+      <li>Production SLO/SLI definitions (dev tooling only)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Witness Configuration</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Configure zombie detection</strong>
+        <data data-files="~/gt/caroline/settings/config.json"></data>
+        <p>Set zombie detection threshold (e.g., 15 minutes with no output). Set nudge policy: first nudge (gentle prompt), second nudge (hard reset). Set handoff policy: if a polecat fails the same bead twice, re-assign to a different polecat.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Configure seance</strong>
+        <p>Enable seance-based session continuation. If a polecat crashes during a molecule step, the Witness uses seance to discover the previous session and resume from the last checkpoint. This is critical for poured molecule workflows (e.g., <code>deploy-app</code>).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Escalation Routes</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Define escalation levels</strong>
+        <data data-files="~/gt/settings/escalation.json"></data>
+        <p>In <code>~/gt/settings/escalation.json</code>, define severity levels and routing: (1) CRITICAL — build broken on main, refinery failing all gates, Dolt corruption. Escalate to Mayor immediately. (2) HIGH — typecheck cascade failure, multiple test failures across packages. Escalate to Mayor with delay. (3) MEDIUM — individual test flakiness, polecat timeout. Escalate to Witness for retry.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Deacon Configuration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Configure Deacon patrol</strong>
+        <p>Enable Deacon with default Gas Town configuration. The Deacon performs cross-rig patrol — useful once multiple rigs exist. For now, it provides an additional monitoring layer above the per-rig Witness.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Test zombie detection</strong>
+        <p>Sling a bead that intentionally hangs (e.g., <code>sleep 3600</code>). Verify the Witness detects the zombie after the threshold (15 min), nudges, and eventually respawns the polecat.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Test crash recovery</strong>
+        <p>Sling a bead, wait for the polecat to start work, then kill the polecat process (<code>kill -9</code>). Verify the Witness detects the dead session, respawns a new polecat, and seance restores the session to the last checkpoint.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Test escalation notification</strong>
+        <p>Simulate a CRITICAL escalation (e.g., force a build failure on a slinged bead). Verify the escalation notification appears in <code>gt feed</code> and the Mayor is notified.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Daemon</td><td>Go process — mechanical heartbeat monitoring (every 3 min)</td></tr>
+      <tr><td>Deacon</td><td>AI agent — intelligent cross-rig patrol</td></tr>
+      <tr><td>Witness</td><td>AI agent — per-rig polecat monitoring</td></tr>
+      <tr><td>Seance</td><td>Session discovery via <code>.events.jsonl</code> logs</td></tr>
+      <tr><td>Escalation</td><td>JSON config — severity-routed escalation</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Witness detects zombie polecats and triggers respawn</span></li>
+    <li><input type="checkbox"><span>Seance restores session after crash</span></li>
+    <li><input type="checkbox"><span>Escalation routes defined for CRITICAL/HIGH/MEDIUM</span><code>cat ~/gt/settings/escalation.json</code></li>
+    <li><input type="checkbox"><span>Deacon patrol enabled (default configuration)</span></li>
+    <li><input type="checkbox"><span>CRITICAL escalation notifies Mayor in <code>gt feed</code></span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Witness &amp; Health Monitoring</span>
+</nav>
+
+</article>
+
+</body>
+</html>

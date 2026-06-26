@@ -1,3 +1,4 @@
+import { logger } from '@caroline/shared';
 import { apiClient } from './api.client';
 
 export type IngressType = 'transcript' | 'physical' | 'emotion' | 'telemetry';
@@ -9,9 +10,6 @@ export class IngressService {
     this.lobbyId = lobbyId;
   }
 
-  /**
-   * Sends metadata/telemetry to the backend ingress route.
-   */
   async sendTelemetry(type: IngressType, content: unknown): Promise<void> {
     try {
       await apiClient('/api/v1/ingress/lobby/:id/telemetry', {
@@ -19,11 +17,11 @@ export class IngressService {
         params: { id: this.lobbyId },
         body: { type, content }
       });
-    } catch (error) {
-      console.error('Failed to send telemetry', { 
-        error, 
-        lobbyId: this.lobbyId, 
-        type 
+    } catch (err) {
+      logger.error('Failed to send telemetry', {
+        lobbyId: this.lobbyId,
+        type,
+        error: { message: err instanceof Error ? err.message : String(err) },
       });
     }
   }

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Single Mutation Authority — Phase 0 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="0" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Single Mutation Authority</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Sprint 8.0 (productization) — auth/membership, correlation_id</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Collapse the two non-coordinated whiteboard mutation paths into one. The distiller writes shapes via server-side <code>applyDistillation</code>; the frontend exposes ~12 WebMCP tools that currently mutate the canvas via direct tldraw store writes. After this sprint, every whiteboard mutation — distiller or agent — flows through the same <code>applyDistillation</code> endpoint, giving one audit trail and one schema validation layer.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D6 (locked):</strong> Single authority via <code>applyDistillation</code>; WebMCP tools proxy mutations through it. Today the two paths can produce conflicting shape schemas and causality is hard to trace — there is no single audit trail for "who wrote this shape and why." Routing WebMCP through the authenticated <code>applyDistillation</code> endpoint (already protected by sprint 8.0's membership middleware) unifies the audit trail and reuses the existing Zod/<code>validateToolCall</code> validation.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Identify the mutating WebMCP tools (create/update/delete shape) in <code>useWebMCPTools.ts</code></li>
+      <li>Add a backend endpoint (or extend the PSK distiller route with a user-auth variant) that accepts authenticated user-initiated tool calls and applies them via <code>syncService.applyDistillation</code></li>
+      <li>Repoint the mutating WebMCP tools to call that endpoint instead of writing to the local tldraw store directly</li>
+      <li>Keep read-only WebMCP tools (queries) client-side — only mutations are proxied</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Removing the WebMCP tool surface entirely — read tools stay client-side; mutation tools stay but are proxied</li>
+      <li>Changing the distiller's call path — it already uses <code>applyDistillation</code></li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Inventory mutating WebMCP tools</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p>Enumerate the ~12 WebMCP tools; classify each as read-only, mutation, or both. Produce a list of tools that must be proxied. Document the current shape each tool writes.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Add authenticated user-tool-call endpoint</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts, apps/backend/src/services/sync.service.ts"></data>
+        <p>Add <code>POST /api/v1/lobby/:id/tool-call</code> guarded by <code>authMiddleware</code> + <code>requireLobbyMembership</code> (from sprint 8.0). Body is one <code>ToolCall</code>; the handler calls <code>syncService.applyDistillation</code> and broadcasts via SSE exactly as the distiller does. Reuse the existing <code>validateToolCall</code> + <code>applyToolCall</code> path — no new mutation code.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Proxy mutating WebMCP tools through the endpoint</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts, apps/web/src/services/api.client.ts"></data>
+        <p>Replace direct tldraw <code>store.put/remove</code> calls in mutating tools with a POST to the new endpoint. The shape arrives back via the normal SSE sync path (single source of truth). Read-only tools keep their client-side implementation.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Unify the audit trail</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts, apps/backend/src/services/sse.service.ts"></data>
+        <p>Stamp every <code>applyDistillation</code> call with <code>source: 'distiller' | 'webmcp'</code> + <code>user_id</code> + <code>correlation_id</code> (from sprint 8.0). Log the source so a single query reconstructs "who wrote what." Add a counter <code>mutations_total{source}</code> in <code>/metrics</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Contract test for both mutation sources</strong>
+        <data data-files="apps/backend/src/e2e/mutation-authority.test.ts"></data>
+        <p>Assert that a distiller tool call and a proxied WebMCP tool call both produce the same SSE broadcast shape and the same <code>source</code>-tagged log event. This is the first boundary-level guarantee that there is exactly one mutation path.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <tr><td>Backend</td><td>Express, <code>requireLobbyMembership</code>, <code>applyDistillation</code>, <code>validateToolCall</code></td></tr>
+    <tr><td>Web</td><td>React 19, <code>useWebMCPTools</code>, <code>apiClient</code></td></tr>
+    <tr><td>Testing</td><td>Supertest real-seam test + existing mocked WebMCP unit tests (demoted in Phase 3 / Sprint 1)</td></tr>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input checked type="checkbox"><span>No WebMCP mutation tool writes to the tldraw store directly</span></li>
+    <li><input checked type="checkbox"><span>No UI component writes to the tldraw store directly (SnippingTool closed during validation)</span></li>
+    <li><input checked type="checkbox"><span>No <code>editor.createShape</code> or <code>store.put/remove/update</code> calls remain outside the approved tldraw↔Automerge bridge (<code>useLobbyStore.ts</code>)</span></li>
+    <li><input checked type="checkbox"><span>A WebMCP-driven shape creation appears in <code>/metrics</code> as <code>mutations_total{source="webmcp"}</code></span></li>
+    <li><input checked type="checkbox"><span>Unauthenticated or non-member POST to <code>/tool-call</code> returns 401</span></li>
+    <li><input checked type="checkbox"><span>Contract test (Task 1.5) passes — both sources produce identical broadcast shapes</span></li>
+    <li><input checked type="checkbox"><span>Dead code removed: <code>apps/web/src/services/canvas/promote.ts</code> deleted (zero callers)</span></li>
+    <li><input checked type="checkbox"><span>Typecheck + lint + tests green</span> <code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code></li>
+  </ul>
+</section>
+
+<section id="closure-notes">
+  <h2>Closure Notes (Scope Gap Resolved)</h2>
+  <p>During validation, a scope gap was discovered: <code>SnippingTool.tsx</code> — a UI widget that lets users drag-select a canvas region and click "Promote" — was calling <code>promoteCanvasRegion(editor, bounds)</code> which did <code>editor.createShape(...)</code> directly on the local tldraw store, bypassing the single-authority <code>applyDistillation</code> path. While out of the original sprint scope (which targeted WebMCP agents specifically per Decision D6), this represented a third local-store mutation path incompatible with the single-authority model.</p>
+
+  <p><strong>Resolution:</strong> <code>SnippingTool.tsx</code> was updated to match the same proxy pattern as the WebMCP <code>promote_region</code> tool: capture the canvas region, convert to data URL, POST to the authenticated <code>/api/v1/canvas/lobby/:id/promote</code> endpoint (via <code>captureCanvasRegion</code> + <code>StorageService</code> auth token). <code>CanvasArea.tsx</code> now passes <code>lobbyId</code> to the SnippingTool. The dead <code>apps/web/src/services/canvas/promote.ts</code> file (containing <code>promoteCanvasRegion</code>, which had zero remaining callers) was deleted.</p>
+
+  <p>After this closure: zero <code>editor.createShape</code>, <code>store.put</code>, <code>store.remove</code>, or <code>store.update</code> calls exist outside the approved tldraw↔Automerge bridge (<code>useLobbyStore.ts</code>). Every whiteboard mutation flows through the backend's single <code>applyDistillation</code> path.</p>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Single Mutation Authority</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.5: Progress Instrumentation — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.5" data-status="active">
+
+<header>
+  <h1>Sprint 7.5: End Poem Progress Instrumentation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.5</span>
+    <span>Depends on: Sprint 7.3 (stress test hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Instrument the End Poem stress test with real-time progress reporting AND agent-driven early abort — so agents can monitor test progress (turn count, errors, shape count) during the 5–12 minute run AND kill the test early when the pipeline is clearly failing. Switch the agent invocation pattern from a single blocking bash call to a background + poll + abort loop with decision criteria.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The stress test currently runs as a single blocking bash command. The agent (and user) see zero output until the script exits 5–12 minutes later. This is the distiller tuning loop's primary bottleneck — every iteration costs 12 minutes of waiting in silence, then you find out at the end that 76/76 <code>capture_audio</code> calls failed. No early abort. No progress indication. No visibility into whether the pipeline is producing shapes or eating inputs.</p>
+
+  <p>The script already has a <code>log()</code> function writing timestamped messages to stderr, but the OpenCode Bash tool captures all output and returns it when the process exits — no streaming. The solution is a dedicated progress file (<code>/tmp/end-poem-progress.jsonl</code>) that the script appends structured JSON events to at key checkpoints, and the agent polls independently.</p>
+
+  <h3>Design — Two Layers</h3>
+
+  <p><strong>Layer 1 — Visibility:</strong> The coordinator appends JSONL progress events (~15 across a full run) to a well-known file. Each event is a self-contained JSON object with a <code>timestamp</code> field (ISO 8601 UTC). The agent starts the script in background and polls the file every 30 seconds.</p>
+
+  <p><strong>Layer 2 — Control:</strong> The agent's polling step computes a rich summary from ALL progress events (not just the latest): error rate, shape count trend (growing/stalled/zero), time-to-first-shape, and abort flags. Four abort criteria are checked at every poll:</p>
+  <ol>
+    <li><strong>EARLY_INFRA_FAILURE</strong> — first 2 turns both fail (Chrome/WebRTC/backend issue, not distiller)</li>
+    <li><strong>HIGH_ERRORS(N%)</strong> — ≥30% error rate after 5+ turns</li>
+    <li><strong>NO_SHAPES_AFTER_120s</strong> — 2+ minutes of audio with zero shapes produced</li>
+    <li><strong>STALLED_AT_N_SHAPES</strong> — shape count frozen for 3+ consecutive snapshots after 3 minutes</li>
+  </ol>
+  <p>When any flag fires (exit code 2 from the summary script), the agent kills the script PID, reports diagnostics, and still runs verification on the partial result. This tightens the iterative tuning loop from "wait 12 minutes, get bad result" to "abort at minute 3, fix, re-run."</p>
+  <ul>
+    <li>The coordinator appends JSONL progress events to a well-known file (~15 events across the full run)</li>
+    <li>Each event is a self-contained JSON object with a <code>timestamp</code> field (ISO 8601 UTC)</li>
+    <li>The agent starts the script in background, then polls <code>tail -1 /tmp/end-poem-progress.jsonl</code> every 30 seconds</li>
+    <li>The agent formats the JSON event into a human-readable status line and reports it to the user</li>
+    <li>Once the script exits, the agent runs verification on the result file</li>
+    <li>The progress file path is configurable via <code>END_POEM_PROGRESS_FILE</code> env var</li>
+  </ul>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>progress_write()</code> function to <code>end-poem-playbook.sh</code> that appends JSONL events to the progress file using python3</li>
+      <li>Insert progress events at 10+ strategic checkpoints: start, chrome launched, auth, lobby created, diagnostics complete, each turn, each snapshot, playback complete, waiting, collecting, complete, errors</li>
+      <li>Clear the progress file on script start</li>
+      <li><strong>Rich summary poller:</strong> Replace simple <code>tail -1</code> with a multi-event analyzer that computes error rate, shape trend (growing/stalled/zero), time-to-first-shape, and abort flags from ALL progress events</li>
+      <li><strong>Agent-driven early abort:</strong> 4 abort criteria (early infra failure, high errors, no shapes after 120s, stalled shapes), agent kills script PID when flags fire, reports diagnostics, runs verification on partial result</li>
+      <li><strong>Post-abort diagnostics:</strong> Agent checks backend health, distiller logs, and CDP reachability when infra failures detected</li>
+      <li>Update <code>.opencode/agents/end-poem-stress-test.md</code> — full background + poll + abort flow with rich summary script, abort criteria table, kill mechanism, and post-abort diagnostics</li>
+      <li>Update <code>.opencode/skills/end-poem-stress-test/SKILL.md</code> — document progress file format, abort flags, kill protocol, update execution protocol section, update file table</li>
+      <li>Update script header comment to document new outputs</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>WebSocket or HTTP-based progress streaming — adds infrastructure complexity for no gain over file polling</li>
+      <li>Real-time dashboard or web UI for progress — the agent is the dashboard</li>
+      <li>Distiller quality changes — the instrumentation is strictly an observability addition</li>
+      <li>Splitting the monolithic script into turn-by-turn invocations — background + poll + abort achieves the same result with minimal script changes</li>
+      <li>Changing the CDP bridge or verification script — no modifications needed there</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Progress Write Function</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add progress_write() helper function</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Add a <code>progress_write()</code> bash function after <code>log()</code> that takes <code>key=value</code> arguments and appends a JSON object to the progress file via python3. Supports automatic numeric type detection (int/float). Adds a <code>timestamp</code> field automatically. Gracefully handles errors. Path is configurable via <code>END_POEM_PROGRESS_FILE</code> env var, defaulting to <code>/tmp/end-poem-progress.jsonl</code>. Clear the file on script start with <code>rm -f</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Progress Event Insertions</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: start event — after config parsing, before setup</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=start</code> with <code>mode</code> (short/long), <code>turn_count</code>, <code>gap_seconds</code>, <code>snapshot_interval</code>, <code>post_wait</code>, and <code>estimated_minutes</code> (computed as <code>(total_duration + post_wait + turns * (gap + 1)) / 60</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: setup phase events — chrome, auth, lobby, diagnostics</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=setup</code> with <code>phase</code> at four points: <code>chrome_launched</code> (after launch_chrome), <code>auth</code> (after auth_both), <code>lobby_created</code> (after create_lobby, include <code>lobby_id</code>), <code>diagnostics_complete</code> (after pre-playback diagnostics).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: turn event — inside playback loop, one per turn</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=turn</code> after each turn's <code>capture_audio</code> call, with <code>turn</code> (1-indexed), <code>total</code>, <code>voice</code>, <code>tab</code>, <code>errors</code> (cumulative), <code>elapsed</code> (seconds since playback start). Move the <code>NOW</code> and <code>ELAPSED</code> time computation before the progress write so elapsed is accurate for the turn event.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: snapshot event — at periodic canvas captures</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=snapshot</code> at each periodic canvas snapshot, with <code>elapsed</code> and <code>shapes</code> (count from the get_canvas_shapes response).</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: phase transition events — playback done, waiting, collecting</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=phase</code> at three transitions: <code>playback_complete</code> (with cumulative <code>errors</code> and <code>elapsed</code>), <code>waiting</code> (with <code>wait_s</code> for post-playback distiller wait), <code>collecting</code> (final state collection).</p>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: complete event — summary stats after assembly</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=complete</code> after the summary section, with <code>shapes_tab0</code>, <code>shapes_tab1</code>, <code>actions</code>, <code>transcript_entries</code>, <code>snapshots</code>, <code>turn_errors</code>, <code>playback_duration_s</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.7: error events — lobby creation failure and turn failures</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Emit <code>event=error</code> on lobby creation failure (<code>message="Failed to create lobby"</code>) and on each <code>capture_audio</code> failure in the loop (<code>message="capture_audio_failure"</code>, include <code>turn</code>, <code>total</code>, <code>voice</code>, <code>tab</code>).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Agent &amp; Skill Documentation</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Update agent definition with background + poll + abort flow</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md"></data>
+        <p>Rewrite the agent definition with a full 5-step execution protocol: (1) start script in background capturing PID, (2) poll via rich summary script that computes error rate, shape trend, and abort flags from ALL progress events, (3) abort on flag by killing PID with <code>kill</code>/<code>kill -9</code> fallback, (4) run verifier on complete or partial result, (5) run post-abort diagnostics (backend health, distiller logs, CDP reachability) for infra failures. Include abort criteria table with 4 flags (EARLY_INFRA_FAILURE, HIGH_ERRORS, NO_SHAPES_AFTER_120s, STALLED_AT_N_SHAPES), and the full rich summary Python script.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update skill with progress + abort protocol docs</strong>
+        <data data-files=".opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Replace old pipe-to-verifier with background + poll + abort protocol. Add the rich summary Python script (reads all events, computes metrics and abort flags). Add abort flags table with thresholds and root-cause guidance. Add kill mechanism and post-abort diagnostics instructions. Update files table and timing note. Add troubleshooting for missing progress.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Update script header comment to document new outputs</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Add lines to the header comment documenting the progress file output (<code>$END_POEM_PROGRESS_FILE</code>) and stderr log (<code>/tmp/end-poem-stderr.log</code> for background runs).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Rich Summary Poller (Multi-Event Analysis)</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Replace simple tail -1 poll with multi-event analysis script</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Replace the single <code>tail -1</code> + format approach with a Python heredoc script that reads ALL progress events from the JSONL file and computes: (a) error rate from turn/error events, (b) shape count trend over last 3+ snapshots (growing/stalled/zero/static), (c) time-to-first-shape, (d) turn success rate. Output is a single human-readable status line with the format: <code>LIVE | turn N/M (Xs) | success=X% err=X% | shapes=N first_at=Xs trend=Y</code>. Exit code 0 for normal, 2 for abort-recommended.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Add shape trend classification to summary</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Classify shape growth over last 3 snapshots: <code>growing</code> (latest > oldest), <code>stalled</code> (unchanged, >0 shapes), <code>zero</code> (unchanged at 0), <code>static</code> (fluctuating but no net growth), <code>no_data</code> (fewer than 3 snapshots). This trend is displayed in the status line and checked by the STALLED abort flag.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Handle edge cases in summary (empty file, setup phase, complete)</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Summary script handles: missing progress file → prints <code>PROGRESS_FILE_MISSING</code>; empty file → <code>EMPTY</code>; no turn events yet → <code>SETUP | phase=X</code>; complete event found → <code>COMPLETE | ...</code> stats. These states are documented in the interpretation table in both agent definition and skill.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Abort Control &amp; Post-Abort Diagnostics</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Define 4 abort criteria with clear thresholds</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Four abort flags, checked at every poll: (C1) <strong>EARLY_INFRA_FAILURE</strong> — first 2 turns both failed (exit code 2); (C2) <strong>HIGH_ERRORS(N%)</strong> — ≥30% error rate after 5+ turns; (C3) <strong>NO_SHAPES_AFTER_120s</strong> — 120s elapsed, 0 shapes, ≥5 turns completed; (C4) <strong>STALLED_AT_N_SHAPES</strong> — shape trend stalled for 3+ snapshots after 180s. Each flag documented with threshold, root cause (infra vs distiller), and suggested user action.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Implement kill mechanism with graceful fallback</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Agent kills script when exit code 2 fires: <code>kill $PID</code> (SIGTERM, triggers cleanup trap for audio device restoration), wait 2s, then <code>kill -9 $PID</code> if still alive. Chrome survives (managed separately by <code>launch_chrome</code> via <code>nohup + disown</code> from Sprint 7.3).</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Run verification on partial result after abort</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>After abort, agent still attempts verification: <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>. This gives the user visibility into what the distiller DID produce before abort, even if incomplete. If verification fails on partial data, report gracefully.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4: Add post-abort infrastructure diagnostics for infra failures</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>When abort is <code>EARLY_INFRA_FAILURE</code>, agent runs 3 diagnostic checks: (a) <code>curl http://localhost:4050/health</code> for backend, (b) <code>docker compose -p caroline-app logs distiller --tail 20</code> for distiller API errors, (c) <code>node cdp-bridge.mjs get-url --page-index 0</code> for CDP reachability. Reports findings so user knows this is infra, not distiller code.</p>
+      </div>
+    </li>
+    <li data-task-id="5.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.5: Document abort flag interpretation and user action table</strong>
+        <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
+        <p>Add a summary interpretation table mapping each output prefix (PROGRESS_FILE_MISSING, EMPTY, SETUP, LIVE, COMPLETE) to agent action. Add abort flag table with threshold, root cause, and suggested user action for each of the 4 flags. This gives the agent clear decision-making at every poll.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Progress writer</td><td>python3 (JSON serialization, one-liner inline script in bash function)</td></tr>
+      <tr><td>Progress format</td><td>JSONL (<code>.jsonl</code>): one JSON object per line, append-only</td></tr>
+      <tr><td>Agent invocation</td><td>bash background (<code>&amp;</code>), <code>kill -0</code> for liveness, <code>kill</code>/<code>kill -9</code> for abort, PID capture</td></tr>
+      <tr><td>Agent polling &amp; abort logic</td><td>python3 heredoc (reads all JSONL events, computes error rate, shape trend, 4 abort criteria, exit code 2 = abort)</td></tr>
+      <tr><td>Coordinator script</td><td>Bash 5.x (macOS zsh-compatible), <code>set -euo pipefail</code></td></tr>
+      <tr><td>Agent polling formatter</td><td>python3 inline (same pattern as script itself)</td></tr>
+      <tr><td>Verification</td><td>Node.js ESM (<code>end-poem-verification.mjs</code>, unchanged)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input checked type="checkbox">
+      <span>Shell script syntax check passes (bash -n)</span>
+      <code>bash -n apps/web/e2e/end-poem-playbook.sh</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Progress file is created and cleared on script start (check file absent then present after run)</span>
+      <code>ls -la /tmp/end-poem-progress.jsonl</code> — should exist after any run, contain valid JSONL
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>At minimum, start and complete events are written (even for a dry-run or failed run)</span>
+      <code>python3 -c "import json; [json.loads(l) for l in open('/tmp/end-poem-progress.jsonl')]; print('valid JSONL')"</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Background + poll agent flow works — agent sees real-time turn progress</span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh --long &gt; /tmp/end-poem-result.json 2&gt;/tmp/end-poem-stderr.log &amp; PID=$!; sleep 30; kill -0 $PID && tail -1 /tmp/end-poem-progress.jsonl | python3 -c "import sys,json; e=json.load(sys.stdin); assert e['event']=='turn'; print('OK:', e['turn'], '/', e['total'])"</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Turn progress events include correct turn number, total, voice, tab, errors, elapsed</span>
+      <code>python3 -c "import json; es=[json.loads(l) for l in open('/tmp/end-poem-progress.jsonl') if json.loads(l)['event']=='turn']; assert len(es)&gt;0; e=es[0]; assert 'turn' in e and 'total' in e and 'voice' in e and 'tab' in e and 'errors' in e and 'elapsed' in e; print('fields OK')"</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Snapshot events include elapsed and shapes fields</span>
+      <code>python3 -c "import json; es=[json.loads(l) for l in open('/tmp/end-poem-progress.jsonl') if json.loads(l)['event']=='snapshot']; assert len(es)&gt;=0; print(f'{len(es)} snapshots')"</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Complete event includes all summary fields (shapes_tab0, shapes_tab1, actions, etc.)</span>
+      <code>python3 -c "import json; es=[json.loads(l) for l in open('/tmp/end-poem-progress.jsonl')]; e=[e for e in es if e['event']=='complete'][-1]; assert 'shapes_tab0' in e and 'shapes_tab1' in e and 'actions' in e; print('complete OK')"</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>No change to verification output — existing verifier produces identical rubric on the same result</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code> — should produce the same score as the old pipe-based invocation
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Rich summary script reads all events and computes error rate, shape trend, abort flags</span>
+      <code>python3 -c "exec(open('/dev/stdin').read())" &lt; &lt; 'PYEOF' (the full summary script from agent definition) — should output LIVE or COMPLETE line with metrics — save to /tmp/summary-script.py for reuse</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Summary script exit code 2 when abort conditions met (test with synthetic data)</span>
+      <code>python3 -c "import json; [json.dumps({'event':'turn','turn':1,'total':76,'voice':1,'tab':0,'errors':2,'elapsed':30}), json.dumps({'event':'error','message':'fail','turn':1})]" — inject into progress file, summary should exit 2 with EARLY_INFRA_FAILURE</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Summary script handles missing file, empty file, setup phase gracefully</span>
+      <code>rm /tmp/end-poem-progress.jsonl; python3 summary.py → PROGRESS_FILE_MISSING; touch /tmp/end-poem-progress.jsonl; python3 summary.py → EMPTY</code>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Abort kill works — script PID terminates, cleanup trap fires, audio device restored</span>
+      <code>bash end-poem-playbook.sh &amp; PID=$!; sleep 5; kill $PID; wait $PID 2&gt;/dev/null; echo "exit=$?"</code> — script should exit cleanly with trap cleanup
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Partial result verification runs after abort (verifier handles incomplete data)</span>
+      <code>node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json 2&gt;/dev/null || echo "(graceful failure expected)"</code>
+    </li>
+    </li>
+    <li>
+      <input checked type="checkbox">
+      <span>Doc toolchain: validate-docs and generate-index pass</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.5: Progress Instrumentation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

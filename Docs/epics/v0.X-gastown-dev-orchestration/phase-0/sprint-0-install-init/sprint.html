@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Install & Initialize — Phase 0 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="0" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Install &amp; Initialize</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: —</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Install Gas Town CLI (<code>gt</code>) and all prerequisites on the host machine. Initialize the town at <code>~/gt/</code> and verify core functionality (health check, dashboard, Mayor launch).</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Gas Town must be installed at the machine level before any rigs (projects) can be added. The town root (<code>~/gt/</code>) is the workspace that will contain all rigs, settings, agent configurations, and molecule definitions. This sprint establishes the foundation that all subsequent sprints depend on. On macOS, <code>brew install</code> is the only supported path — <code>go install</code> produces unsigned binaries that get SIGKILL'd.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Install go, dolt, tmux, and gastown via Homebrew</li>
+      <li>Verify version compatibility (Go 1.25.8+, Dolt 2.0.7+, tmux 3.0+)</li>
+      <li>Initialize town: <code>gt install ~/gt --git</code></li>
+      <li>Configure git identity environment variables</li>
+      <li>Verify: <code>gt doctor</code>, <code>gt feed</code>, <code>gt dashboard</code> on :8080</li>
+      <li>Test: <code>gt mayor attach</code> launches coordinator agent</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Docker setup (Sprint 0.1)</li>
+      <li>Adding any rigs (Phase 1)</li>
+      <li>Agent or molecule configuration (Phases 1-2)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Prerequisites</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Install via Homebrew</strong>
+        <p><code>brew install gastown go dolt tmux</code>. Verify each binary is on PATH.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify versions</strong>
+        <p><code>go version</code> (≥1.25.8), <code>dolt version</code> (≥2.0.7), <code>tmux -V</code> (≥3.0), <code>gt version</code>. Flag any mismatches.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Town Initialization</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Initialize town</strong>
+        <data data-files="~/gt/"></data>
+        <p><code>gt install ~/gt --git</code>. Creates full directory structure: settings/, directives/, daemon/, mayor/, .dolt-data/, formula-overlays/.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Configure git identity</strong>
+        <p>Export <code>GIT_USER</code> and <code>GIT_EMAIL</code> in <code>~/.zshrc</code>. Verify with <code>echo $GIT_USER</code> in a new shell.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verification</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Health check</strong>
+        <p><code>gt doctor</code> returns all-green. Address any warnings or errors (missing deps, Dolt not running, etc.).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: TUI dashboard</strong>
+        <p><code>gt feed</code> displays the activity dashboard. Verify it renders without errors.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Web dashboard</strong>
+        <p><code>gt dashboard</code> serves on <code>http://localhost:8080</code>. Verify the htmx dashboard loads and shows town status.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Mayor launch</strong>
+        <p><code>gt mayor attach</code> launches the coordinator agent. Verify it responds to a basic query (e.g., "list rigs"). Exit with Ctrl+C.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Package manager</td><td>Homebrew (macOS)</td></tr>
+      <tr><td>Gas Town CLI</td><td>Go binary (brew install gastown)</td></tr>
+      <tr><td>Database</td><td>Dolt (git-compatible SQL)</td></tr>
+      <tr><td>Agent shell</td><td>tmux 3.0+</td></tr>
+      <tr><td>Dashboard</td><td>htmx web UI on port 8080</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>gt version</code> prints a valid version string</span></li>
+    <li><input type="checkbox"><span><code>gt doctor</code> returns zero warnings</span><code>gt doctor</code></li>
+    <li><input type="checkbox"><span>Dashboard accessible at <code>http://localhost:8080</code></span><code>gt dashboard</code></li>
+    <li><input type="checkbox"><span>Mayor launches and responds to queries</span><code>gt mayor attach</code></li>
+    <li><input type="checkbox"><span>Directory structure at <code>~/gt/</code> matches Gas Town layout</span><code>ls -la ~/gt/</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Install &amp; Initialize</span>
+</nav>
+
+</article>
+
+</body>
+</html>

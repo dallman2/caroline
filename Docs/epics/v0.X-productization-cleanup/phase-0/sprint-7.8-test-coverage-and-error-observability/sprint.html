@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.8: Critical Path Test Coverage & Error Observability — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.8" data-status="completed">
+
+<header>
+  <h1>Sprint 7.8: Critical Path Test Coverage &amp; Error Observability</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.8</span>
+    <span>Depends on: Sprint 7.7 (Multi-Tab CRDT Convergence — client-side hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Eliminate silent error swallowing across the codebase and build real integration tests for every component on the Automerge SSE sync critical path — the pipeline that remains untested from EventSource creation through to tldraw store population. Sprint 7.7 fixes prevented setup failures; this sprint builds the safety net that would have caught the remaining Tab 1 shape sync failure before it shipped.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p>The End Poem stress test from Sprint 7.7 revealed that the <strong>entire Automerge SSE sync pipeline has zero test coverage end-to-end</strong>. Both tabs authenticate, join, and receive WebRTC state correctly — but Tab 1 shows 0 shapes while Tab 0 shows 6. The root cause is almost certainly a silent failure somewhere in the chain:</p>
+
+  <pre><code>SSE onmessage → atob decode → Automerge.receiveSyncMessage → notify() →
+useLobbyStore subscribe callback → validateBridgeState → store.mergeRemoteChanges(store.put)</code></pre>
+
+  <p>At any link in this chain, a thrown error is caught and swallowed — either by a bare <code>try/catch</code> that discards the error object, or by a <code>console.error</code> that bypasses the structured logger and is invisible in Loki/Grafana. The entire pipeline is untested:</p>
+
+  <table>
+    <thead><tr><th>Layer</th><th>Components</th><th>Test coverage</th></tr></thead>
+    <tbody>
+      <tr><td>Backend SyncService</td><td>registerClient, receiveUpdate, broadcast, sendSyncMessage, removeClient</td><td><strong>Zero</strong> — no test file exists</td></tr>
+      <tr><td>Backend sync routes</td><td>GET /connect, POST /sync</td><td><strong>Zero</strong> — no supertest hits these routes</td></tr>
+      <tr><td>Frontend sync service</td><td>onmessage handler, receiveSyncMessage, notify, maybeSendSyncMessage</td><td><strong>Zero</strong> — only tests URL and disconnect; MockEventSource missing <code>onmessage</code> property</td></tr>
+      <tr><td>Frontend useLobbyStore</td><td>subscribe callback, store listener, validateBridgeState bridge</td><td><strong>Zero</strong> — entire hook mocked in LobbyView tests; no hook test file exists</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Error swallowing audit findings</h3>
+  <p>A scan of all 96+ catch blocks across <code>apps/</code> and <code>packages/</code> found:</p>
+  <ul>
+    <li><strong>2 empty <code>.catch(() =&gt; {})</code></strong> — promise rejections completely discarded (useTranscription.ts:164, MediaService.ts:779)</li>
+    <li><strong>3 bare <code>catch {}</code></strong> with only comments — error object not captured (auth.routes.ts:38, useDrag.ts:74, useMute.ts:29)</li>
+    <li><strong>~8 <code>console.error</code> calls</strong> bypassing the shared <code>logger</code> utility — invisible in Loki/Grafana, missing correlation_id/lobby_id/user_id</li>
+    <li><strong>1 critical silent swallow</strong> in <code>sync.service.ts:66</code> — <code>Automerge.receiveSyncMessage</code> failure is logged to <code>console.error</code> with no error propagation</li>
+  </ul>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>ESLint hardening</strong> — Add <code>caughtErrors: 'all'</code> to <code>@typescript-eslint/no-unused-vars</code> and <code>no-restricted-syntax</code> for <code>console.error</code>. Fix all existing violations.</li>
+      <li><strong>Backend SyncService unit tests</strong> — New test file covering registerClient, receiveUpdate, broadcast, sendSyncMessage, removeClient, getDoc caching, lock serialization, kickUser.</li>
+      <li><strong>Backend sync route integration tests</strong> — New supertest file covering GET /connect (SSE setup, heartbeat, close cleanup) and POST /sync (base64 decode, receiveUpdate, error paths).</li>
+      <li><strong>Frontend MockEventSource fix</strong> — Add <code>onmessage</code> property so tests can fire SSE data events.</li>
+      <li><strong>Frontend sync service tests</strong> — Expand existing test file to cover connectWithRetry backoff, onmessage decode, receiveSyncMessage, notify, maybeSendSyncMessage.</li>
+      <li><strong>Frontend useLobbyStore hook tests</strong> — New test file covering the Automerge→tldraw bridge: validate, repair, store.put, whiteboard init, error path, cleanup.</li>
+      <li><strong>Logger migration</strong> — Replace all <code>console.error</code> calls in web services with the shared <code>logger</code> utility, adding lobby_id/user_id where available.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Fixing the Tab 1 CRDT convergence bug itself (separate sprint — this sprint builds the test harness to catch it)</li>
+      <li>Full end-to-end browser test (requires Chrome + application stack; will follow in Sprint 7.9)</li>
+      <li>Distiller pipeline tests (already well-covered by distiller-pipeline.test.ts)</li>
+      <li>WebRTC/mediasoup tests (separate concern)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. ESLint Hardening &amp; Error Swallowing Remediation</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Add caughtErrors: 'all' to eslint config</strong>
+        <data data-files="eslint.config.js"></data>
+        <p>Add <code>caughtErrors: 'all'</code> to the <code>@typescript-eslint/no-unused-vars</code> rule. This flags any catch variable that is never read in the catch body — surfacing silent-discard patterns.</p>
+        <p>Also add <code>no-restricted-syntax</code> to ban <code>console.error</code> in favor of the shared <code>logger</code>. Use the AST selector <code>CallExpression[callee.object.name='console'][callee.property.name='error']</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Fix ESLint violations from caughtErrors: 'all'</strong>
+        <data data-files="apps/web/src/services/auth.service.ts,apps/web/src/services/sync.service.ts,apps/web/src/services/ingress.service.ts,apps/backend/src/routes/auth.routes.ts,apps/distiller/src/index.ts"></data>
+        <p>Run <code>pnpm lint</code>, fix all violations. For catch variables that are genuinely unused (the error is expected/benign), use bare <code>catch {}</code> syntax. For errors that should be logged, capture the variable and pass it to <code>logger.error/warn</code>. For websocket cleanup patterns, use <code>void promise.catch(() =&gt; {})</code> to explicitly signal intent.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Migrate console.error to logger in web services</strong>
+        <data data-files="apps/web/src/services/auth.service.ts,apps/web/src/services/sync.service.ts,apps/web/src/services/ingress.service.ts,apps/web/src/services/storage.service.ts,apps/web/src/services/MediaService.ts"></data>
+        <p>Replace all <code>console.error</code> calls in web services with the shared <code>logger</code> utility. Add <code>lobby_id</code> and <code>user_id</code> context where available. Replace <code>.catch(() =&gt; {})</code> with <code>.catch((err) =&gt; { logger.warn('...', { error: ... }) })</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Backend SyncService Unit Tests</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create sync.service.test.ts — registerClient</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>New test file. Tests: registerClient creates SSEClient with correct fields, adds to clients Set, calls sendSyncMessage for initial sync, sets up SSE response with correct headers. Mock AutomergeService, pass mock Express Response.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Test sendSyncMessage — SSE frame format</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Test that sendSyncMessage writes <code>data: &lt;base64&gt;\n\n</code> SSE frames, loops with generateSyncMessage until null, advances per-client syncState correctly, and emits debug log when syncState changes. Mock Automerge.generateSyncMessage to return messages on call 1 and null on call 2.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Test receiveUpdate — doc update + broadcast</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Test that receiveUpdate acquires per-lobby lock, calls Automerge.receiveSyncMessage with correct client.syncState, updates activeDocs + dirtyDocs, advances client.syncState, and calls broadcast. Also test: unregistered client warning path.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Test broadcast — client isolation</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Register clients for two lobbies. Call broadcast('lobby-A'). Assert only lobby-A clients receive sendSyncMessage — lobby-B clients are untouched. Also test: empty lobby no-op.</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: Test removeClient — cleanup</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Register client, call removeClient, assert clients.size === 0, assert subsequent broadcast skips removed client.</p>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: Test getDoc — cache hit</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Call getDoc twice for same lobbyId, assert automergeService.loadSnapshot called only once (second call returns cached doc from activeDocs Map).</p>
+      </div>
+    </li>
+    <li data-task-id="2.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.7: Test lock serialization</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Fire two concurrent receiveUpdate calls. Assert they execute sequentially (spy ordering check) — second call's Automerge.receiveSyncMessage only invoked after first completes.</p>
+      </div>
+    </li>
+    <li data-task-id="2.8">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.8: Test kickUser — SSE revocation</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts"></data>
+        <p>Register client, call kickUser, assert res.write contains <code>event: revoked</code>, res.end called, client removed from Set.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Backend Sync Route Integration Tests</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create sync.routes.test.ts — GET /connect SSE setup</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.test.ts"></data>
+        <p>New test file using supertest. Test: GET /api/v1/sync/lobby/:id/connect with auth token returns SSE headers (text/event-stream, no-cache, keep-alive), calls SyncService.registerClient, and sends heartbeat ping. Mock SyncService.registerClient to return a mock client.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Test GET /connect — close cleanup</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.test.ts"></data>
+        <p>Simulate connection close (req.emit('close')). Assert SyncService.removeClient called with correct client, heartbeat interval cleared.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Test POST /sync — happy path</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.test.ts"></data>
+        <p>POST /api/v1/sync/lobby/:id/sync with auth token and <code>{ message: 'base64data' }</code>. Assert 204 status, SyncService.receiveUpdate called with decoded Uint8Array.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Test POST /sync — error paths</strong>
+        <data data-files="apps/backend/src/routes/sync.routes.test.ts"></data>
+        <p>Test: missing auth → 401, missing message body → 400, invalid base64 → 400, receiveUpdate throws → 500 with logged error.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Frontend Sync Service Test Expansion</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Fix MockEventSource — add onmessage property</strong>
+        <data data-files="apps/web/src/test/setup.ts"></data>
+        <p>Add <code>onmessage: ((ev: MessageEvent) =&gt; void) | null</code> to the MockEventSource class. Also add <code>readyState</code> property and <code>CONNECTING/OPEN/CLOSED</code> static constants. Without this, the onmessage handler in establishEventSource() cannot be tested.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Test connectWithRetry — exponential backoff</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Use <code>vi.useFakeTimers()</code>. Mock AuthService.getToken to return null on first 2 calls, then 'token' on 3rd. Assert EventSource created after ~3s (1s + 2s). Assert only 3 attempts. Also test max retries exceeded → Error thrown.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Test establishEventSource — SSE onmessage handler</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Call connect() (which calls establishEventSource). Fire onmessage with a MessageEvent containing valid base64 Automerge data. Assert receiveSyncMessage spy called with correct Uint8Array. Assert heartbeat data (': heartbeat') is filtered out.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4: Test establishEventSource — SSE onerror handler</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Fire onerror event. Assert EventSource.close() called. Assert setTimeout schedules reconnect via connect(). Use vi.useFakeTimers() to verify the delay.</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.5: Test onmessage — base64 decode and error path</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Test with invalid base64 data → assert logger.warn called (or console.error for now), no crash. Test with valid base64 → assert Uint8Array constructed correctly via atob + charCodeAt map.</p>
+      </div>
+    </li>
+    <li data-task-id="4.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.6: Test receiveSyncMessage — doc update + notify</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Spy on Automerge.receiveSyncMessage. Call receiveSyncMessage with test binary. Assert doc and syncState updated. Assert notify() invoked (verify via subscribe callback spy). Assert maybeSendSyncMessage called (no await — side effect).</p>
+      </div>
+    </li>
+    <li data-task-id="4.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.7: Test notify — subscriber invocation</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Subscribe 2 callbacks. Fire receiveSyncMessage (which calls notify internally). Assert both callbacks received the updated doc. Test unsubscribe: call the returned cleanup function, fire another sync message, assert removed callback not called.</p>
+      </div>
+    </li>
+    <li data-task-id="4.8">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.8: Test maybeSendSyncMessage — POST loop</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Mock generateSyncMessage to return 2 messages then null. Mock apiClient. Assert 2 POSTs made to correct URL with base64-encoded messages.</p>
+      </div>
+    </li>
+    <li data-task-id="4.9">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.8: Test change — local mutation + sync trigger</strong>
+        <data data-files="apps/web/src/services/sync.service.test.ts"></data>
+        <p>Call change() with a mutation function. Assert Automerge.change called. Assert notify() invoked (subscribe callback receives updated doc). Assert maybeSendSyncMessage triggered.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Frontend useLobbyStore Hook Tests</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Create useLobbyStore.test.ts — setup and initial state</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>New test file using React Testing Library's renderHook. Test that hook creates tldraw store, creates AutomergeSyncService with correct lobbyId, calls connect, and returns status: 'loading' initially.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Test subscribe callback — Automerge → tldraw bridge</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Fire the subscribe callback with a doc containing valid shape records. Assert validateBridgeState called. Assert store.mergeRemoteChanges + store.put called with cleaned records (Automerge-internal props stripped). Assert status transitions to 'ready'.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Test subscribe callback — empty whiteboard initialization</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Fire subscribe callback with doc missing whiteboard. Assert syncService.change called to initialize whiteboard. Assert early return (no store.put called). Assert status stays 'loading'.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.4: Test subscribe callback — shape repair and filtering</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Fire subscribe callback with a mix of valid and invalid shapes. Assert repairShape called for validation errors/warnings. Assert shapes that repairShape returns null for are dropped (not in recordsToPut). Assert valid repaired shapes are included.</p>
+      </div>
+    </li>
+    <li data-task-id="5.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.5: Test store listener — tldraw → Automerge bridge</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Fire the store.listen callback with a user-sourced event containing added shapes. Assert syncService.change called with mutation that adds records to doc.whiteboard.records. Assert document:document and page:page records are skipped.</p>
+      </div>
+    </li>
+    <li data-task-id="5.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.6: Test error path — connect rejection</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Mock syncService.connect to reject. Assert status transitions to 'error'. Assert logger.error called with error message and lobbyId.</p>
+      </div>
+    </li>
+    <li data-task-id="5.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.7: Test cleanup — unmount disconnects and unsubscribes</strong>
+        <data data-files="apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Render hook, then unmount. Assert syncService.disconnect called. Assert both unsubscribe functions (from syncService.subscribe and store.listen) called.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Verification</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Lint — zero violations</strong>
+        <data data-files="eslint.config.js"></data>
+        <p>Run <code>pnpm lint</code>. Must pass with zero new errors. Any pre-existing react-hooks warnings from useTranscription.ts are tracked separately.</p>
+        <code>pnpm lint</code>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2: Typecheck — zero errors</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts,apps/backend/src/routes/sync.routes.test.ts,apps/web/src/services/sync.service.test.ts,apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Run <code>pnpm typecheck</code>. Must pass with zero errors across all packages.</p>
+        <code>pnpm typecheck</code>
+      </div>
+    </li>
+    <li data-task-id="6.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.3: All tests pass — single run</strong>
+        <data data-files="apps/backend/src/services/sync.service.test.ts,apps/backend/src/routes/sync.routes.test.ts,apps/web/src/services/sync.service.test.ts,apps/web/src/hooks/tldraw/useLobbyStore.test.ts"></data>
+        <p>Run <code>pnpm test:ci</code>. All existing tests must still pass. All new tests must pass. Backend tests use DI via createApp() with mock services. Web tests use jsdom with existing mock infrastructure.</p>
+        <code>pnpm test:ci</code>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Test runner</td><td>Vitest (all packages)</td></tr>
+      <tr><td>Backend HTTP tests</td><td>Supertest + createApp() DI pattern</td></tr>
+      <tr><td>Frontend hook tests</td><td>React Testing Library renderHook</td></tr>
+      <tr><td>Frontend component tests</td><td>jsdom + vitest</td></tr>
+      <tr><td>Mocking</td><td>vi.mock / vi.fn / vi.spyOn</td></tr>
+      <tr><td>Automerge</td><td>Mocked at test boundary (vi.mock('@automerge/automerge'))</td></tr>
+      <tr><td>Linting</td><td>ESLint 9 flat config + @typescript-eslint</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm lint</code> passes with zero errors (no caughtErrors violations, no console.error)</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code> passes with zero errors</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Backend sync.service.test.ts: 8+ tests covering registerClient, receiveUpdate, broadcast, sendSyncMessage, removeClient, getDoc, lock, kickUser</span>
+      <code>pnpm --filter @caroline/backend test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Backend sync.routes.test.ts: 4+ tests covering GET /connect and POST /sync happy + error paths</span>
+      <code>pnpm --filter @caroline/backend test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Frontend sync.service.test.ts: 10+ tests covering connectWithRetry, onmessage, onerror, receiveSyncMessage, notify, maybeSendSyncMessage, change</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Frontend useLobbyStore.test.ts: 7+ tests covering subscribe callback, store listener, error path, cleanup</span>
+      <code>pnpm --filter @caroline/web test --run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>No existing tests regressed</span>
+      <code>pnpm test:ci</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.8: Critical Path Test Coverage &amp; Error Observability</span>
+</nav>
+
+</article>
+
+</body>
+</html>

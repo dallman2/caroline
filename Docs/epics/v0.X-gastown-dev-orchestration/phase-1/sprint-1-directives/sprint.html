@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Caroline-Specific Directives — Phase 1 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="1" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Caroline-Specific Directives</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 1.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Create Gas Town directive files for the Caroline rig that inject Caroline-specific context into agent sessions via <code>gt prime</code>. These directives ensure polecats and the Mayor understand Caroline's build system, conventions, architecture, and gotchas.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Without directives, Gas Town agents have no knowledge of Caroline's monorepo structure, build commands, port conventions, or critical gotchas (Automerge WASM copy step, mediasoup native deps, <code>.env</code> loading). The directives are markdown files placed in <code>~/gt/caroline/directives/</code> and are injected into agent context at session start via <code>gt prime</code>. Content should be extracted from <code>AGENTS.md</code> and focused for the agent's role — polecats need build commands and gotchas; the Mayor needs architecture, monorepo layout, and coordination context.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create <code>directives/polecat.md</code> — build commands, conventions, gotchas</li>
+      <li>Create <code>directives/mayor.md</code> — architecture, monorepo layout, phase/sprint context</li>
+      <li>Create <code>config.json</code> — rig identity, bead prefix, role agent assignments</li>
+      <li>Verify <code>gt prime</code> output includes Caroline context</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Molecule definitions (Sprint 1.2)</li>
+      <li>Role-specific agent presets (Sprint 2.0)</li>
+      <li>Modifying AGENTS.md (Sprint 3.1)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Polecat Directive</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Extract build commands</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/polecat.md"></data>
+        <p>From AGENTS.md, extract: all pnpm build commands (<code>pnpm build</code>, <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test</code>, <code>pnpm test:ci</code>), per-package filter syntax (<code>--filter @caroline/backend</code>), dev commands (<code>pnpm dev</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Extract gotchas</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/polecat.md"></data>
+        <p>Extract critical gotchas: Automerge WASM (must be in <code>apps/backend/dist/</code>, handled by <code>copy-wasm.js</code>), mediasoup (native C++, marked external in tsup, needs python3/make/g++), port standardization (4050/4060/5050), <code>.env</code> loading flow, type safety mandates (no <code>as unknown as</code>, typecheck gate).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Extract conventions</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/polecat.md"></data>
+        <p>Extract web conventions (component size &lt;150 lines, CSS modules, rem/px rules, design tokens), backend conventions (service pattern, AppError, DI testing), distiller conventions (LLM safety, novelty check), testing patterns (vitest, per-package commands, mock strategies).</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Assemble polecat.md</strong>
+        <data data-files="~/gt/caroline/directives/polecat.md"></data>
+        <p>Combine extracted content into a single markdown file. Structure: (1) Build Commands, (2) Critical Gotchas, (3) Conventions, (4) Service Architecture Summary. Keep under 200 lines — focused and scannable. Save to <code>~/gt/caroline/directives/polecat.md</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Mayor Directive</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Extract architecture overview</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/mayor.md"></data>
+        <p>From AGENTS.md Architecture section: the 4-service topology (backend/Express :4050, web/React :5050, distiller/worker loop, audio-worker/Express :4060), data flow (speech → WebRTC → AssemblyAI → Redis → Distiller → Automerge → tldraw), design principles (edge-cloud symbiosis, BYOK, agent-first, CRDT state).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Extract monorepo layout</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/mayor.md"></data>
+        <p>7 workspace packages: apps/ (backend, web, distiller, audio-worker, ascent), packages/ (shared, testing). Package dependencies, build order, shared types location.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Extract coordination context</strong>
+        <data data-files="AGENTS.md, ~/gt/caroline/directives/mayor.md"></data>
+        <p>Subagent roles: automerge-specialist, docs-researcher, k8s-infra-sync, observability-auditor, type-safety-auditor, testing-substrate-builder, docs-manager. These map to polecat presets (Sprint 2.0). Infrastructure dependencies: Postgres, Redis, Docker Compose projects (dev/obs/app).</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Assemble mayor.md</strong>
+        <data data-files="~/gt/caroline/directives/mayor.md"></data>
+        <p>Combine into a single markdown file. Structure: (1) Service Architecture, (2) Monorepo Layout, (3) Infrastructure &amp; Ports, (4) Subagent Role Map, (5) Sprint/Phase Planning Conventions. Save to <code>~/gt/caroline/directives/mayor.md</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Rig Configuration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create rig config.json</strong>
+        <data data-files="~/gt/caroline/config.json"></data>
+        <p>Define rig identity, bead prefix (e.g., <code>caro-*</code>), and initial role agent assignments. Format matches Gas Town's rig settings schema.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Test gt prime output</strong>
+        <p>Run <code>gt prime</code> for a polecat context. Verify the output includes: build commands (<code>pnpm build</code>, <code>pnpm lint</code>), Automerge WASM gotcha, mediasoup native deps note, port standardization table.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Test polecat context completeness</strong>
+        <p>Sling a bead asking "what does pnpm build do?" and verify the polecat can answer based on the directive context injected by <code>gt prime</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Directive format</td><td>Markdown (.md) — Gas Town's hooks/prime format</td></tr>
+      <tr><td>Rig config</td><td>JSON — Gas Town rig settings schema</td></tr>
+      <tr><td>Source of truth</td><td>AGENTS.md (extracts, not duplicate)</td></tr>
+      <tr><td>Injection mechanism</td><td>gt prime (context injection at session start)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>polecat.md</code> exists and contains build commands, gotchas, conventions</span><code>wc -l ~/gt/caroline/directives/polecat.md</code></li>
+    <li><input type="checkbox"><span><code>mayor.md</code> exists and contains architecture, monorepo layout, subagent map</span><code>wc -l ~/gt/caroline/directives/mayor.md</code></li>
+    <li><input type="checkbox"><span><code>config.json</code> defines rig identity and bead prefix</span><code>cat ~/gt/caroline/config.json | python3 -m json.tool</code></li>
+    <li><input type="checkbox"><span><code>gt prime</code> injects Caroline-specific context</span></li>
+    <li><input type="checkbox"><span>Polecat can answer build-system questions using directive context</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Caroline-Specific Directives</span>
+</nav>
+
+</article>
+
+</body>
+</html>

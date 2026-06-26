@@ -5,6 +5,7 @@ import { AutomergeService } from '../services/automerge.service';
 import { SyncService } from '../services/sync.service';
 import { LobbyRepository } from '../db/lobby.repository';
 import { createAuthMiddleware } from '../middleware/auth.middleware';
+import { createLobbyMembershipMiddleware } from '../middleware/lobby-membership';
 import { logger } from '@caroline/shared';
 
 export function createLobbyRouter(
@@ -16,6 +17,7 @@ export function createLobbyRouter(
 ) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(authService);
+  const requireMembership = createLobbyMembershipMiddleware(lobbyRepository);
 
   /**
    * List: Get all lobbies for the current user.
@@ -42,6 +44,9 @@ export function createLobbyRouter(
         name: name || 'New Whiteboard',
         creatorId: userId
       });
+      await redisService.registerActiveLobby(lobby.id);
+      await redisService.createConsumerGroup(lobby.id);
+      logger.info('Created lobby', { lobbyId: lobby.id, userId, name });
       res.status(201).json(lobby);
     } catch (error) {
       logger.error('Failed to create lobby', { error: error as Error, userId: req.user?.id });
@@ -52,7 +57,7 @@ export function createLobbyRouter(
   /**
    * Ingress: Append metadata to the ambient buffer (Redis Stream).
    */
-  router.post('/:id/stream', authMiddleware, async (req, res) => {
+  router.post('/:id/stream', authMiddleware, requireMembership, async (req, res) => {
     const { id } = req.params;
     const metadata = req.body;
 
@@ -80,7 +85,7 @@ export function createLobbyRouter(
   /**
    * Egress: Retrieve a sliding window of the transcript for the Distiller.
    */
-  router.get('/:id/buffer', authMiddleware, async (req, res) => {
+  router.get('/:id/buffer', authMiddleware, requireMembership, async (req, res) => {
     const { id } = req.params;
     const windowMs = parseInt(req.query['windowMs'] as string) || 5 * 60 * 1000;
 
@@ -108,7 +113,7 @@ export function createLobbyRouter(
   /**
    * Egress: Fetch high-speed binary snapshot to bootstrap the state.
    */
-  router.get('/:id/snapshot', authMiddleware, async (req, res) => {
+  router.get('/:id/snapshot', authMiddleware, requireMembership, async (req, res) => {
     const { id } = req.params;
     if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
 
@@ -136,7 +141,7 @@ export function createLobbyRouter(
   /**
    * Invite Logic: Generate a single-use, 24-hour invite token.
    */
-  router.post('/:id/invite', authMiddleware, async (req, res) => {
+  router.post('/:id/invite', authMiddleware, requireMembership, async (req, res) => {
     const { id } = req.params;
     if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
     try {
@@ -164,9 +169,25 @@ export function createLobbyRouter(
   });
 
   /**
+   * Join without token: Add the authenticated user as a member of the lobby.
+   */
+  router.post('/:id/join', authMiddleware, async (req, res) => {
+    const { id } = req.params;
+    if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
+    try {
+      const userId = req.user!.id;
+      await lobbyRepository.addMember(id, userId);
+      res.json({ status: 'joined', lobbyId: id });
+    } catch (error) {
+      logger.error('Failed to join lobby', { error: error as Error, lobbyId: id, userId: req.user?.id });
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  /**
    * Delete: Remove an entire lobby (creator only).
    */
-  router.delete('/:id', authMiddleware, async (req, res) => {
+  router.delete('/:id', authMiddleware, requireMembership, async (req, res) => {
     const { id } = req.params;
     if (!id) return res.status(400).json({ error: 'Missing lobby ID' });
 
@@ -179,6 +200,7 @@ export function createLobbyRouter(
       }
 
       await lobbyRepository.delete(id);
+      await redisService.deleteLobbyKeys(id);
       logger.info('Deleted lobby', { lobbyId: id, userId });
       res.status(204).end();
     } catch (error) {
@@ -190,7 +212,7 @@ export function createLobbyRouter(
   /**
    * Revocation: Remove a member and drop their active connections.
    */
-  router.delete('/:id/member/:userId', authMiddleware, async (req, res) => {
+  router.delete('/:id/member/:userId', authMiddleware, requireMembership, async (req, res) => {
     const { id, userId } = req.params;
     if (!id || !userId) return res.status(400).json({ error: 'Missing parameters' });
     try {

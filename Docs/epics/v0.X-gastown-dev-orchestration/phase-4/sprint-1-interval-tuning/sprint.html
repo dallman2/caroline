@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Interval Tuning — Phase 4 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="4" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Interval Tuning &amp; Lifecycle</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 4.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Reduce the frequency of scheduled patrol and lifecycle jobs across the town. Increase refinery poll interval from 30s to 5 minutes. Loosen lifecycle maintenance intervals (doctor, backup) so they don't burn tokens on a personal project with low churn. Integrate the estop/thaw workflow for zero-cost overnight pauses.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Even with v4-flash models, frequency is the multiplier. The refinery polls every 30 seconds — 2,880 cycles per day per rig. At 5 minutes that drops to 288 cycles (90% reduction). The lifecycle patrols (doctor every 5 minutes, backup every 15 minutes) also add unnecessary overhead for a single-machine setup. These intervals are appropriate for production multi-rig towns but excessive for a personal project. The estop command (SIGTSTP) provides a zero-cost freeze for overnight or extended idle periods, preserving agent context without token burn.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Set refinery <code>poll_interval</code> to 5 minutes (was 30s)</li>
+      <li>Set lifecycle <code>doctor.interval</code> to 30 minutes (was 5m)</li>
+      <li>Set lifecycle <code>backup.interval</code> to 6 hours (was 15m)</li>
+      <li>Disable lifecycle <code>compactor</code> (low churn on personal machine)</li>
+      <li>Add estop/thaw commands to daily workflow</li>
+      <li>Add estop alias to ~/.zshrc</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Modifying patrol formula TOML directly (Witness/Deacon intervals are formula-level)</li>
+      <li>Custom formula overlays for patrol behavior</li>
+      <li>SIGSTOP-based cron scheduling for the daemon</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Refinery Tuning</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Increase refinery poll interval for caroline</strong>
+        <p><code>gt rig settings set caroline merge_queue.poll_interval "5m"</code>. Verify with <code>gt rig settings show caroline</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Set poll interval for ai_job_search rig</strong>
+        <p><code>gt rig settings set ai_job_search merge_queue.poll_interval "5m"</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Lifecycle Maintenance Tuning</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Loosen doctor interval</strong>
+        <p><code>gt config set lifecycle.doctor.interval "30m"</code>. Dolt health checks don't need to run every 5 minutes on a single-machine setup.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Loosen backup interval</strong>
+        <p><code>gt config set lifecycle.backup.interval "6h"</code>. JSONL and Dolt backups every 15 minutes is excessive for low-churn personal use.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Disable compactor</strong>
+        <p><code>gt config set lifecycle.compactor.enabled false</code>. Wisp commit compaction is unnecessary with low daily bead volume.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Disable reaper</strong>
+        <p><code>gt config set lifecycle.reaper.enabled false</code>. Wisp cleanup can be done manually or deferred until bead count grows.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Estop Workflow Integration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add estop alias to shell</strong>
+        <data data-files="~/.zshrc"></data>
+        <p><code>alias gtestop='cd ~/gt &amp;&amp; GIT_USER=dallman2 GIT_EMAIL=daniel.allman@capx.io gt estop -r "manual pause"'</code> and <code>gtthaw</code> alias.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update gtup script with estop reminder</strong>
+        <data data-files="~/gt/gtup.sh"></data>
+        <p>Add estop instructions to the startup script output so it's visible every time you start working.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Refinery interval</td><td><code>merge_queue.poll_interval</code> rig setting</td></tr>
+      <tr><td>Lifecycle intervals</td><td><code>gt config set lifecycle.*</code> town settings</td></tr>
+      <tr><td>Agent freeze</td><td><code>gt estop</code> (SIGTSTP) + <code>gt thaw</code></td></tr>
+      <tr><td>Shell aliases</td><td><code>~/.zshrc</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Refinery poll_interval shows 5m in caroline rig settings</span><code>gt rig settings show caroline | grep poll</code></li>
+    <li><input type="checkbox"><span>Lifecycle intervals verified via <code>gt config get</code></span></li>
+    <li><input type="checkbox"><span>Compactor and reaper disabled</span><code>gt config get lifecycle.compactor.enabled</code></li>
+    <li><input type="checkbox"><span><code>gtestop</code> freezes agents, <code>gt status</code> shows estop state</span></li>
+    <li><input type="checkbox"><span>Agents resume after <code>gtthaw</code> without loss of state</span></li>
+    <li><input type="checkbox"><span>Startup script shows estop reminders</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 4</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Interval Tuning &amp; Lifecycle</span>
+</nav>
+
+</article>
+
+</body>
+</html>

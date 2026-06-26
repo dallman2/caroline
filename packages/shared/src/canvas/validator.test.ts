@@ -108,6 +108,49 @@ describe('validateBridgeState', () => {
     expect(result.errors.some((e) => e.code === 'ORPHANED_BINDING_START')).toBe(true);
   });
 
+  it('detects orphaned end binding', () => {
+    const records = {
+      'shape:1': makeShape({
+        id: 'shape:1',
+        type: 'arrow',
+        props: { endType: 'binding', endBoundShapeId: undefined as unknown as string },
+      }),
+    };
+    const result = validateBridgeState(records);
+    expect(result.errors.some((e) => e.code === 'ORPHANED_BINDING_END')).toBe(true);
+  });
+
+  it('accepts valid arrow with both bindings present', () => {
+    const records = {
+      'shape:arrow1': makeShape({
+        id: 'shape:arrow1',
+        type: 'arrow',
+        props: {
+          startType: 'binding',
+          startBoundShapeId: 'shape:A',
+          endType: 'binding',
+          endBoundShapeId: 'shape:B',
+        },
+      }),
+    };
+    const result = validateBridgeState(records);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  it('accepts valid arrow with no bindings (plain arrow)', () => {
+    const records = {
+      'shape:arrow1': makeShape({
+        id: 'shape:arrow1',
+        type: 'arrow',
+        props: { startType: 'none', endType: 'none' },
+      }),
+    };
+    const result = validateBridgeState(records);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+
   it('detects unknown shape types', () => {
     const records = {
       'shape:1': makeShape({ id: 'shape:1', type: 'unknown_type' }),

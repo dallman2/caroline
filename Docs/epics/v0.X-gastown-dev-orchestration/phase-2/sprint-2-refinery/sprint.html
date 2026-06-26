@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Refinery Merge Queue — Phase 2 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="2" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Refinery Merge Queue</h1>
+  <div class="meta">
+    <span>Phase: 2</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 2.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Configure Gas Town's refinery as a Bors-style bisecting merge queue for the Caroline rig. Wire Caroline's validation molecules as refinery gates, replacing the manual "run tsc, vitest, and eslint manually" mandate. This delivers Caroline's first-ever automated CI pipeline.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Caroline's AGENTS.md explicitly states: <em>"No CI/CD, no pre-commit hooks. There is no <code>.github/</code>, no Husky, no Lefthook. You must run <code>tsc</code>, <code>vitest</code>, and <code>eslint</code> manually."</em> The refinery replaces this entirely. When a polecat completes a bead and runs <code>gt done</code>, the refinery batches the MR with other pending MRs, rebases them as a stack on main, runs validation gates on the tip, and if green fast-forwards all MRs. If red, it binary-bisects to isolate the failing MR. This is the same Bors algorithm used by Rust, Nix, and other large projects — battle-tested and reliable.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Configure refinery gates: Gate 1 = validate molecule (lint + typecheck), Gate 2 = test molecule (test:ci)</li>
+      <li>Target <code>main</code> branch; max batch size 4 MRs</li>
+      <li>Test happy path: polecat completes bead → <code>gt done</code> → refinery batches → gates pass → fast-forward merge</li>
+      <li>Test bisect path: inject a failing test → refinery bisects → isolates bad bead → merges good ones</li>
+      <li>Verify refinery status visible in dashboard and <code>gt feed</code></li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Branch protection / required checks on GitHub</li>
+      <li>Non-main branch refinery (expand after stability proven)</li>
+      <li>Custom gate plugins beyond Gas Town's built-in gate system</li>
+      <li>Pre-verification (Phase 3 of refinery implementation — blocked upstream)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Refinery Configuration</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Configure refinery gates</strong>
+        <data data-files="~/gt/caroline/settings/config.json"></data>
+        <p>Define two gates: <strong>Gate 1</strong> — runs <code>validate</code> molecule (<code>pnpm lint &amp;&amp; pnpm typecheck</code>). <strong>Gate 2</strong> — runs <code>test</code> molecule (<code>pnpm test:ci</code>). Gates run in parallel (Phase 1 of refinery implementation). Both must pass for merge.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Set batch parameters</strong>
+        <data data-files="~/gt/caroline/settings/config.json"></data>
+        <p>Max batch size: 4 MRs. Target branch: <code>main</code>. This conservative start ensures the bisect algorithm has manageable search space.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Happy Path Test</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create a valid bead</strong>
+        <p>Create a bead with a trivial change (e.g., fix a typo in a comment). The polecat should create a branch, make the change, commit, and run <code>gt done</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify refinery processing</strong>
+        <p>The refinery picks up the MR, runs Gate 1 (lint+typecheck) and Gate 2 (test:ci) in parallel. Both pass. Refinery fast-forward merges the MR to main. Verify in <code>git log main</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Bisect Path Test</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create a failing bead</strong>
+        <p>Create a bead that introduces a type error (breaks <code>pnpm typecheck</code>). Sling and complete with <code>gt done</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify bisect isolation</strong>
+        <p>The refinery batches this MR with other passing MRs. Gate 1 or 2 fails on the stack tip. Refinery binary-bisects: tests midpoint, narrows down to the failing bead, merges only the passing MRs. The failing bead is flagged in dashboard. Verify good MRs are on main, bad MR is not.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Verify bugfix flow</strong>
+        <p>Fix the type error in a new bead. Sling and <code>gt done</code>. Refinery should now process the fix bead and merge it if gates pass.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Multi-Bead Batch Test</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Batch test</strong>
+        <p>Sling 3 beads simultaneously with independent changes (different files, no conflicts). All complete with <code>gt done</code>. Refinery batches all 3, rebases as stack, runs gates on tip. All pass → all merged. Verify in <code>git log main</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Dashboard Visibility</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Verify refinery visibility</strong>
+        <p>Refinery queue status (waiting/in-progress/passed/failed) visible in <code>gt feed</code> TUI and the web dashboard at <code>:8080</code>. Gate results (pass/fail + timing) visible per MR.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Merge queue</td><td>Gas Town refinery — Bors-style batch-then-bisect</td></tr>
+      <tr><td>Gate execution</td><td>Gas Town molecule system (validate.toml, test.toml)</td></tr>
+      <tr><td>Branch strategy</td><td>Rebase stack on main → test tip → fast-forward or bisect</td></tr>
+      <tr><td>Notification</td><td>Gas Town mail system (<code>gt mail</code>) — refinery status to agents</td></tr>
+      <tr><td>Visibility</td><td><code>gt feed</code> TUI + :8080 web dashboard</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Refinery runs Gate 1 (lint+typecheck) and Gate 2 (test:ci) on MR batches</span></li>
+    <li><input type="checkbox"><span>Happy path: all-gates-green batch merges to main</span></li>
+    <li><input type="checkbox"><span>Bisect path: failing MR is isolated and good MRs still merge</span></li>
+    <li><input type="checkbox"><span>Multi-bead batch (3 simultaneous beads) processes correctly</span></li>
+    <li><input type="checkbox"><span>Fixed failing bead re-enters queue and passes gates</span></li>
+    <li><input type="checkbox"><span>Refinery queue status visible in <code>gt feed</code> and dashboard</span></li>
+    <li><input type="checkbox"><span><code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code> all pass on main after refinery merge</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Refinery Merge Queue</span>
+</nav>
+
+</article>
+
+</body>
+</html>

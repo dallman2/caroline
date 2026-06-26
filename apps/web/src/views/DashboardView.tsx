@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax */
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -51,6 +52,9 @@ export const DashboardView: React.FC = () => {
     },
     deleteLobby: async (id: string) => {
       return AuthService.deleteLobby(id);
+    },
+    joinLobby: async (id: string) => {
+      return AuthService.joinLobby(id);
     },
   });
 

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Persistent Docker Environment — Phase 0 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="0" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Persistent Docker Environment</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Sprint 0.0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Containerize the Gas Town daemon in a Docker environment so it persists across terminal closes and reboots. Build the Gas Town Docker image locally and create a standalone <code>docker-compose.gastown.yml</code> at <code>~/gt/</code>.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Gas Town's daemon, Dolt SQL server, and agents need to run persistently — not just when a terminal is open. The Docker container wraps everything with <code>sleep infinity</code> as entrypoint, accessed via <code>docker compose exec</code>. The container must include Node.js 22, pnpm, and C++ build toolchain (python3, make, g++) so polecats can run Caroline's build pipeline (which requires mediasoup native compilation). Critically, Dolt data must live on a named Docker volume — macOS VirtioFS bind mounts cause journal corruption.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Clone Gas Town repository, check out latest stable tag</li>
+      <li>Build base Docker image from Gas Town's Dockerfile</li>
+      <li>Create extended Dockerfile at <code>~/gt/Dockerfile</code> with Node.js 22 + pnpm + build-essential</li>
+      <li>Create <code>~/gt/docker-compose.gastown.yml</code> with named Dolt volume</li>
+      <li>Mount <code>~/gt/</code> as bind mount (for rig repos) and <code>dolt-data</code> as named volume</li>
+      <li>Configure env vars: GIT_USER, GIT_EMAIL, IS_SANDBOX</li>
+      <li>Verify container starts, dashboard accessible, Dolt data survives restart cycle</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>CI/CD pipeline for Docker image</li>
+      <li>Docker image registry push</li>
+      <li>Integration with Caroline's docker-compose files (Gas Town is standalone)</li>
+      <li>Multi-container orchestration (single container with tmux + Dolt is sufficient)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Build Base Image</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Clone and checkout</strong>
+        <p><code>git clone https://github.com/gastownhall/gastown.git /tmp/gastown-src &amp;&amp; cd /tmp/gastown-src &amp;&amp; git checkout &lt;latest-stable-tag&gt;</code></p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Build base image</strong>
+        <data data-files="/tmp/gastown-src/Dockerfile"></data>
+        <p><code>docker build -t gas-town-base /tmp/gastown-src</code>. Verify image builds without error. The Dockerfile installs Go 1.25.8, Dolt 2.0.7, tmux, and builds the <code>gt</code> binary from source inside the container.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Extended Dockerfile</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create extended Dockerfile</strong>
+        <data data-files="~/gt/Dockerfile"></data>
+        <p>Create <code>~/gt/Dockerfile</code> that extends the base image with Node.js 22 (via nodesource), pnpm (via corepack), and C++ build toolchain (python3, make, g++). These are required for Caroline's mediasoup/opus native modules.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Build extended image</strong>
+        <p><code>docker compose -f ~/gt/docker-compose.gastown.yml build</code>. Verify the image includes <code>node</code>, <code>pnpm</code>, and <code>g++</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Compose Configuration</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create docker-compose.gastown.yml</strong>
+        <data data-files="~/gt/docker-compose.gastown.yml"></data>
+        <p>Define single service <code>gastown</code> with: named volume <code>dolt-data:/gt/.dolt-data</code> (critical), bind mount <code>~/gt:/gt</code>, port <code>8080:8080</code>, env vars <code>GIT_USER</code>/<code>GIT_EMAIL</code>/<code>IS_SANDBOX=1</code>, security opts (no-new-privileges, cap drop ALL, minimal cap add), init: true.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Start container</strong>
+        <p><code>docker compose -f ~/gt/docker-compose.gastown.yml up -d</code>. Verify container is running with <code>docker ps</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Dashboard accessibility</strong>
+        <p><code>curl http://localhost:8080</code> returns HTML. Or open browser at <code>http://localhost:8080</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Enter container</strong>
+        <p><code>docker compose -f ~/gt/docker-compose.gastown.yml exec gastown zsh</code>. Verify shell works, <code>gt doctor</code> returns green inside the container.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Daemon start inside container</strong>
+        <p>Inside the container: <code>gt up</code> starts the daemon and Dolt. Verify <code>gt feed</code> shows daemon running.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.4: Persistence test</strong>
+        <p><code>docker compose -f ~/gt/docker-compose.gastown.yml down &amp;&amp; docker compose -f ~/gt/docker-compose.gastown.yml up -d</code>. Enter container, verify Dolt data intact, daemon restarts cleanly.</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.5: Node.js/pnpm toolchain test</strong>
+        <p>Inside the container: <code>node --version</code> (v22+), <code>pnpm --version</code>, <code>g++ --version</code>. Verify all available.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Container runtime</td><td>Docker Engine + Docker Compose</td></tr>
+      <tr><td>Base image</td><td>Gas Town Dockerfile (ubuntu/debian base)</td></tr>
+      <tr><td>Additional deps</td><td>Node.js 22, pnpm, build-essential (python3, make, g++)</td></tr>
+      <tr><td>Entrypoint</td><td>tini → sleep infinity (interactive access via exec)</td></tr>
+      <tr><td>Volumes</td><td>Named: dolt-data (ext4), Agent: agent-home, Bind: ~/gt</td></tr>
+      <tr><td>Security</td><td>no-new-privileges, cap-drop ALL, minimal cap-add set</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Docker image builds without errors</span><code>docker compose -f ~/gt/docker-compose.gastown.yml build</code></li>
+    <li><input type="checkbox"><span>Container starts and stays running</span><code>docker compose -f ~/gt/docker-compose.gastown.yml up -d &amp;&amp; docker ps | grep gastown</code></li>
+    <li><input type="checkbox"><span>Dashboard accessible on :8080</span><code>curl -s http://localhost:8080 | head -5</code></li>
+    <li><input type="checkbox"><span><code>gt doctor</code> green inside container</span><code>docker compose -f ~/gt/docker-compose.gastown.yml exec gastown gt doctor</code></li>
+    <li><input type="checkbox"><span>Dolt data persists across container restart</span></li>
+    <li><input type="checkbox"><span>Node.js 22 and pnpm available in container</span><code>docker compose ... exec gastown node --version &amp;&amp; pnpm --version</code></li>
+    <li><input type="checkbox"><span>C++ toolchain available (g++)</span><code>docker compose ... exec gastown g++ --version</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Persistent Docker Environment</span>
+</nav>
+
+</article>
+
+</body>
+</html>

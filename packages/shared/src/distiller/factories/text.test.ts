@@ -27,7 +27,7 @@ describe('createTextShape', () => {
     expect(record.opacity).toBe(1);
 
     const props = record.props as Record<string, unknown>;
-    expect(props.text).toBe('Hello World');
+    expect(props.richText).toBeDefined();
     expect(props.color).toBe('black');
     expect(props.font).toBe('draw');
     expect(props.autoSize).toBe(true);

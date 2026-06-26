@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Caroline Molecule Definitions — Phase 1 — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-gastown-dev-orchestration" data-phase="1" data-sprint="2" data-status="completed">
+
+<header>
+  <h1>Sprint 2: Caroline Molecule Definitions</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Sprint 1.1</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Define TOML molecule formulas that wrap Caroline's <code>pnpm</code> dev workflows. These molecules replace manual command execution — polecats run through formula steps with optional parameterization (e.g., targeting a specific package).</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Caroline's dev workflow is entirely manual: <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code>, <code>pnpm build</code>. Molecules codify these as repeatable, trackable workflows that Gas Town agents can execute and the refinery can use as validation gates. Lightweight workflows (validate, test) use <code>pour = false</code> (inline steps, no checkpointing). Expensive workflows (deploy) use <code>pour = true</code> (poured into sub-wisps with checkpoint recovery). Formulas live at <code>~/gt/formula-overlays/caroline/</code>.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><code>validate.toml</code> — lint + typecheck safety gate</li>
+      <li><code>test.toml</code> — full test suite, parameterized for single-package</li>
+      <li><code>build.toml</code> — full build pipeline</li>
+      <li><code>dev-up.toml</code> — start dev infrastructure + all services</li>
+      <li><code>docs-check.toml</code> — validate docs, generate index, check drift</li>
+      <li><code>deploy-app.toml</code> — application stack deploy (poured)</li>
+      <li><code>deploy-obs.toml</code> — observability stack deploy</li>
+      <li>Verify: <code>bd cook validate &amp;&amp; bd mol pour validate</code> materializes and a polecat executes all steps</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Custom Go-based molecule plugins (TOML formulas are sufficient)</li>
+      <li>Formulas for distiller-specific workflows (run as part of test/build)</li>
+      <li>Formulas for k8s deployment (not needed yet)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Safety Gate Molecules</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Create validate.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/validate.toml"></data>
+        <p>Formula: <code>validate</code>. Steps: (1) <code>pnpm lint</code>, (2) <code>pnpm typecheck</code> (depends on step 1). <code>pour = false</code> — cheap, runs on every commit. This is the primary pre-merge gate.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Test Molecules</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create test.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/test.toml"></data>
+        <p>Formula: <code>test</code>. Steps: (1) <code>pnpm test:ci</code> (all packages). Parameterized via <code>--var package=&lt;name&gt;</code> for single-package runs, which switches to <code>pnpm --filter @caroline/&lt;pkg&gt; test --run</code>. <code>pour = false</code> — lightweight.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Build Molecule</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Create build.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/build.toml"></data>
+        <p>Formula: <code>build</code>. Steps: (1) <code>pnpm build</code> (which internally runs lint → typecheck → build all packages). <code>pour = false</code>. Includes verify step: check that <code>apps/backend/dist/automerge_wasm_bg.wasm</code> exists (the Automerge WASM copy step).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Dev Infrastructure Molecules</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Create dev-up.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/dev-up.toml"></data>
+        <p>Formula: <code>dev-up</code>. Steps: (1) <code>docker compose -f docker-compose.dev.yml up -d</code> (Postgres + Redis), (2) verify Postgres on :5432, (3) verify Redis on :6379, (4) <code>pnpm dev</code> (all services in parallel). <code>pour = false</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Doc Toolchain Molecules</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Create docs-check.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/docs-check.toml"></data>
+        <p>Formula: <code>docs-check</code>. Steps: (1) <code>node Docs/scripts/validate-docs.mjs</code>, (2) <code>node Docs/scripts/generate-index.mjs</code> (depends on step 1), (3) <code>node Docs/scripts/check-doc-drift.mjs</code> (depends on step 2). <code>pour = false</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Deployment Molecules (Poured)</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Create deploy-app.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/deploy-app.toml"></data>
+        <p>Formula: <code>deploy-app</code>. <code>pour = true</code> — checkpointed for expensive deploy. Steps: (1) <code>pnpm build</code>, (2) <code>docker compose build</code>, (3) <code>docker compose up -d</code>, (4) health check on :4050. Poured so if step 3 fails, the factory state hasn't been burned.</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2: Create deploy-obs.toml</strong>
+        <data data-files="~/gt/formula-overlays/caroline/deploy-obs.toml"></data>
+        <p>Formula: <code>deploy-obs</code>. Steps: (1) <code>docker compose -f docker-compose.obs.yml up -d</code>, (2) verify Grafana on :3051. <code>pour = false</code> — cheap, rarely changes.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>7. Verification</h3>
+  <ol>
+    <li data-task-id="7.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.1: Cook and pour validate</strong>
+        <p><code>bd cook validate &amp;&amp; bd mol pour validate</code>. Verify the molecule materializes and a polecat can execute all steps. Check gate results.</p>
+      </div>
+    </li>
+    <li data-task-id="7.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.2: Test parameterized test molecule</strong>
+        <p><code>bd cook test &amp;&amp; bd mol pour test --var package=backend</code>. Verify it runs only backend tests.</p>
+      </div>
+    </li>
+    <li data-task-id="7.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 7.3: Test deploy-app molecule (poured)</strong>
+        <p><code>bd cook deploy-app &amp;&amp; bd mol pour deploy-app</code>. Verify that sub-wisps are created for each step, and checkpoint recovery works if a step fails.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Formula format</td><td>TOML — Gas Town molecule definitions</td></tr>
+      <tr><td>Workflow CLI</td><td><code>bd</code> (beads CLI) — <code>cook</code>, <code>mol pour</code>, <code>mol attach</code></td></tr>
+      <tr><td>Execution model</td><td>Root-only wisps (<code>pour = false</code>) vs. poured wisps (<code>pour = true</code>)</td></tr>
+      <tr><td>Parameterization</td><td><code>--var key=value</code> at pour time</td></tr>
+      <tr><td>Location</td><td><code>~/gt/formula-overlays/caroline/</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>All 7 TOML files exist at <code>~/gt/formula-overlays/caroline/</code></span><code>ls ~/gt/formula-overlays/caroline/*.toml</code></li>
+    <li><input type="checkbox"><span><code>validate</code> molecule executes lint + typecheck and reports results</span></li>
+    <li><input type="checkbox"><span><code>test</code> molecule runs full suite; parameterized variant targets single package</span></li>
+    <li><input type="checkbox"><span><code>build</code> molecule completes and verifies WASM file exists</span></li>
+    <li><input type="checkbox"><span><code>dev-up</code> molecule starts dev infra and all services</span></li>
+    <li><input type="checkbox"><span><code>docs-check</code> molecule runs validate-docs → generate-index → check-doc-drift</span></li>
+    <li><input type="checkbox"><span><code>deploy-app</code> poured molecule creates sub-wisps for each deploy step</span></li>
+    <li><input type="checkbox"><span><code>deploy-obs</code> molecule starts observability stack</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Caroline Molecule Definitions</span>
+</nav>
+
+</article>
+
+</body>
+</html>

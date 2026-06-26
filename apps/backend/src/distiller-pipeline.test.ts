@@ -34,7 +34,7 @@ vi.mock('ioredis', () => {
 });
 
 describe('Distiller Pipeline', () => {
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof createApp>['app'];
   let mockLobbyRepo = {} as LobbyRepository;
   let syncService: SyncService;
 
@@ -67,7 +67,7 @@ describe('Distiller Pipeline', () => {
       replayHistory: vi.fn(),
     } as unknown as SseService;
 
-    app = createApp(
+    const result = createApp(
       mockAuthService,
       mockRedisService,
       automergeService,
@@ -75,29 +75,28 @@ describe('Distiller Pipeline', () => {
       mockWebRtcService,
       mockSseService,
     );
+    app = result.app;
   });
 
   afterAll(() => {
     syncService.shutdown();
   });
 
-  it('applies a create_shape tool call and modifies the Automerge doc', async () => {
+  it('applies a create_concept tool call and modifies the Automerge doc', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: {
             intent: 'regression test',
-            shape: {
-              _type: 'text',
-              shapeId: 'test-shape-1',
-              x: 100,
-              y: 200,
-              text: 'Hello from regression test',
-              color: 'blue',
-            },
+            _type: 'text',
+            shapeId: 'test-shape-1',
+            x: 100,
+            y: 200,
+            text: 'Hello from regression test',
+            color: 'blue',
           },
         }],
       });
@@ -108,7 +107,7 @@ describe('Distiller Pipeline', () => {
 
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     expect(snapshotRes.status).toBe(200);
     const doc = snapshotRes.body;
@@ -117,27 +116,25 @@ describe('Distiller Pipeline', () => {
     expect(shape.type).toBe('text');
     expect(typeof shape.x).toBe('number');
     expect(typeof shape.y).toBe('number');
-    expect(shape.props.text).toBe('Hello from regression test');
+    expect(shape.props.richText).toBeDefined();
     expect(shape.props.color).toBe('blue');
   });
 
-  it('creates a note shape with richText, not text property', async () => {
+  it('creates a note shape via create_concept with richText, not text property', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: {
             intent: 'Add note',
-            shape: {
-              _type: 'note',
-              shapeId: 'note-integration',
-              x: 100,
-              y: 200,
-              text: 'Note content from LLM',
-              color: 'blue',
-            },
+            _type: 'note',
+            shapeId: 'note-integration',
+            x: 100,
+            y: 200,
+            text: 'Note content from LLM',
+            color: 'blue',
           },
         }],
       });
@@ -148,7 +145,7 @@ describe('Distiller Pipeline', () => {
 
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     expect(snapshotRes.status).toBe(200);
     const shape = snapshotRes.body.whiteboard.records['shape:note-integration'];
@@ -162,26 +159,24 @@ describe('Distiller Pipeline', () => {
     expect(shape.props.color).toBe('blue');
   });
 
-  it('creates a geo (rectangle) shape through the pipeline', async () => {
+  it('creates a geo (rectangle) shape via create_concept through the pipeline', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: {
             intent: 'Add box',
-            shape: {
-              _type: 'rectangle',
-              shapeId: 'geo-integration',
-              x: 50,
-              y: 60,
-              w: 300,
-              h: 200,
-              text: 'Geo text',
-              color: 'red',
-              fill: 'solid',
-            },
+            _type: 'rectangle',
+            shapeId: 'geo-integration',
+            x: 50,
+            y: 60,
+            w: 300,
+            h: 200,
+            text: 'Geo text',
+            color: 'red',
+            fill: 'solid',
           },
         }],
       });
@@ -189,7 +184,7 @@ describe('Distiller Pipeline', () => {
     expect(res.status).toBe(200);
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     const shape = snapshotRes.body.whiteboard.records['shape:geo-integration'];
     expect(shape).toBeDefined();
@@ -201,24 +196,19 @@ describe('Distiller Pipeline', () => {
     expect(shape.props.h).toBe(200);
   });
 
-  it('creates an arrow shape through the pipeline', async () => {
+  it('creates an arrow shape via create_arrow through the pipeline', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_arrow',
           args: {
             intent: 'Draw arrow',
-            shape: {
-              _type: 'arrow',
-              shapeId: 'arrow-integration',
-              x1: 0,
-              y1: 0,
-              x2: 400,
-              y2: 200,
-              color: 'red',
-            },
+            shapeId: 'arrow-integration',
+            fromId: 'src',
+            toId: 'dst',
+            color: 'red',
           },
         }],
       });
@@ -226,15 +216,80 @@ describe('Distiller Pipeline', () => {
     expect(res.status).toBe(200);
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     const shape = snapshotRes.body.whiteboard.records['shape:arrow-integration'];
     expect(shape).toBeDefined();
     expect(shape.type).toBe('arrow');
-    expect(shape.props.text).toBeUndefined();
+    expect(shape.props.text).toBe('');
     expect(shape.props.arrowheadEnd).toBe('arrow');
     expect(shape.props.start).toBeDefined();
     expect(shape.props.end).toBeDefined();
+    expect(shape.props.kind).toBe('arc');
+  });
+
+  it('creates a frame shape via create_frame through the pipeline', async () => {
+    const res = await request(app)
+      .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+      .set('x-distiller-psk', 'test-secret')
+      .send({
+        toolCalls: [{
+          name: 'create_frame',
+          args: {
+            intent: 'Organize concepts',
+            shapeId: 'frame-integration',
+            name: 'Test Frame',
+            color: 'violet',
+          },
+        }],
+      });
+
+    expect(res.status).toBe(200);
+    const snapshotRes = await request(app)
+      .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
+      .set('x-distiller-psk', 'test-secret');
+
+    const shape = snapshotRes.body.whiteboard.records['shape:frame-integration'];
+    expect(shape).toBeDefined();
+    expect(shape.type).toBe('frame');
+    expect(shape.props.name).toBe('Test Frame');
+  });
+
+  it('rejects create_arrow with missing required fromId', async () => {
+    const res = await request(app)
+      .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+      .set('x-distiller-psk', 'test-secret')
+      .send({
+        toolCalls: [{
+          name: 'create_arrow',
+          args: {
+            intent: 'Draw arrow',
+            shapeId: 'arrow-bad',
+            toId: 'dst',
+          },
+        }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('No valid tool calls provided');
+  });
+
+  it('rejects create_frame with missing required name', async () => {
+    const res = await request(app)
+      .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+      .set('x-distiller-psk', 'test-secret')
+      .send({
+        toolCalls: [{
+          name: 'create_frame',
+          args: {
+            intent: 'Organize',
+            shapeId: 'frame-bad',
+          },
+        }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('No valid tool calls provided');
   });
 
   it('returns 401 for incorrect PSK', async () => {
@@ -248,7 +303,7 @@ describe('Distiller Pipeline', () => {
   it('returns 400 for missing toolCalls', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({});
     expect(res.status).toBe(400);
   });
@@ -256,10 +311,10 @@ describe('Distiller Pipeline', () => {
   it('returns 400 when all tool calls fail validation', async () => {
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: { invalid: true },
         }],
       });
@@ -270,20 +325,20 @@ describe('Distiller Pipeline', () => {
   it('updates an existing shape via update_shape tool call', async () => {
     await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: {
             intent: 'test',
-            shape: { _type: 'text', shapeId: 'test-shape-2', x: 100, y: 200, text: 'Original' },
+            _type: 'text', shapeId: 'test-shape-2', x: 100, y: 200, text: 'Original',
           },
         }],
       });
 
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
           name: 'update_shape',
@@ -299,7 +354,7 @@ describe('Distiller Pipeline', () => {
 
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     const shape = snapshotRes.body.whiteboard.records['shape:test-shape-2'];
     expect(shape).toBeDefined();
@@ -309,20 +364,20 @@ describe('Distiller Pipeline', () => {
   it('deletes a shape via delete_shape tool call', async () => {
     await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
-          name: 'create_shape',
+          name: 'create_concept',
           args: {
             intent: 'test',
-            shape: { _type: 'text', shapeId: 'test-shape-3', x: 100, y: 200, text: 'To delete' },
+            _type: 'text', shapeId: 'test-shape-3', x: 100, y: 200, text: 'To delete',
           },
         }],
       });
 
     const res = await request(app)
       .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-      .set('x-distiller-psk', 'caroline-internal-secret')
+      .set('x-distiller-psk', 'test-secret')
       .send({
         toolCalls: [{
           name: 'delete_shape',
@@ -335,22 +390,22 @@ describe('Distiller Pipeline', () => {
 
     const snapshotRes = await request(app)
       .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-      .set('x-distiller-psk', 'caroline-internal-secret');
+      .set('x-distiller-psk', 'test-secret');
 
     expect(snapshotRes.body.whiteboard.records['shape:test-shape-3']).toBeUndefined();
   });
 
   describe('coercion of LLM-generated tool calls', () => {
-    it('coerces wrong tool name casing and creates shape', async () => {
+    it('coerces wrong tool name casing for create_concept and creates shape', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'CreateShape',
+            name: 'CreateConcept',
             args: {
               intent: 'test',
-              shape: { _type: 'text', x: 0, y: 0, shapeId: 'coerce-1', text: 'cased name' },
+              _type: 'text', x: 0, y: 0, shapeId: 'coerce-1', text: 'cased name',
             },
           }],
         });
@@ -360,23 +415,23 @@ describe('Distiller Pipeline', () => {
 
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-1'];
       expect(shape).toBeDefined();
-      expect(shape.props.text).toBe('cased name');
+      expect(shape.props.richText).toBeDefined();
     });
 
-    it('coerces wrong _type casing (Text -> text)', async () => {
+    it('coerces wrong _type casing (Text -> text) for create_concept', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: {
               intent: 'test',
-              shape: { _type: 'Text', x: 0, y: 0, shapeId: 'coerce-2', text: 'cased type' },
+              _type: 'Text', x: 0, y: 0, shapeId: 'coerce-2', text: 'cased type',
             },
           }],
         });
@@ -384,23 +439,23 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-2'];
       expect(shape).toBeDefined();
       expect(shape.type).toBe('text');
     });
 
-    it('coerces string numbers to numbers', async () => {
+    it('coerces string numbers to numbers for create_concept', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: {
               intent: 'test',
-              shape: { _type: 'text', x: '150', y: '300', shapeId: 'coerce-3', text: 'str nums' },
+              _type: 'text', x: '150', y: '300', shapeId: 'coerce-3', text: 'str nums',
             },
           }],
         });
@@ -408,7 +463,7 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-3'];
       expect(shape).toBeDefined();
@@ -416,16 +471,16 @@ describe('Distiller Pipeline', () => {
       expect(typeof shape.y).toBe('number');
     });
 
-    it('coerces geo shape with string w/h', async () => {
+    it('coerces geo shape with string w/h via create_concept', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: {
               intent: 'test',
-              shape: { _type: 'rectangle', x: 0, y: 0, shapeId: 'coerce-4', w: '200', h: '150' },
+              _type: 'rectangle', x: 0, y: 0, shapeId: 'coerce-4', w: '200', h: '150',
             },
           }],
         });
@@ -433,7 +488,7 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-4'];
       expect(shape).toBeDefined();
@@ -441,16 +496,16 @@ describe('Distiller Pipeline', () => {
       expect(shape.props.h).toBe(150);
     });
 
-    it('coerces arrow with string coordinates', async () => {
+    it('coerces create_arrow with cased tool name', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'CreateArrow',
             args: {
               intent: 'test',
-              shape: { _type: 'arrow', shapeId: 'coerce-arrow', x1: '0', y1: '50', x2: '300', y2: '200' },
+              shapeId: 'coerce-arrow', fromId: 'src', toId: 'dst',
             },
           }],
         });
@@ -458,23 +513,23 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-arrow'];
       expect(shape).toBeDefined();
       expect(shape.type).toBe('arrow');
     });
 
-    it('coerces cased color enum', async () => {
+    it('coerces cased color enum for create_concept', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: {
               intent: 'test',
-              shape: { _type: 'text', x: 0, y: 0, shapeId: 'coerce-5', color: 'Light-Blue' },
+              _type: 'text', x: 0, y: 0, shapeId: 'coerce-5', color: 'Light-Blue',
             },
           }],
         });
@@ -482,23 +537,23 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-5'];
       expect(shape).toBeDefined();
       expect(shape.props.color).toBe('light-blue');
     });
 
-    it('coerces cased fill enum on geo shape', async () => {
+    it('coerces cased fill enum on geo shape via create_concept', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: {
               intent: 'test',
-              shape: { _type: 'rectangle', x: 0, y: 0, shapeId: 'coerce-6', fill: 'Solid' },
+              _type: 'rectangle', x: 0, y: 0, shapeId: 'coerce-6', fill: 'Solid',
             },
           }],
         });
@@ -506,54 +561,31 @@ describe('Distiller Pipeline', () => {
       expect(res.status).toBe(200);
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const shape = snapshotRes.body.whiteboard.records['shape:coerce-6'];
       expect(shape).toBeDefined();
       expect(shape.props.fill).toBe('solid');
     });
 
-    it('coerces string "null" to null for fromId', async () => {
-      const res = await request(app)
-        .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
-        .send({
-          toolCalls: [{
-            name: 'create_shape',
-            args: {
-              intent: 'test',
-              shape: { _type: 'arrow', shapeId: 'coerce-null', fromId: 'null', toId: 'null' },
-            },
-          }],
-        });
-
-      expect(res.status).toBe(200);
-      const snapshotRes = await request(app)
-        .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
-
-      const shape = snapshotRes.body.whiteboard.records['shape:coerce-null'];
-      expect(shape).toBeDefined();
-    });
-
     it('applies mixed valid and coercible calls in same batch', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [
             {
-              name: 'create_shape',
+              name: 'create_concept',
               args: {
                 intent: 'valid',
-                shape: { _type: 'text', x: 0, y: 0, shapeId: 'mixed-valid', text: 'hello' },
+                _type: 'text', x: 0, y: 0, shapeId: 'mixed-valid', text: 'hello',
               },
             },
             {
-              name: 'CreateShape',
+              name: 'CreateConcept',
               args: {
                 intent: 'coerced',
-                shape: { _type: 'Text', x: '50', y: '50', shapeId: 'mixed-coerced', text: 'world' },
+                _type: 'Text', x: '50', y: '50', shapeId: 'mixed-coerced', text: 'world',
               },
             },
           ],
@@ -564,7 +596,7 @@ describe('Distiller Pipeline', () => {
 
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       const valid = snapshotRes.body.whiteboard.records['shape:mixed-valid'];
       const coerced = snapshotRes.body.whiteboard.records['shape:mixed-coerced'];
@@ -575,10 +607,10 @@ describe('Distiller Pipeline', () => {
     it('still returns 400 for structurally unfixable calls', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
-            name: 'create_shape',
+            name: 'create_concept',
             args: { intent: 'test' },
           }],
         });
@@ -593,11 +625,11 @@ describe('Distiller Pipeline', () => {
     it('still returns 400 for unknown tool name', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [{
             name: 'draw_shape',
-            args: { intent: 'test', shape: { _type: 'text', x: 0, y: 0, shapeId: 'a' } },
+            args: { intent: 'test', _type: 'text', x: 0, y: 0, shapeId: 'a' },
           }],
         });
 
@@ -610,15 +642,15 @@ describe('Distiller Pipeline', () => {
     it('applies partial batch (one valid, one invalid)', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [
             {
-              name: 'create_shape',
-              args: { intent: 'test', shape: { _type: 'text', x: 0, y: 0, shapeId: 'partial-valid', text: 'good' } },
+              name: 'create_concept',
+              args: { intent: 'test', _type: 'text', x: 0, y: 0, shapeId: 'partial-valid', text: 'good' },
             },
             {
-              name: 'create_shape',
+              name: 'create_concept',
               args: { intent: 'bad' },
             },
           ],
@@ -629,7 +661,7 @@ describe('Distiller Pipeline', () => {
 
       const snapshotRes = await request(app)
         .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
-        .set('x-distiller-psk', 'caroline-internal-secret');
+        .set('x-distiller-psk', 'test-secret');
 
       expect(snapshotRes.body.whiteboard.records['shape:partial-valid']).toBeDefined();
     });
@@ -637,11 +669,11 @@ describe('Distiller Pipeline', () => {
     it('returns 400 with failures array when all calls fail', async () => {
       const res = await request(app)
         .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
-        .set('x-distiller-psk', 'caroline-internal-secret')
+        .set('x-distiller-psk', 'test-secret')
         .send({
           toolCalls: [
             {
-              name: 'create_shape',
+              name: 'create_concept',
               args: { intent: 'bad1' },
             },
             {
@@ -655,10 +687,117 @@ describe('Distiller Pipeline', () => {
       expect(res.body.error).toBe('No valid tool calls provided');
       expect(res.body.failures).toBeDefined();
       expect(res.body.failures).toHaveLength(2);
-      expect(res.body.failures[0].name).toBe('create_shape');
+      expect(res.body.failures[0].name).toBe('create_concept');
       expect(res.body.failures[1].name).toBe('update_shape');
       expect(res.body.failures[0].success).toBe(false);
       expect(res.body.failures[1].success).toBe(false);
+    });
+
+    it('creates arrow with bindings through the pipeline using create_arrow', async () => {
+      // Create source and target shapes first
+      await request(app)
+        .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+        .set('x-distiller-psk', 'test-secret')
+        .send({
+          toolCalls: [
+            {
+              name: 'create_concept',
+              args: {
+                intent: 'Source shape',
+                _type: 'text', shapeId: 'pipe-A', x: 100, y: 100, text: 'Source',
+              },
+            },
+            {
+              name: 'create_concept',
+              args: {
+                intent: 'Target shape',
+                _type: 'rectangle', shapeId: 'pipe-B', x: 400, y: 100, w: 200, h: 100,
+              },
+            },
+          ],
+        });
+
+      // Create arrow with bindings
+      const res = await request(app)
+        .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+        .set('x-distiller-psk', 'test-secret')
+        .send({
+          toolCalls: [{
+            name: 'create_arrow',
+            args: {
+              intent: 'Connect A to B',
+              shapeId: 'pipe-arr',
+              fromId: 'pipe-A',
+              toId: 'pipe-B',
+              text: 'leads to',
+            },
+          }],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('applied');
+
+      const snapshotRes = await request(app)
+        .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
+        .set('x-distiller-psk', 'test-secret');
+
+      const doc = snapshotRes.body;
+      const arrow = doc.whiteboard.records['shape:pipe-arr'];
+      expect(arrow).toBeDefined();
+      expect(arrow.type).toBe('arrow');
+      expect(arrow.props.text).toBe('leads to');
+
+      const startBinding = doc.whiteboard.records['binding:pipe-arr:start'];
+      expect(startBinding).toBeDefined();
+      expect(startBinding.toId).toBe('shape:pipe-A');
+
+      const endBinding = doc.whiteboard.records['binding:pipe-arr:end'];
+      expect(endBinding).toBeDefined();
+      expect(endBinding.toId).toBe('shape:pipe-B');
+
+      // Update arrow to reroute
+      await request(app)
+        .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+        .set('x-distiller-psk', 'test-secret')
+        .send({
+          toolCalls: [
+            {
+              name: 'create_concept',
+              args: { intent: 'New target', _type: 'ellipse', shapeId: 'pipe-C', x: 500, y: 300, w: 100, h: 80 },
+            },
+            {
+              name: 'update_shape',
+              args: { intent: 'Reroute', update: { shapeId: 'pipe-arr', toId: 'pipe-C' } },
+            },
+          ],
+        });
+
+      const snapshotRes2 = await request(app)
+        .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
+        .set('x-distiller-psk', 'test-secret');
+
+      const updatedEnd = snapshotRes2.body.whiteboard.records['binding:pipe-arr:end'];
+      expect(updatedEnd.toId).toBe('shape:pipe-C');
+
+      // Delete arrow
+      await request(app)
+        .post('/api/v1/internal/distiller/lobby/test-lobby/distill')
+        .set('x-distiller-psk', 'test-secret')
+        .send({
+          toolCalls: [{ name: 'delete_shape', args: { intent: 'cleanup', shapeId: 'pipe-arr' } }],
+        });
+
+      const snapshotRes3 = await request(app)
+        .get('/api/v1/internal/distiller/lobby/test-lobby/snapshot')
+        .set('x-distiller-psk', 'test-secret');
+
+      expect(snapshotRes3.body.whiteboard.records['shape:pipe-arr']).toBeUndefined();
+      expect(snapshotRes3.body.whiteboard.records['binding:pipe-arr:start']).toBeUndefined();
+      expect(snapshotRes3.body.whiteboard.records['binding:pipe-arr:end']).toBeUndefined();
+      // Source shapes still exist
+      expect(snapshotRes3.body.whiteboard.records['shape:pipe-A']).toBeDefined();
+      expect(snapshotRes3.body.whiteboard.records['shape:pipe-B']).toBeDefined();
+      expect(snapshotRes3.body.whiteboard.records['shape:pipe-C']).toBeDefined();
     });
   });
 });

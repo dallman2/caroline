@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Decision Gate: Distiller→Backend Consolidation — Sprint 1 — Phase 1 — v1.5</title>
+<link rel="stylesheet" href="../../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.5-architecture-consolidation" data-phase="1" data-sprint="1" data-status="completed">
+<header>
+  <h1>Decision Gate: Distiller→Backend Consolidation Prototype</h1>
+</header>
+
+<section id="decision">
+  <h2>Decision: MIGRATE</h2>
+  <p><strong>Call:</strong> Commit to folding the distiller into the backend as an in-process background worker. Open a follow-up sprint to remove the standalone distiller service.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale</h2>
+  <ol>
+    <li><strong>Eliminates two HTTP roundtrips per cycle.</strong> The snapshot fetch (<code>GET /lobby/:id/snapshot</code>) and distillation POST (<code>POST /lobby/:id/distill</code>) each serialize/deserialize the full Automerge doc over HTTP. In-process calls to <code>syncService.getSnapshot()</code> and <code>syncService.applyDistillation()</code> operate on the same in-memory <code>activeDocs</code> cache — no serialization, no HTTP overhead.</li>
+    <li><strong>PSK auth dance removed.</strong> The standalone distiller must hold and present <code>DISTILLER_PSK</code> on every HTTP call. In-process, the distiller and backend share the same process — the PSK is unnecessary.</li>
+    <li><strong>One fewer deployable service.</strong> 4 services → 3 (backend+distiller, audio-worker, web). Simpler ops, fewer containers, one less process to monitor.</li>
+    <li><strong>Event-loop blocking risk is theoretical, not measured.</strong> The LLM call is async I/O (external API HTTP request). While awaiting the LLM response, Node's event loop is free to handle Express requests. Synchronous work (context construction) is O(shapes) and trivial. Quantitative measurement is pending deployment — but architectural reasoning supports safety.</li>
+    <li><strong>Feature flag provides escape hatch.</strong> <code>DISTILLER_IN_PROCESS=0</code> reverts to standalone distiller without code changes. If production measurement shows unacceptable contention, roll back via env var.</li>
+    <li><strong>Consumer-group infrastructure already shared.</strong> Sprint 0 (Redis Consumer Groups) eliminated the hand-rolled cursor — both modes use XREADGROUP/XACK/XAUTOCLAIM against the same Redis streams. Colocation does not add new Redis contention.</li>
+  </ol>
+</section>
+
+<section id="risks-mitigations">
+  <h2>Risks & Mitigations</h2>
+  <table>
+    <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>LLM call spikes memory/CPU during context construction for large whiteboards</td>
+        <td><code>serializeWhiteboard</code> is O(shapes); can be rate-limited or off-threaded via worker_threads if profiling shows issues</td>
+      </tr>
+      <tr>
+        <td>Shared fate: LLM API failure (e.g. 429) could affect Express responsiveness</td>
+        <td>Async LLM call does not block event loop; errors are caught and logged without crashing the process</td>
+      </tr>
+      <tr>
+        <td>Larger backend process RSS</td>
+        <td>Monitored via existing <code>/metrics</code> (process_resident_memory_bytes); feature flag allows reverting</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="follow-up">
+  <h2>Follow-Up Sprint (Recommended)</h2>
+  <ul>
+    <li>Remove the standalone distiller deployment (Docker Compose, CI pipeline)</li>
+    <li>Run End Poem stress test with <code>DISTILLER_IN_PROCESS=1</code> and capture p50/p95 for LLM, SSE, Express</li>
+    <li>Compare against standalone baseline; if degradation > 10% p95, reconsider</li>
+    <li>Hard-enable in-process mode (remove flag, make it the only path)</li>
+    <li>Remove <code>apps/distiller/src/index.ts</code> top-level entrypoint (keep the LLM/context utilities in shared)</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">Phase 1</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../sprint.html">Sprint 1</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Decision</span>
+</nav>
+</article>
+</body>
+</html>

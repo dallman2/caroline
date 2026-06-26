@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v0.X — Gastown Dev Orchestration — v0.X-gastown-dev-orchestration</title>
+<link rel="stylesheet" href="../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v0.X-gastown-dev-orchestration" data-status="planned">
+
+<header>
+  <h1>Epic Overview: v0.X — Gastown Dev Orchestration</h1>
+  <div class="meta">
+    <span>Epic: v0.X-gastown-dev-orchestration</span>
+    <span>Type: Dev Tooling / Infrastructure</span>
+  </div>
+</header>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+  <p>Integrate <strong>Gas Town</strong> (<code>github.com/gastownhall/gastown</code>) as the machine-level dev orchestration layer for Caroline and other projects. Gas Town's Mayor/Polecat/Convoy model replaces manual <code>pnpm</code> command execution with agentic planning and automated merge-queue validation. This is a dev tooling epic — it does not change Caroline's production runtime.</p>
+  <p>Gas Town lives at the <strong>machine level</strong> (<code>~/gt/</code>), not inside Caroline's docker-compose. Caroline is one rig among many. Other repos (in <code>~/antigrav_repos/</code>, <code>~/repos/</code>) can be added as additional rigs.</p>
+  <p>The epic delivers Caroline's <strong>first-ever automated validation pipeline</strong> (refinery merge queue with lint/typecheck/test gates), replacing the current "run tsc, vitest, and eslint manually" mandate from AGENTS.md.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>Machine-level Gas Town install (brew + Docker daemon)</td></tr>
+        <tr><td>P1</td><td>Caroline as a Gas Town rig with per-rig directives</td></tr>
+        <tr><td>P2</td><td>Molecule definitions for pnpm workflows (validate, test, build, deploy)</td></tr>
+        <tr><td>P3</td><td>Polecat agent presets mapped to AGENTS.md subagents</td></tr>
+        <tr><td>P4</td><td>Witness health monitoring with escalation routes</td></tr>
+        <tr><td>P5</td><td>Refinery merge queue with lint/typecheck/test gates</td></tr>
+        <tr><td>P6</td><td>OTLP observability wiring into Caroline's Tempo/Grafana stack</td></tr>
+        <tr><td>P7</td><td>AGENTS.md update documenting gt commands</td></tr>
+        <tr><td>P8</td><td>Multi-rig proof of concept (second rig)</td></tr>
+        <tr><td>P9</td><td>Docs/references/gastown-setup.html reference doc</td></tr>
+        <tr><td>P10</td><td>OpenCode patrol agent with deepseek-v4-flash model</td></tr>
+        <tr><td>P11</td><td>Interval tuning (refinery poll, lifecycle intervals)</td></tr>
+        <tr><td>P12</td><td>Estop/thaw workflow for zero-cost idle periods</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr><td>D0</td><td>CI/CD pipeline (GitHub Actions, Jenkins)</td><td>Gas Town replaces CI for merge validation; external CI is a separate concern</td></tr>
+        <tr><td>D1</td><td>Pre-commit git hooks</td><td>Refinery merge queue obviates pre-commit gates; can add later as molecule if needed</td></tr>
+        <tr><td>D2</td><td>Automated version bumping / changelog generation</td><td>Can be added as a molecule; not blocking for v0.X</td></tr>
+        <tr><td>D3</td><td>Branch protection / required checks enforcement</td><td>Refinery handles this internally; GitHub branch protection is redundant</td></tr>
+        <tr><td>D4</td><td>Custom polecat runtimes beyond built-in presets</td><td>Built-in Claude Code/Codex/Copilot presets cover all current needs</td></tr>
+        <tr><td>D5</td><td>Docker image registry / artifact publishing</td><td>Images built locally; registry is a future concern for multi-machine deployment</td></tr>
+        <tr><td>D6</td><td>Kubernetes deployment pipeline automation</td><td>k8s manifests exist but have no CI pipeline; out of scope for this epic</td></tr>
+        <tr><td>D7</td><td>Cross-rig convoy coordination</td><td>Not needed until multiple rigs have active development simultaneously</td></tr>
+        <tr><td>D8</td><td>Distiller replacement or modification</td><td>Gas Town is dev tooling only — the distiller's production loop is unchanged</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="2"><a href="phase-0/">Phase 0</a></td>
+        <td><a href="phase-0/sprint-0-install-init/sprint.html">Sprint 0</a></td>
+        <td>Install &amp; Initialize</td>
+        <td data-status="planned">Planned</td>
+        <td>&mdash;</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-1-docker-env/sprint.html">Sprint 1</a></td>
+        <td>Persistent Docker Environment</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0.0</td>
+      </tr>
+      <tr>
+        <td rowspan="3"><a href="phase-1/">Phase 1</a></td>
+        <td><a href="phase-1/sprint-0-caroline-rig/sprint.html">Sprint 0</a></td>
+        <td>Add Caroline as a Rig</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-1/sprint-1-directives/sprint.html">Sprint 1</a></td>
+        <td>Caroline-Specific Directives</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 1.0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-1/sprint-2-molecules/sprint.html">Sprint 2</a></td>
+        <td>Caroline Molecule Definitions</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 1.1</td>
+      </tr>
+      <tr>
+        <td rowspan="3"><a href="phase-2/">Phase 2</a></td>
+        <td><a href="phase-2/sprint-0-polecats/sprint.html">Sprint 0</a></td>
+        <td>Polecat Configuration</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 1</td>
+      </tr>
+      <tr>
+        <td><a href="phase-2/sprint-1-witness-health/sprint.html">Sprint 1</a></td>
+        <td>Witness &amp; Health Monitoring</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 2.0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-2/sprint-2-refinery/sprint.html">Sprint 2</a></td>
+        <td>Refinery Merge Queue</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 2.0</td>
+      </tr>
+      <tr>
+        <td rowspan="2"><a href="phase-3/">Phase 3</a></td>
+        <td><a href="phase-3/sprint-0-observability/sprint.html">Sprint 0</a></td>
+        <td>Observability Wiring</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2</td>
+      </tr>
+      <tr>
+        <td><a href="phase-3/sprint-1-docs-multi-rig/sprint.html">Sprint 1</a></td>
+        <td>Documentation &amp; Multi-Rig Readiness</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 3.0</td>
+      </tr>
+      <tr>
+        <td rowspan="3"><a href="phase-4/">Phase 4</a></td>
+        <td><a href="phase-4/sprint-0-patrol-agent/sprint.html">Sprint 0</a></td>
+        <td>OpenCode Patrol Agent (v4-flash)</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2</td>
+      </tr>
+      <tr>
+        <td><a href="phase-4/sprint-1-interval-tuning/sprint.html">Sprint 1</a></td>
+        <td>Interval Tuning &amp; Lifecycle</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 4.0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-4/sprint-2-verification/sprint.html">Sprint 2</a></td>
+        <td>Verification &amp; Documentation</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 4.1</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+
+  <h3>Town Layout (Machine-Level)</h3>
+  <pre><code>~/gt/                              # Gas Town root
+├── CLAUDE.md                      # Town identity anchor
+├── .beads/                        # Town-level beads (hq-* prefix)
+├── .dolt-data/                    # Dolt SQL databases (named Docker volume)
+├── daemon/                        # Daemon runtime state
+├── mayor/                         # Mayor agent home
+├── settings/
+│   ├── config.json                # Town settings (agents, themes)
+│   └── escalation.json            # Cross-rig escalation routes
+├── directives/                    # Town-level role directives
+├── formula-overlays/              # Molecule formula overrides
+├── docker-compose.gastown.yml     # Standalone docker compose
+│
+└── caroline/                      # Caroline rig
+    ├── config.json                # Rig identity + bead prefix
+    ├── directives/
+    │   ├── polecat.md             # Caroline-specific polecat context
+    │   └── mayor.md               # Caroline-specific coordinator context
+    ├── formula-overlays/          # Caroline molecule definitions
+    ├── settings/
+    │   ├── config.json            # Rig-level settings
+    │   └── agents.json            # Agent presets (type-safety-auditor, etc.)
+    ├── mayor/rig/                 # Canonical clone (beads live here)
+    ├── refinery/rig/              # Refinery worktree
+    ├── witness/                   # Witness agent home
+    └── polecats/&lt;name&gt;/caroline/   # Git worktrees (not full clones)</code></pre>
+
+  <h3>Gas Town &amp; Caroline Interaction</h3>
+  <p>Gas Town runs in its own Docker Compose project (separate from Caroline's dev/obs/app stacks). It mounts <code>~/gt/</code> as a bind mount so rig repos are accessible. Polecats execute pnpm commands inside the container against the Caroline rig worktree.</p>
+
+  <table>
+    <thead><tr><th>Component</th><th>Location</th><th>Communication</th></tr></thead>
+    <tbody>
+      <tr><td>Gas Town daemon</td><td><code>docker-compose.gastown.yml</code></td><td>Dolt SQL (:3307), tmux, CLI subprocess</td></tr>
+      <tr><td>Caroline dev infra</td><td><code>docker-compose.dev.yml</code></td><td>Postgres :5432, Redis :6379</td></tr>
+      <tr><td>Caroline obs stack</td><td><code>docker-compose.obs.yml</code></td><td>Tempo :4319 (OTLP gRPC), Loki :3150</td></tr>
+      <tr><td>Caroline app stack</td><td><code>docker-compose.yml</code></td><td>Backend :4050, Web :5050, etc.</td></tr>
+    </tbody>
+  </table>
+
+  <p><strong>Key constraint</strong>: Dolt data (<code>.dolt-data/</code>) MUST be a named Docker volume. macOS VirtioFS doesn't guarantee fsync, causing Dolt journal corruption on bind mounts.</p>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li>Gas Town is dev tooling only — never modify production services (backend, distiller, audio-worker, web)</li>
+    <li>Existing pnpm commands remain as the underlying build layer; molecules wrap them, don't replace them</li>
+    <li>Molecule formulas follow Gas Town's TOML format with <code>pour = false</code> for cheap workflows, <code>pour = true</code> for expensive ones</li>
+    <li>Rig directives extract from AGENTS.md; keep them focused (polecat needs build commands and gotchas, not full architecture)</li>
+    <li>Dolt named volume is non-negotiable on macOS — do not use bind mounts for <code>.dolt-data/</code></li>
+    <li>Gas Town Go version must match the Docker-built binary (1.25.8); host Go version is irrelevant since execution is containerized</li>
+    <li>Refinery targets <code>main</code> branch only initially; expand to feature branches after stability is proven</li>
+  </ol>
+</section>
+
+<section id="verification">
+  <h2>Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"> <code>gt doctor</code> returns all-green on the host machine</li>
+    <li><input type="checkbox"> Gas Town Docker container survives restart cycle with Dolt data intact</li>
+    <li><input type="checkbox"> Dashboard accessible at <code>http://localhost:8080</code></li>
+    <li><input type="checkbox"> <code>gt sling &lt;bead&gt; caroline</code> successfully dispatches a test bead</li>
+    <li><input type="checkbox"> Polecat receives Caroline build commands and gotchas via <code>gt prime</code></li>
+    <li><input type="checkbox"> A polecat runs through a molecule (e.g., validate) and reports gate results</li>
+    <li><input type="checkbox"> Refinery auto-merges a passing bead and bisects/isolates a failing one</li>
+    <li><input type="checkbox"> Witness recovers a killed polecat via seance session continuation</li>
+    <li><input type="checkbox"> Gas Town metrics visible in Caroline's Grafana at <code>:3051</code></li>
+    <li><input type="checkbox"> <code>gt rig add &lt;other-project&gt;</code> adds a second rig successfully</li>
+    <li><input type="checkbox"> <code>pnpm lint</code> and <code>pnpm typecheck</code> pass for all Caroline packages</li>
+    <li><input type="checkbox"> Docs toolchain: <code>node Docs/scripts/validate-docs.mjs</code> passes</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="index.html">v0.X-gastown-dev-orchestration</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Overview: v0.X — Gastown Dev Orchestration</span>
+</nav>
+
+</article>
+
+</body>
+</html>

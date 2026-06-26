@@ -44,6 +44,15 @@ export interface ApiContract {
     };
   };
 
+  '/api/v1/lobby/:id/join': {
+    POST: {
+      response: {
+        status: string;
+        lobbyId: string;
+      };
+    };
+  };
+
   '/api/v1/lobby/:id/stream': {
     POST: {
       body: unknown; // Metadata to append

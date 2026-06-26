@@ -41,7 +41,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = ({ store, lobbyId, snipMode
         }}
       />
       {snipMode && editor && (
-        <SnippingTool editor={editor} onClose={handleSnipClose} />
+        <SnippingTool editor={editor} lobbyId={lobbyId} onClose={handleSnipClose} />
       )}
       {editor && (
         <button
