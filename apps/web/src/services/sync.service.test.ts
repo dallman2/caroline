@@ -1,3 +1,4 @@
+// @low-signal: mocks SSE/EventSource boundary and Automerge — uses MockEventSource, vi.mock for auth/client
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AutomergeSyncService } from './sync.service';
 import { AuthService } from './auth.service';

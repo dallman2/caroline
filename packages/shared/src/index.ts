@@ -7,4 +7,5 @@ export * from './canvas/tldraw-boundary';
 export * from './canvas/validator';
 export * from './agent';
 export * from './errors/AppError';
+export * from './audio/utterance-fields';
 

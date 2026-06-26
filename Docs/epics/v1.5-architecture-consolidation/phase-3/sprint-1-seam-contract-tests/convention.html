@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contract Test Authoring Convention — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.5-architecture-consolidation" data-phase="3" data-sprint="1" data-status="active">
+
+<header>
+  <h1>Contract Test Authoring Convention</h1>
+  <div class="meta">
+    <span>Sprint 1: Real-Seam Contract Tests</span>
+  </div>
+</header>
+
+<p>This document defines the convention for authoring and maintaining real-seam contract tests in the Caroline codebase. It applies to all packages and services.</p>
+
+<section id="definition">
+  <h2>What Is a Real-Seam Contract Test?</h2>
+  <p>A <strong>real-seam contract test</strong> verifies the boundary between two services using real infrastructure (Redis, Automerge WASM, tldraw validator). Only <strong>external HTTP calls</strong> (AssemblyAI, LLM APIs) are stubbed.</p>
+  <p>Contrast with <strong>mocked-boundary tests</strong> which replace the boundary itself with mocks (<code>vi.mock('@automerge/automerge')</code>, <code>vi.mock('ioredis')</code>, etc.). Mocked-boundary tests are valid for fast iteration but do not verify the actual integration contract.</p>
+</section>
+
+<section id="rules">
+  <h2>Rules</h2>
+  <ol>
+    <li><strong>Every sprint that touches a service boundary MUST add or update that boundary's contract test.</strong> If you change the shape of an XADD entry, update the audio→Redis contract test. If you change how sync messages are encoded, update the SSE→web contract test.</li>
+    <li><strong>Contract tests use the same test harness:</strong>
+      <ul>
+        <li>Real Redis (<code>new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379')</code>)</li>
+        <li>Real Automerge WASM (<code>import * as Automerge from '@automerge/automerge'</code>)</li>
+        <li>Real <code>validateBridgeState</code>, <code>toTLRecord</code>, <code>fromTLRecord</code> for tldraw boundary</li>
+        <li>Skip if infrastructure unavailable (<code>catch { return; }</code>) — safe for <code>pnpm test:ci</code></li>
+      </ul>
+    </li>
+    <li><strong>Contract tests live in <code>apps/backend/src/e2e/</code></strong> or the service's own <code>e2e/</code> directory. Name them <code>seam-&lt;producer&gt;-&lt;consumer&gt;.test.ts</code>.</li>
+    <li><strong>Mocked-boundary tests carry a low-signal marker:</strong> add <code>// @low-signal: mocks &lt;boundary&gt;</code> as the first line of the test file. These tests remain in the test suite (they still catch regressions) but their signal is tracked separately from real-seam coverage.</li>
+    <li><strong>The SEAMS.md matrix is the authoritative catalog.</strong> It lives at <code>apps/backend/src/e2e/SEAMS.md</code> and maps every service seam to its contract test. Update it when adding, changing, or removing a seam.</li>
+  </ol>
+</section>
+
+<section id="low-signal-marker">
+  <h2>Low-Signal Marker Convention</h2>
+  <p>Mocked-boundary tests use a leading comment to mark themselves as low-signal:</p>
+  <pre><code>// @low-signal: mocks &lt;description of mocked boundary&gt;
+import { describe, it, expect } from 'vitest';</code></pre>
+  <p>The marker is placed as the <strong>first line</strong> of the file (before imports). It describes <em>which</em> boundary is mocked and <em>how</em> (e.g., <code>mocks ioredis boundary (vi.mock('ioredis'))</code>, <code>mocks Automerge boundary (vi.mock('@automerge/automerge'))</code>).</p>
+  <p>To see the full two-tier breakdown of real-seam vs low-signal test coverage:</p>
+  <pre><code>pnpm test:coverage-report</code></pre>
+  <p>For JSON output (machine-readable):</p>
+  <pre><code>node Docs/scripts/low-signal-reporter.mjs --json</code></pre>
+</section>
+
+<section id="existing-seams">
+  <h2>Existing Contract Tests by Seam</h2>
+  <table>
+    <tr><th>Seam</th><th>Contract Test</th><th>Tier</th></tr>
+    <tr><td>Audio → Redis</td><td><code>seam-audio-redis.test.ts</code>, <code>pipeline.integration.test.ts:84-111</code></td><td>Real-Seam</td></tr>
+    <tr><td>Redis → Distiller</td><td><code>seam-redis-distiller.test.ts</code>, <code>apps/distiller/src/e2e/consumer-group.test.ts</code></td><td>Real-Seam</td></tr>
+    <tr><td>Distiller → Backend</td><td><code>mutation-authority.test.ts:148-175</code></td><td>Real-Seam</td></tr>
+    <tr><td>Backend → SSE</td><td><code>sync.integration.test.ts</code> (real Automerge), <code>sse-merge.test.ts</code> (low-signal)</td><td>Mixed</td></tr>
+    <tr><td>SSE → Web Store</td><td><code>seam-sse-web.test.ts</code></td><td>Real-Seam</td></tr>
+    <tr><td>Web Store → tldraw</td><td><code>packages/shared/src/canvas/tldraw-boundary.test.ts</code> (Seam 6 block — applyToolCall → toTLRecord → real tldraw validator)</td><td>Real-Seam</td></tr>
+    <tr><td>WebMCP → Backend</td><td><code>mutation-authority.test.ts:90-113, 179-187</code></td><td>Real-Seam</td></tr>
+  </table>
+</section>
+
+<section id="adding-new-seam">
+  <h2>Adding a New Seam</h2>
+  <ol>
+    <li>Define the contract: what data crosses the boundary, what format, what guarantees.</li>
+    <li>Add a row to <code>apps/backend/src/e2e/SEAMS.md</code>.</li>
+    <li>Write a contract test in <code>apps/backend/src/e2e/seam-&lt;producer&gt;-&lt;consumer&gt;.test.ts</code>.</li>
+    <li>Use the standard skip-if-unavailable pattern (Redis, WASM).</li>
+    <li>Mark any old mocked-boundary tests for this seam with <code>@low-signal</code>.</li>
+    <li>Update the reference table above.</li>
+  </ol>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3</a>
+  <span aria-hidden="true"> / </span>
+  <a href="sprint.html">Sprint 1</a>
+</nav>
+
+</article>
+
+</body>
+</html>

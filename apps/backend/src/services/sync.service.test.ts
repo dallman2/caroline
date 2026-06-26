@@ -1,3 +1,4 @@
+// @low-signal: mocks Automerge boundary (vi.mock('@automerge/automerge')) and shared logger
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SyncService } from './sync.service';
 import type { AutomergeService } from './automerge.service';

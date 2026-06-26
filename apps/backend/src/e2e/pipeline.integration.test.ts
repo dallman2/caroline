@@ -1,3 +1,4 @@
+// @low-signal: mocks ioredis, api.client
 /**
  * End-to-End Contract Test: Audio → Transcription → Redis → Distiller → Automerge → SSE → Frontend
  *

@@ -1,3 +1,4 @@
+// @low-signal: mocks ioredis boundary (vi.mock('ioredis')), opus, wavefile
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TranscriptionManager } from './TranscriptionManager';
 import type { AssemblyAIProvider } from './AssemblyAIProvider';

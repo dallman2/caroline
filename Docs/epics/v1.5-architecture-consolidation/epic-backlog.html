@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Backlog: v1.5 — Architecture Consolidation</title>
+<link rel="stylesheet" href="../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-backlog" data-epic="v1.5-architecture-consolidation" data-status="backlog">
+
+<header>
+  <h1>Epic Backlog: v1.5 — Architecture Consolidation</h1>
+</header>
+
+<section id="theme">
+  <h2>Epic Theme &amp; Vision</h2>
+  <p>Structurally fix the architectural shortcomings surfaced by the v0.X quad-model architectural review. This backlog tracks features deferred from the v1.5 epic that should be picked up in future epics.</p>
+</section>
+
+<section id="backlog">
+  <h2>Deferred Features</h2>
+
+  <table>
+    <thead>
+      <tr><th>Feature</th><th>Description</th><th>Why Deferred</th><th>Dependencies</th><th>Priority</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Snapshot rotation UI</td>
+        <td><code>rotateSnapshots()</code> + 5-day <code>snapshot_history</code> column removed from <code>AutomergeService</code> and Postgres schema in Phase 4/Sprint 0. Restore when a UI sprint exposes per-lobby historical snapshots (e.g., lobby timeline, version browser).</td>
+        <td>No consumer ships this sprint; keeping dead code + dead schema misleads. Decision recorded in <code>phase-4/sprint-0-dead-code-sweep/sprint.html</code> Task 1.4.</td>
+        <td>Future UI sprint for lobby history / version browsing. DB migration to re-add <code>snapshot_history</code> column.</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>Embedding-based novelty pre-filter (distiller)</td>
+        <td>Distiller deduplication pre-filter that checks LLM input similarity before invoking the model. Mandate struck from AGENTS.md in Phase 4/Sprint 0.</td>
+        <td>Unimplemented mandate; not on the v1.5 roadmap. D2 decision: strike until the distiller-quality backlog wants it. Adds complexity (embedding store, similarity thresholds) without proven benefit on current scale.</td>
+        <td>Pick up in <code>v0.X-productization-cleanup / sprint-4.8-distiller-quality</code> (status: planned). Needs embedding store + known-cost LLM invocation pattern.</td>
+        <td>Medium</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <span aria-current="page">v1.5 Architecture Consolidation Backlog</span>
+</nav>
+
+</article>
+
+</body>
+</html>

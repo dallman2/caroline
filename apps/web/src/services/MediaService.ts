@@ -605,9 +605,11 @@ export class MediaService {
       // Monitor producer stats to verify RTP is flowing
       const statsInterval = setInterval(async () => {
         try {
-          const stats = await this.audioProducer?.getStats();
-          const score = (stats as unknown as Array<{ score?: number }>)?.[0]?.score;
-          logger.info('[MediaService] Audio producer stats:', { score, byteCount: (stats as unknown as Array<{ byteCount?: number }>)?.[0]?.byteCount });
+          // mediasoup-client stats boundary — Producer.getStats() returns RTCStatsReport; narrow for score + byteCount access
+          const rawStats = await this.audioProducer?.getStats();
+          const stats = rawStats as unknown as Array<{ score?: number; byteCount?: number }>;
+          const score = stats?.[0]?.score;
+          logger.info('[MediaService] Audio producer stats:', { score, byteCount: stats?.[0]?.byteCount });
         } catch { /* stats not available yet */ }
       }, 3000);
       setTimeout(() => clearInterval(statsInterval), 15000);

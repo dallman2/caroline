@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 0: Dead Code Sweep &amp; Mandate Reconciliation — Phase 4 — v1.5-architecture-consolidation</title>
+<title>Sprint 0: Dead Code Sweep & Mandate Reconciliation — Phase 4 — v1.5-architecture-consolidation</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="4" data-sprint="0" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="4" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Dead Code Sweep &amp; Mandate Reconciliation</h1>
@@ -54,7 +54,7 @@
   <h2>Execution Plan</h2>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Delete legacy distiller executor</strong>
         <data data-files="apps/distiller/src/executor.ts, apps/distiller/src/executor.test.ts"></data>
@@ -62,7 +62,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Delete orphaned web Whisper modules</strong>
         <data data-files="apps/web/src/services/transcription/transcription.worker.ts, apps/web/src/services/transcription/audio.processor.ts, apps/web/src/services/transcription/audio-pipeline.e2e.test.ts"></data>
@@ -70,15 +70,15 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Decide on <code>apps/mcp-bridge</code></strong>
-        <data data-files="apps/mcp-bridge/, .env.example, docker-compose.yml"></data>
-        <p>Default: delete the empty stub and its <code>MCP_BRIDGE_HOST_PORT</code> env entry. If a WebMCP relay is still wanted, move it to the <code>v0.X-webmcp-architecture-compliance</code> backlog with a deadline instead of leaving a stub.</p>
+        <data data-files="apps/mcp-bridge/Dockerfile, docker-compose.yml, .env.example"></data>
+        <p><strong>Decision: Retain.</strong> The <code>apps/mcp-bridge/</code> directory contains a slim deliberate Dockerfile wrapping the externally-provided MCP-B local relay (<code>@mcp-b/webmcp-local-relay</code>). This is load-bearing production infrastructure, integrated in <code>v0.X-webmcp-architecture-compliance</code> Phase 2. The "empty stub" characterization in the original sprint plan was incorrect — this container provides the Layer B bridge (WebSocket on port 9333) for the WebMCP three-layer architecture. No changes needed.</p>
       </div>
     </li>
     <li data-task-id="1.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.4: Snapshot rotation — expose or remove</strong>
         <data data-files="apps/backend/src/services/automerge.service.ts"></data>
@@ -86,7 +86,7 @@
       </div>
     </li>
     <li data-task-id="1.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.5: Reconcile AGENTS.md mandates</strong>
         <data data-files="AGENTS.md"></data>
@@ -94,7 +94,7 @@
       </div>
     </li>
     <li data-task-id="1.6">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.6: Confirm no importers broke</strong>
         <data data-files=""></data>
@@ -114,12 +114,12 @@
 <section id="verification">
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
-    <li><input type="checkbox"><span><code>executor.ts</code> gone — <code>rg "executor" apps/distiller/src</code> returns nothing</span></li>
-    <li><input type="checkbox"><span>Whisper worker/processor and their test gone; <code>@huggingface/transformers</code> removed if unused</span></li>
-    <li><input type="checkbox"><span><code>apps/mcp-bridge</code> deleted or moved to an explicit backlog (no empty stub in <code>.env.example</code>)</span></li>
-    <li><input type="checkbox"><span>Snapshot rotation either has a consumer or is removed</span></li>
-    <li><input type="checkbox"><span>AGENTS.md contains no unimplemented mandates (struck or backlogged); runtime mandates match code</span></li>
-    <li><input type="checkbox"><span>Typecheck + tests green; <code>check-doc-drift.mjs</code> clean for deleted files</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox" checked><span><code>executor.ts</code> gone — <code>rg "executor" apps/distiller/src</code> returns nothing</span></li>
+    <li><input type="checkbox" checked><span>Whisper worker/processor and their test gone; <code>@huggingface/transformers</code> removed if unused</span></li>
+    <li><input type="checkbox" checked><span><code>apps/mcp-bridge</code> retained — confirmed load-bearing MCP-B relay (webmcp Phase 2)</span></li>
+    <li><input type="checkbox" checked><span>Snapshot rotation either has a consumer or is removed</span></li>
+    <li><input type="checkbox" checked><span>AGENTS.md contains no unimplemented mandates (struck or backlogged); runtime mandates match code</span></li>
+    <li><input type="checkbox" checked><span>Typecheck + tests green; <code>check-doc-drift.mjs</code> clean for deleted files</span> <code>pnpm typecheck &amp;&amp; pnpm test:ci &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
   </ul>
 </section>
 
