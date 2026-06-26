@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, pgEnum, primaryKey, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, pgEnum, primaryKey } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
 export const memberRoleEnum = pgEnum('member_role', ['owner', 'member', 'synthetic_agent']);
@@ -38,7 +38,6 @@ export const lobbies = pgTable('lobbies', {
   name: varchar('name', { length: 255 }),
   creatorId: uuid('creator_id').references(() => users.id).notNull(),
   automergeSnapshot: text('automerge_snapshot'), // Current master state (last 48h history)
-  snapshotHistory: jsonb('snapshot_history').default([]).notNull(), // Last 5 daily snapshots
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });

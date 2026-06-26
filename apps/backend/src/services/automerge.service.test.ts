@@ -60,29 +60,6 @@ describe('AutomergeService', () => {
       });
     });
 
-    it('should rotate snapshots and maintain history', async () => {
-      const history = [
-        { date: 'old-date', snapshot: 'old-snapshot' }
-      ];
-      mockLobbyRepo.findById.mockResolvedValue({
-        id: LOBBY_ID,
-        automergeSnapshot: base64,
-        snapshotHistory: history
-      });
-
-      await automergeService.rotateSnapshots(LOBBY_ID);
-
-      expect(mockLobbyRepo.update).toHaveBeenCalledWith(LOBBY_ID, {
-        snapshotHistory: expect.arrayContaining([
-          expect.objectContaining({ snapshot: base64 }),
-          expect.objectContaining({ snapshot: 'old-snapshot' })
-        ])
-      });
-      
-      const updateCall = mockLobbyRepo.update.mock.calls[0]![1];
-      expect(updateCall.snapshotHistory).toHaveLength(2);
-    });
-
     it('should compact the master document', async () => {
       mockLobbyRepo.findById.mockResolvedValue({
         id: LOBBY_ID,

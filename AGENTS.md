@@ -9,6 +9,7 @@ pnpm lint             # root-level ESLint covering all packages
 pnpm typecheck        # tsc --noEmit for all packages
 pnpm test             # all packages/apps (vitest in watch mode)
 pnpm test:ci          # all tests, single run (--run)
+pnpm test:coverage-report  # emit real-seam vs low-signal tier separation
 ```
 
 **Single package:**
@@ -92,6 +93,9 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 ### Testing & Verification
 - **Mandatory Smoke Tests**: Every new infrastructure component, service, or UI surface MUST include a basic smoke test.
 - **Autonomous Setup**: Setting up the testing substrate (Vitest/Supertest) is part of the initial implementation task.
+- **Real-Seam Contract Tests**: Every service boundary must have a real-seam contract test (real Redis, real Automerge WASM, real tldraw validator; stub only external HTTP). Any sprint that touches a service boundary must add or update that boundary's contract test. See `Docs/epics/v1.5-architecture-consolidation/phase-3/sprint-1-seam-contract-tests/convention.html` for the full authoring convention.
+- **Low-Signal Marker**: Mocked-boundary tests carry `// @low-signal: mocks <boundary>` as the first line. These tests remain in the suite but their signal is separate from real-seam coverage. The authoritative seam matrix is at `apps/backend/src/e2e/SEAMS.md`. Run `pnpm test:coverage-report` to emit the real-seam vs low-signal tier separation.
+- **Contract Test Locations**: Named `seam-<producer>-<consumer>.test.ts` in `apps/backend/src/e2e/` or the service's own `e2e/` directory. Skip-if-unavailable pattern for Redis.
 
 ### Deployment
 - **Project Separation**: `caroline-obs` (observability) and `caroline-app` (application) run as separate Docker Compose projects.
@@ -125,7 +129,6 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 
 ### Distiller (apps/distiller)
 - **LLM Safety**: Always sanitize and validate LLM-generated patches before commitment.
-- **Novelty Check**: Use the embedding-based novelty pre-filter to avoid redundant LLM invocations.
 - **Testing**: Use snapshots to verify valid schema patches for known inputs. Verify graceful handling of 429 errors via internal retry logic.
 - **Logging**: Log token consumption and model latency for every distillation job.
 

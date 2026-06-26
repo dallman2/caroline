@@ -16,9 +16,9 @@ async function* walkHtml(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
     const full = resolve(dir, entry.name);
-    if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+    if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'templates') {
       yield* walkHtml(full);
-    } else if (entry.isFile() && entry.name.endsWith('.html')) {
+    } else if (entry.isFile() && entry.name.endsWith('.html') && !full.includes('/templates/')) {
       yield full;
     }
   }

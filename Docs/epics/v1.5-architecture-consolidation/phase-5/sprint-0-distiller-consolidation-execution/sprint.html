@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Distiller Consolidation Execution (D4) — Phase 5 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="5" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Distiller Consolidation Execution (D4)</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 4 / Sprint 1 — v1.5 Closure Hygiene</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Execute the locked D4 MIGRATE decision from <a href="../../phase-1/sprint-1-distiller-consolidation-prototype/decision.html">Phase 1 / Sprint 1</a> — delete the standalone distiller service, hard-enable the in-process worker as the only path, pay the deferred measurement debt (RSS, SSE broadcast latency, full End-Poem comparison), and eliminate the dual code path which is itself a D11-class failure mode (dead/dual code). After this sprint, the topology is 3 services: backend (+ in-process distiller), audio-worker, web.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Decision D4 (locked):</strong> Protype distiller→backend consolidation, then validate or abandon. <strong>Phase 1 / Sprint 1</strong> built the prototype behind <code>DISTILLER_IN_PROCESS=1</code> and the decision gate resolved: <strong>MIGRATE</strong> — commit to folding the distiller into the backend as an in-process background worker. The decision.html "Follow-Up Sprint (Recommended)" (listed below) was never executed, leaving:</p>
+  <ul>
+    <li>The standalone <code>apps/distiller/src/index.ts</code> HTTP worker still shipping</li>
+    <li>A <code>distiller</code> service still defined in Docker Compose</li>
+    <li>PSK auth + HTTP snapshot/distill routes still mounted (<code>distiller.routes.ts</code>)</li>
+    <li>An in-process mode flag-gated on <code>DISTILLER_IN_PROCESS=1</code></li>
+    <li>Deferred measurement debt: RSS not instrumented, SSE broadcast latency not isolated, End-Poem comparison only n=1 short mode (25 turns)</li>
+  </ul>
+  <p>This dual code path (standalone + in-process flag) is itself exactly the kind of dead/dual-code failure mode that D11's Phase 4 sweep just removed. Every distiller bug now has two reproduction environments. The decision was made; this sprint finishes the job.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Remove the standalone distiller deployment — delete from Docker Compose, CI, and <code>apps/distiller/src/index.ts</code></li>
+      <li>Delete <code>distiller.routes.ts</code> PSK snapshot/distill handlers and <code>applyDistillationBatch</code> HTTP path</li>
+      <li>Delete the orphaned <code>transcript.routes.ts</code> file (exists on disk, never mounted — Phase 0 / Sprint 1 relic)</li>
+      <li>Migrate LLM/context utilities from <code>apps/distiller/src/*</code> to <code>@caroline/shared</code> so the in-process <code>DistillerWorkerService</code> imports cleanly</li>
+      <li>Hard-enable in-process mode — remove <code>DISTILLER_IN_PROCESS</code> flag, make it the only path</li>
+      <li>Strip <code>DISTILLER_PSK</code> from <code>.env.example</code>, Docker Compose, and all code references</li>
+      <li>Fix/comment the three <code>as unknown as</code> escape hatches in the reshaped <code>distiller-worker.service.ts</code></li>
+      <li>Instrument RSS (<code>collectDefaultMetrics</code>) and per-event SSE broadcast latency histogram</li>
+      <li>Run the End-Poem stress test in full mode on in-process topology; capture p50/p95 for LLM, SSE, Express event-loop lag, and RSS</li>
+      <li>Compare against standalone baseline; if any p95 metric regresses &gt; 10%, open a reconsideration gate on the MIGRATE decision (do NOT hard-enable)</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Audio-worker 4→2 consolidation (D4 variant for audio-worker — explicitly deferred in epic backlog)</li>
+      <li>Streaming AssemblyAI migration (deferred — provider SDK research pending)</li>
+      <li>Embedding novelty pre-filter (backlogged in epic-backlog.html, Medium)</li>
+      <li>Snapshot rotation UI + <code>snapshot_history</code> re-add (backlogged in epic-backlog.html, Low)</li>
+      <li>Any new product features — this is purely architectural finishing work</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Topology Change — Standalone Distiller Removal</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Remove distiller from Docker Compose</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Delete the <code>distiller</code> service block (currently lines 63-78) and any <code>depends_on</code> / network references to it. Update the service count comment. Verify <code>docker compose ps</code> shows 3 services post-change.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Delete standalone distiller entrypoint</strong>
+        <data data-files="apps/distiller/src/index.ts"></data>
+        <p>Delete <code>apps/distiller/src/index.ts</code> — the top-level HTTP worker entrypoint that starts the standalone distiller main loop. The <code>apps/distiller/src/</code> codebase shrinks to LLM/context utilities only (destined for <code>@caroline/shared</code> in Task 1.5).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Delete distiller PSK routes + applyDistillationBatch</strong>
+        <data data-files="apps/backend/src/routes/distiller.routes.ts, apps/backend/src/index.ts"></data>
+        <p>Delete the PSK-guarded <code>GET /api/v1/internal/distiller/lobby/:id/snapshot</code> and <code>POST /api/v1/internal/distiller/lobby/:id/distill</code> handlers (the <code>applyDistillationBatch</code> HTTP path). Remove the <code>createDistillerRouter</code> mount from <code>apps/backend/src/index.ts</code>. The in-process <code>DistillerWorkerService</code> calls <code>syncService.getSnapshot()</code> and <code>syncService.applyDistillation()</code> directly — these routes are dead weight.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.4: Delete orphaned transcript routes</strong>
+        <data data-files="apps/backend/src/routes/transcript.routes.ts"></data>
+        <p>Delete <code>apps/backend/src/routes/transcript.routes.ts</code> — it exists on disk but was never mounted in <code>apps/backend/src/index.ts</code> (the dual-SSE-stream removal from Phase 0 / Sprint 1 left it orphaned). This is a clean-up relic; its logic was subsumed into the unified SSE stream.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.5: Migrate LLM/context utilities to shared</strong>
+        <data data-files="apps/distiller/src/context/, apps/distiller/src/llm/, packages/shared/src/"></data>
+        <p>Move <code>serializeWhiteboard</code>, <code>constructDistillerContext</code>, and any LLM prompt/context utilities from <code>apps/distiller/src/*</code> to <code>@caroline/shared</code> so the in-process <code>DistillerWorkerService</code> imports them cleanly without reaching across app packages. Delete the vacated distiller source files. Update all import paths.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Hard-Enable In-Process Mode</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Remove DISTILLER_IN_PROCESS feature flag</strong>
+        <data data-files="apps/backend/src/index.ts"></data>
+        <p>Remove the <code>DISTILLER_IN_PROCESS</code> env-var gate at <code>index.ts:216-219</code>. The in-process <code>DistillerWorkerService</code> starts unconditionally — it is now the only distiller path. Remove any <code>if (process.env.DISTILLER_IN_PROCESS === '1')</code> branches and dead code in the false branch.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Strip DISTILLER_PSK from configuration and code</strong>
+        <data data-files=".env.example, docker-compose.yml, apps/backend/src/routes/distiller.routes.ts, apps/distiller/src/"></data>
+        <p>Remove <code>DISTILLER_PSK</code> from <code>.env.example</code> and the Docker Compose environment block. Search for <code>x-distiller-psk</code> across the codebase and remove all references — the PSK header check is unnecessary now that the distiller shares the backend process. Run <code>grep -rn "x-distiller-psk\|DISTILLER_PSK" apps/ .env.example docker-compose.yml</code> and confirm zero hits afterward.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Update AGENTS.md architecture</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Update the Architecture section: 4 services → 3 ("Backend (Express + Automerge + Redis + in-process distiller)"), remove the standalone Distiller row. Update the Data Dependencies and Gotchas sections if they reference the standalone distiller. The Distiller section under "Audio Worker (unchanged)" becomes "Distiller — in-process background worker within the backend (autonomous: consumer groups → LLM → <code>applyDistillation</code>)".</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Type-Safety Clean-Up in Reshaped Distiller-Worker Code</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Fix/comment escape hatches in distiller-worker.service.ts</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>Three <code>as unknown as</code> escape hatches in the in-process distiller worker, none with boundary-justification comments per AGENTS.md mandate:</p>
+        <ul>
+          <li><strong>Line 125:</strong> <code>as unknown as StreamEntry</code> — narrows <code>Record&lt;string, string&gt;</code> from Redis stream entries to the local typed interface. Add <code>// Redis stream boundary: XREADGROUP returns Record&lt;string, string&gt;</code> or introduce a Zod parse to remove the cast.</li>
+          <li><strong>Line 135:</strong> <code>as unknown as LobbyDoc</code> — cross-package cast from Automerge snapshot to the shared <code>LobbyDoc</code> type. Add <code>// Automerge WASM snapshot → typed LobbyDoc boundary</code> or route through a proper <code>validateLobbyDoc</code> Zod schema.</li>
+          <li><strong>Line 145:</strong> <code>(doc as unknown as { whiteboard: unknown }).whiteboard as never</code> — double-assertion working around types for <code>constructDistillerContext</code>. Replace with a typed helper or narrow whiteboard access through <code>LobbyDoc.whiteboard</code>. This is the most problematic of the three — it should be <strong>eliminated</strong>, not just commented.</li>
+        </ul>
+        <p>After the D4 consolidation reshapes this file, revisit each site with the now-simpler code path and apply the best conversion strategy. Verify <code>grep -rn "as unknown as" apps/backend/src/services/distiller-worker.service.ts</code> returns zero hits without comments.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Measurement Debt Closure</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Enable collectDefaultMetrics (RSS instrumentation)</strong>
+        <data data-files="apps/backend/src/metrics.ts, apps/backend/src/index.ts"></data>
+        <p>Enable <code>collectDefaultMetrics()</code> in the backend's prom-client setup so <code>process_resident_memory_bytes</code> is exported at <code>/metrics</code>. This was flagged as "not instrumented" in <code>phase-1/sprint-1-…/findings.html</code>. Verify the metric appears at <code>http://localhost:4050/metrics</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Instrument SSE broadcast latency</strong>
+        <data data-files="apps/backend/src/services/sse.service.ts, apps/backend/src/metrics.ts"></data>
+        <p>Add a <code>sse_broadcast_latency_ms</code> histogram (prom-client) that records the wall-clock duration from event enqueue to SSE write completion. The existing broadcast log does not include per-event latency — flagged as "SSE broadcast latency not isolated" in <code>findings.html</code>. Verify the histogram appears at <code>/metrics</code> with meaningful buckets (e.g. 1, 5, 10, 50, 100, 500 ms).</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.3: Run End-Poem stress test (full mode)</strong>
+        <data data-files="apps/web/src/test/playbooks/end-poem-stress.playbook.html"></data>
+        <p>Deploy the in-process topology (3 services) and run the End-Poem stress test in full mode (not the 25-turn short mode used in Phase 1). Scrape <code>/metrics</code> at 5-second intervals. Capture p50/p95 for: LLM latency, Express event-loop lag, SSE broadcast latency, and RSS. Produce a measurement reference doc under the Phase 5 / Sprint 0 folder.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.4: Compare against standalone baseline — decision gate</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/findings.html"></data>
+        <p>Compare the full-mode results against the standalone baseline recorded in <code>findings.html</code> (Phase 1 / Sprint 1). The decision.html threshold: <strong>if any p95 metric regresses &gt; 10%, do NOT hard-enable</strong> — re-open <code>decision.html</code> with a Reconsideration section, present the data, and escalate. If all p95 deltas are within 10% (and the absolute values are acceptable), proceed to hard-enable (Task 2.1). Commit the measurement reference doc and update the sprint status.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Documentation Update</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Update SEAMS.md for new topology</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>The Distiller→Backend HTTP seam closes (the distiller is now in-process — no network boundary). Update the seam matrix: either drop the row or reframe it as an in-process service boundary. Re-verify every other seam still maps to a real contract test. Run <code>pnpm test:coverage-report</code> and confirm SEAMS.md row count matches the emitter output.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Update epic-overview.html for Phase 5 completion</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
+        <p>Update the Architecture section to reflect the 3-service topology ("Backend — sole mutation authority via <code>applyDistillation</code>, in-process distiller worker, supervised mediasoup worker"). Mark Phase 5 Sprint 0 as completed in the phase structure table. Update the Success statement if needed (three services, no "decision-gated" qualifier).</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.3: Update decision.html status</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/decision.html"></data>
+        <p>Add a section or annotation to the MIGRATE decision: "Status: EXECUTED — see Phase 5 / Sprint 0 for measurement results and consolidation commit." Link to the measurement reference doc.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.4: Regenerate doc navigation</strong>
+        <data data-files="Docs/index.html, Docs/epics/v1.5-architecture-consolidation/index.html, Docs/epics/v1.5-architecture-consolidation/phase-5/index.html"></data>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code> after all doc mutations. Verify <code>node Docs/scripts/validate-docs.mjs</code> and <code>node Docs/scripts/check-doc-drift.mjs</code> both pass clean.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Topology change</td><td>Docker Compose, Express routing, Redis consumer groups</td></tr>
+      <tr><td>In-process distiller</td><td><code>DistillerWorkerService</code> (existing flag-gated code, now always-on), <code>syncService.applyDistillation</code></td></tr>
+      <tr><td>LLM/context utilities</td><td><code>@caroline/shared</code> package — TypeScript refactoring</td></tr>
+      <tr><td>Metrics</td><td>prom-client — <code>collectDefaultMetrics</code> (RSS), new histogram (SSE latency)</td></tr>
+      <tr><td>Stress test</td><td>End-Poem playbook (WebMCP vitest runner or manual deployment), <code>/metrics</code> scraping</td></tr>
+      <tr><td>Type safety</td><td>TypeScript type guards, Zod schemas, boundary comments per AGENTS.md</td></tr>
+      <tr><td>Doc toolchain</td><td><code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code>, <code>generate-index.mjs</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>docker compose ps</code> shows 3 services: backend (+ in-process distiller), audio-worker, web — no standalone distiller</span><code>docker compose ps</code></li>
+    <li><input type="checkbox"><span>Zero hits for <code>x-distiller-psk</code>, <code>DISTILLER_IN_PROCESS</code>, or <code>applyDistillationBatch</code> in the codebase</span><code>grep -rn "x-distiller-psk\|DISTILLER_IN_PROCESS\|applyDistillationBatch" apps/ .env.example docker-compose.yml</code></li>
+    <li><input type="checkbox"><span><code>apps/distiller/src/index.ts</code> deleted; <code>apps/distiller/</code> contains only LLM/context utilities (marked for shared migration)</span><code>ls apps/distiller/src/index.ts 2&gt;&amp;1; echo "exit: $?"</code></li>
+    <li><input type="checkbox"><span><code>apps/backend/src/routes/transcript.routes.ts</code> deleted</span><code>ls apps/backend/src/routes/transcript.routes.ts 2&gt;&amp;1; echo "exit: $?"</code></li>
+    <li><input type="checkbox"><span><code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green</span><code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+    <li><input type="checkbox"><span>End-Poem full-mode measurement artifacts captured and committed under the Phase 5 / Sprint 0 folder as reference docs</span></li>
+    <li><input type="checkbox"><span>If MIGRATE hard-enabled: all p95 metric deltas are within 10% of standalone baseline. If any p95 regresses &gt; 10%, decision.html re-opened with Reconsideration section and hard-enable held back</span></li>
+    <li><input type="checkbox"><span><code>collectDefaultMetrics</code> enabled — <code>process_resident_memory_bytes</code> visible at <code>/metrics</code></span><code>curl -s http://localhost:4050/metrics | grep process_resident_memory_bytes</code></li>
+    <li><input type="checkbox"><span><code>sse_broadcast_latency_ms</code> histogram visible at <code>/metrics</code></span><code>curl -s http://localhost:4050/metrics | grep sse_broadcast_latency_ms</code></li>
+    <li><input type="checkbox"><span>SEAMS.md row count reconciles with <code>pnpm test:coverage-report</code> output</span><code>pnpm test:coverage-report</code></li>
+    <li><input type="checkbox"><span><code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code> clean</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span>AGENTS.md Architecture section reads 3 services; in-process distiller correctly described</span></li>
+    <li><input type="checkbox"><span><code>query-open-tasks.mjs</code> shows zero open v1.5 tasks</span><code>node Docs/scripts/query-open-tasks.mjs | grep -c v1.5</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Distiller Consolidation Execution (D4)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,3 +1,4 @@
+// @low-signal: mocks WebRTC boundary (MediaStreamTrack, MediaStream, navigator.mediaDevices)
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MediaService } from './MediaService';
 

@@ -40,7 +40,7 @@
       <tr><td>D8</td><td>tldraw↔Automerge bridge contract in two places</td><td>One typed boundary in <code>@caroline/shared</code> (<code>toTLRecord</code>/<code>fromTLRecord</code>), tested against real tldraw validator</td><td>Phase 3 / Sprint 0</td></tr>
       <tr><td>D9</td><td>Dual SSE streams per client</td><td>Merge peer-presence + transcript events into the sync SSE — one stream</td><td>Phase 0 / Sprint 1</td></tr>
       <tr><td>D10</td><td>Bespoke tooling (Docs CMS, Gas Town, ApiContract)</td><td><strong>Defer</strong> — no action this epic. Revisit as a separate hygiene epic.</td><td>—</td></tr>
-      <tr><td>D11</td><td>Dead/stub code accumulation</td><td>Full sweep — delete dead modules, expose-or-remove snapshot rotation, decide mcp-bridge</td><td>Phase 4 / Sprint 0</td></tr>
+      <tr><td>D11</td><td>Dead/stub code accumulation</td><td>Full sweep — delete dead modules, expose-or-remove snapshot rotation, decide mcp-bridge → <strong>retained</strong> (the 6-line Dockerfile is the WebMCP Phase 2 MCP-B relay, not a stub)</td><td>Phase 4 / Sprint 0</td></tr>
     </tbody>
   </table>
 </section>
@@ -160,11 +160,24 @@
         <td>Phase 3 / Sprint 0, Phase 1 / Sprint 0, Phase 0 / Sprint 1</td>
       </tr>
       <tr>
-        <td rowspan="1"><a href="phase-4/">Phase 4 — Hygiene &amp; Mandate Reconciliation</a></td>
+        <td rowspan="2"><a href="phase-4/">Phase 4 — Hygiene &amp; Mandate Reconciliation</a></td>
         <td><a href="phase-4/sprint-0-dead-code-sweep/">Sprint 0</a></td>
         <td>Dead Code Sweep &amp; Mandate Reconciliation</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>—</td>
+      </tr>
+      <tr>
+        <td><a href="phase-4/sprint-1-closure-hygiene/">Sprint 1</a></td>
+        <td>v1.5 Closure Hygiene</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 4 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-5/">Phase 5 — Distiller Consolidation Execution (D4)</a></td>
+        <td><a href="phase-5/sprint-0-distiller-consolidation-execution/">Sprint 0</a></td>
+        <td>Distiller Consolidation Execution</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 4 / Sprint 1</td>
       </tr>
     </tbody>
   </table>
@@ -202,7 +215,7 @@
     <li><input type="checkbox"> mediasoup worker death triggers supervised restart, not <code>process.exit(1)</code></li>
     <li><input type="checkbox"> One typed tldraw↔Automerge boundary in <code>@caroline/shared</code> — <code>useLobbyStore.ts</code> contains no prop-stripping logic</li>
     <li><input type="checkbox"> At least one real-seam contract test exists per service boundary; mocked-boundary tests carry a low-signal marker</li>
-    <li><input type="checkbox"> Dead code (executor.ts, orphaned Whisper modules, mcp-bridge stub) removed or explicitly retained with a deadline</li>
+    <li><input type="checkbox"> Dead code (executor.ts, orphaned Whisper modules) removed; <code>apps/mcp-bridge</code> retained as live MCP-B relay; snapshot rotation removed pending UI</li>
     <li><input type="checkbox"> AGENTS.md contains no unimplemented mandates (struck or moved to explicit backlog)</li>
     <li><input type="checkbox"> <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green</li>
     <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>

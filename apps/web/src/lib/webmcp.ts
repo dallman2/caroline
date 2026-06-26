@@ -124,7 +124,7 @@ function createPolyfill(): ModelContextAPI {
         execute,
       });
       if (typeof document !== 'undefined' && document.modelContext) {
-        // MCP-B polyfill runtime includes unregisterTool — strict ModelContext type omits it
+        // MCP-B polyfill boundary: document.modelContext type omits runtime methods (registerTool arg shape differs, unregisterTool absent); cast to polyfill API surface
         const ctx = document.modelContext as unknown as {
           registerTool(d: Record<string, unknown>, o?: { signal?: AbortSignal }): void;
           unregisterTool(n: string): void;
@@ -141,6 +141,7 @@ function createPolyfill(): ModelContextAPI {
     unregisterTool(name: string) {
       tools.delete(name);
       if (typeof document !== 'undefined' && document.modelContext) {
+        // MCP-B polyfill boundary: unregisterTool not on strict ModelContext type
         const ctx = document.modelContext as unknown as { unregisterTool(n: string): void };
         ctx.unregisterTool(name);
       }

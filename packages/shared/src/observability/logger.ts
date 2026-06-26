@@ -1,5 +1,9 @@
 import type { LogLevel, LogPayload } from './types';
 
+// Node/browser dual-environment: process exists at runtime in Node;
+// TypeScript resolves this declare across all composite build consumers.
+declare const process: { env?: Record<string, string | undefined> } | undefined;
+
 interface CorrelationProviderResult {
   correlationId?: string;
   userId?: string;

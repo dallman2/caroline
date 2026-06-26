@@ -152,3 +152,4 @@ services:
 volumes:
   postgres_data:
   mcp_bridge_data:
+

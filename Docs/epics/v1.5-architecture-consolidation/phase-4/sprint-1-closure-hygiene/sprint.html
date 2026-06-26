@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: v1.5 Closure Hygiene — Phase 4 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="4" data-sprint="1" data-status="planned">
+
+<header>
+  <h1>Sprint 1: v1.5 Closure Hygiene</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 4 / Sprint 0</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Make every v1.5 acceptance claim actually hold at a green, committed HEAD. Fix the gates that block AC9/AC10, commit the half-applied Phase 4 Sprint 0 worktree, clean the doc drift and stale references, reconcile the remaining <code>as unknown as</code> boundary deviations outside the tldraw bridge, tag the one unmarked low-signal test, and close the weakest real-seam gap (Seam 4 / Backend→SSE) with a genuine end-to-end socket test. No new architecture — finish the existing epic.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>At the end of Phase 4 / Sprint 0, the validation report identified that several gates are red, the working tree is dirty (deletions, markers, and untracked v1.5 artifacts are all uncommitted), and there are small but concrete gaps in doc integrity, type-safety boundary comments, and real-seam test signal. These block any honest "v1.5 complete" claim and must be resolved before the D4 distiller consolidation follow-up (Phase 5) or any subsequent epic.</p>
+  <ul>
+    <li><strong>AC9</strong> requires <code>pnpm lint</code>, <code>pnpm typecheck</code>, and <code>pnpm test:ci</code> all green — typecheck is red at HEAD, lint has 3 errors.</li>
+    <li><strong>AC10</strong> requires the doc toolchain to pass clean — 6 real broken breadcrumb links + SEAMS.md stale reference to a deleted file.</li>
+    <li><strong>D1</strong> calls for real-seam tests per boundary — Seam 4 (Backend→SSE) still uses a mock <code>Response</code> and has no real end-to-end EventSource-style test.</li>
+    <li><strong>Type-safety mandates</strong> require boundary comments on all non-approved <code>as unknown as</code> casts — <code>MediaService.ts</code> and <code>distiller-worker.service.ts</code> both have deviations. (The distiller-worker ones are deferred to Phase 5 when that file is reshaped; this sprint handles the rest.)</li>
+    <li><strong>SEAMS.md</strong> still references the deleted <code>audio-pipeline.e2e.test.ts</code> as a low-signal test, making the matrix stale.</li>
+    <li><strong>The v1.5 working tree is uncommitted</strong> — deletions, low-signal markers, AGENTS.md edits, and untracked artifacts (SEAMS.md, seam test files, low-signal-reporter.mjs, convention.html, epic-backlog.html) all exist only in the working tree, not at HEAD.</li>
+  </ul>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Fix <code>pnpm typecheck</code> — resolve <code>process</code> not found in the web composite build consuming <code>logger.ts</code></li>
+      <li>Fix <code>pnpm lint</code> — three unused vars in contract-test files</li>
+      <li>Commit the dirty v1.5 working tree (staged deletions, markers, untracked artifacts) and re-run the full gate on a clean HEAD</li>
+      <li>Fix 6 broken breadcrumb links in <code>phase-1/sprint-1-…/decision.html</code> and <code>findings.html</code></li>
+      <li>Prune the stale <code>SEAMS.md:98</code> row referencing the deleted <code>audio-pipeline.e2e.test.ts</code></li>
+      <li>Exclude <code>Docs/templates/*</code> from <code>validate-docs.mjs</code></li>
+      <li>Add boundary comments + type guards at <code>MediaService.ts:609,610</code> and promote/comment the <code>webmcp.ts:128,144</code> casts</li>
+      <li>Tag <code>pipeline.integration.test.ts</code> with <code>@low-signal</code> marker</li>
+      <li>Add a real end-to-end SSE test for Seam 4 (real <code>http.Server</code>/supertest + real EventSource-style client — no mock <code>Response</code>)</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (held for Phase 5 / Sprint 0)</h3>
+    <ul>
+      <li><code>distiller-worker.service.ts:125/135/145</code> boundary comments — file is reshaped by D4 consolidation; fix them there to avoid rework</li>
+      <li><code>redis.keys()</code> cleanup at <code>apps/distiller/src/index.ts:186</code> — that file is deleted in Phase 5 / Sprint 0</li>
+      <li>D4 distiller consolidation execution itself (standalone distiller removal, hard-enable in-process mode)</li>
+      <li>All v1.6 backlog items (audio-worker 4→2, streaming AssemblyAI, embedding pre-filter, snapshot-rotation UI)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Unblock Gates</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Fix pnpm typecheck</strong>
+        <data data-files="packages/shared/src/observability/logger.ts, packages/shared/tsconfig.json, apps/web/tsconfig.json"></data>
+        <p>Resolve <code>TS2591: Cannot find name 'process'</code> at <code>logger.ts:22,31</code> for the web composite build (<code>tsc -b</code>). The file uses <code>typeof process !== 'undefined'</code> as a Node/browser runtime guard — correct at runtime, but TypeScript in the web build has no Node types in scope. Options: (a) add <code>/// &lt;reference types="node" /&gt;</code> guarded by <code>typeof process !== 'undefined'</code>, (b) declare <code>declare const process: { env?: Record&lt;string, string&gt; }</code> in a shared <code>dom-env.d.ts</code> consumed by the web composite reference, or (c) move <code>SERVICE_NAME</code>/<code>LOG_LEVEL</code> reads behind existing <code>setCorrelationProvider</code>-style indirection. Pick the fix that does not regress the Node-side build. Run <code>pnpm typecheck</code> to confirm zero errors.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Fix pnpm lint</strong>
+        <data data-files="apps/backend/src/e2e/seam-audio-redis.test.ts, apps/backend/src/e2e/seam-redis-distiller.test.ts, apps/backend/src/e2e/seam-sse-web.test.ts"></data>
+        <p>Remove or prefix with <code>_</code> the three unused variables: <code>count</code> at <code>seam-audio-redis.test.ts:120</code>, <code>nextStart</code> at <code>seam-redis-distiller.test.ts:142</code>, <code>_newSyncState</code> at <code>seam-sse-web.test.ts:98</code>. Run <code>pnpm lint</code> to confirm zero errors (warnings tolerated).</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Commit the dirty v1.5 working tree</strong>
+        <data data-files="AGENTS.md, docker-compose.yml, apps/backend/src/e2e/SEAMS.md, apps/backend/src/e2e/seam-audio-redis.test.ts, apps/backend/src/e2e/seam-redis-distiller.test.ts, apps/backend/src/e2e/seam-sse-web.test.ts, Docs/epics/v1.5-architecture-consolidation/epic-backlog.html, Docs/scripts/low-signal-reporter.mjs, packages/shared/src/audio/"></data>
+        <p>Stage all Phase 4 Sprint 0 deletions (<code>executor.ts</code>, <code>transcription.worker.ts</code>, <code>audio.processor.ts</code>, <code>audio-pipeline.e2e.test.ts</code>, <code>promote.ts</code>, <code>test-distillation-loop.ts</code>), modified low-signal marker files, AGENTS.md edits, docker-compose edits, and the untracked v1.5 artifacts (SEAMS.md, all seam test files, low-signal-reporter.mjs, convention.html, epic-backlog.html, <code>packages/shared/src/audio/</code>). Re-run the full gate suite (<code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code>) on the committed HEAD. <code>git status</code> must be clean afterward.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Doc Drift Clean-Up</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Fix broken breadcrumb links</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/decision.html, Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/findings.html"></data>
+        <p>Both files have breadcrumb links one <code>../</code> too deep — they use <code>../../../../../index.html</code> (5 levels) and <code>../../../index.html</code> (3 levels) when they should use <code>../../../../index.html</code> (4 levels) and <code>../../index.html</code> (2 levels) to reach <code>Docs/</code> and the epic index respectively. The <code>../sprint.html</code> sibling link is correct. Fix all 6 broken hrefs (3 in each file).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Prune stale SEAMS.md row</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Remove or replace the stale row at line 98 referencing <code>apps/web/src/services/transcription/audio-pipeline.e2e.test.ts</code> — this file was deleted in Phase 4 / Sprint 0 and no longer exists. If no replacement low-signal test covers Seam 1, drop the row and adjust totals. Update the table's row count to match <code>pnpm test:coverage-report</code> output exactly.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Exclude templates from validate-docs.mjs</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs"></data>
+        <p>Add a filter to skip <code>Docs/templates/*</code> so the 17 <code>EPIC_NAME</code> placeholder false-positives drop out. After this fix, <code>node Docs/scripts/validate-docs.mjs</code> should report 0 real violations (once Task 2.1 is also done) instead of 23.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Type-Safety Boundary Reconciliation</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: MediaService boundary comments</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Lines 609 and 610 narrow mediasoup-client <code>Producer.stats</code> from <code>unknown</code> to <code>Array&lt;{score?: number; byteCount?: number}&gt;</code> with no boundary-justification comment. Add a one-line comment per AGENTS.md mandate (<code>// mediasoup-client third-party stats boundary — narrow Producer output</code>) or introduce a typed <code>ProducerStats</code> interface with a Zod-typeguard. Prefer the type guard if the mediasoup-client types allow it; otherwise the comment suffices.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Document webmcp.ts casts</strong>
+        <data data-files="apps/web/src/services/webmcp.ts"></data>
+        <p>Lines 128 and 144 cast <code>document.modelContext</code> — the MCP-B polyfill type omits runtime methods like <code>unregisterTool</code>. An inline comment already exists at line 127. Validate it matches the AGENTS.md boundary-comment format (<code>// MCP-B polyfill boundary — runtime methods omitted from strict ModelContext type</code>). If not already present, add the typed <code>ModelContext</code> interface in <code>@caroline/shared</code> and use it. Ensure this boundary is noted in AGENTS.md's enumerated approved-sites list.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Tag pipeline.integration.test.ts low-signal</strong>
+        <data data-files="apps/backend/src/e2e/pipeline.integration.test.ts"></data>
+        <p>Add <code>// @low-signal: mocks ioredis, api.client</code> as the first line of the file. This test (covering Seams 1 and 4) uses mocked Redis and API client but was not tagged when the low-signal convention was applied in Phase 3 / Sprint 1. Verify it still runs correctly post-tagging and that <code>pnpm test:coverage-report</code> correctly classifies it.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Close the One Substantive Test Gap</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Real end-to-end SSE test for Seam 4</strong>
+        <data data-files="apps/backend/src/e2e/seam-sse-e2e.test.ts, apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Seam 4 (Backend→SSE) is the weakest seam: <code>sync.integration.test.ts:16</code> uses <code>as unknown as Response</code> (mock), and <code>sse-merge.test.ts</code> is tagged <code>@low-signal</code>. No test exercises the actual SSE socket write path end-to-end with a real HTTP/SSE client — precisely the gap the inverted-pyramid critique (D1) was meant to close.</p>
+        <p>Add <code>apps/backend/src/e2e/seam-sse-e2e.test.ts</code> that: (a) uses a real Express app via <code>createApp()</code> with real <code>AutomergeService</code> + real <code>SyncService</code> (same real-Automerge WASM as other seam tests), (b) creates a real <code>http.Server</code> (or supertest) with a real EventSource-style client that connects to the SSE endpoint, (c) triggers a named SSE event (crdt_sync, transcript, peer_presence) and asserts the EventSource received exactly the expected fields, (d) verifies the SSE event name and data payload match the <code>SseEvent</code> union type. Update <code>SEAMS.md</code> Seam 4 row to real tier. Verify <code>pnpm test:coverage-report</code> shows Real-Seam count increasing by 1.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>TypeScript gate fix</td><td><code>tsconfig.json</code> composite references, ambient declarations</td></tr>
+      <tr><td>Lint fix</td><td><code>eslint</code> — remove or prefix unused vars</td></tr>
+      <tr><td>Doc validation</td><td><code>Docs/scripts/validate-docs.mjs</code>, <code>Docs/scripts/check-doc-drift.mjs</code>, <code>Docs/scripts/low-signal-reporter.mjs</code></td></tr>
+      <tr><td>Type-safety</td><td>TypeScript type guards, Zod schemas, boundary comments per AGENTS.md</td></tr>
+      <tr><td>SSE test</td><td>Vitest + supertest + real <code>EventSource</code> (node-EventSource polyfill or <code>http.Server</code> + manual chunk parsing) + real Automerge WASM</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>pnpm lint</code> exits 0 with zero errors</span><code>pnpm lint</code></li>
+    <li><input type="checkbox"><span><code>pnpm typecheck</code> exits 0 with zero errors</span><code>pnpm typecheck</code></li>
+    <li><input type="checkbox"><span><code>pnpm test:ci</code> exits 0 with all tests passing</span><code>pnpm test:ci</code></li>
+    <li><input type="checkbox"><span><code>git status</code> is clean — the dirty v1.5 tree is fully committed at HEAD</span><code>git status</code></li>
+    <li><input type="checkbox"><span><code>validate-docs.mjs</code> reports zero real violations (templates excluded)</span><code>node Docs/scripts/validate-docs.mjs</code></li>
+    <li><input type="checkbox"><span><code>check-doc-drift.mjs</code> reports zero v1.5 drift</span><code>node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span><code>test:coverage-report</code> shows Real-Seam >= 62, Low-Signal unchanged (Seam 4 promoted; pipeline.integration tagged)</span><code>pnpm test:coverage-report</code></li>
+    <li><input type="checkbox"><span>SEAMS.md Seam 4 row tier is real, and the stale audio-pipeline.e2e row is gone</span></li>
+    <li><input type="checkbox"><span>SEAMS.md row count exactly matches <code>test:coverage-report</code> emitter output</span></li>
+    <li><input type="checkbox"><span>Zero <code>as unknown as</code> outside the approved tldraw boundary in production code lacking a boundary comment</span><code>grep -rn "as unknown as" apps/ packages/ --include="*.ts" --include="*.tsx" | grep -v '.test.' | grep -v 'tldraw-boundary' | grep -v '/test/'</code></li>
+    <li><input type="checkbox"><span><code>query-open-tasks.mjs</code> shows zero open tasks within v1.5 (except the new Phase 5 / Sprint 0 ones)</span><code>node Docs/scripts/query-open-tasks.mjs | grep -c v1.5</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 4</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: v1.5 Closure Hygiene</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -1,6 +1,6 @@
 import { OpusEncoder } from '@discordjs/opus';
 import { AssemblyAIProvider } from './AssemblyAIProvider';
-import { logger } from '@caroline/shared';
+import { logger, UTTERANCE_STREAM_FIELDS } from '@caroline/shared';
 import dgram from 'dgram';
 import Redis from 'ioredis';
 import { WaveFile } from 'wavefile';
@@ -250,16 +250,20 @@ export class TranscriptionManager {
       });
 
       this.redis.publish('transcription:utterance', JSON.stringify(utterance));
-      
+
+      const fieldValues: Record<string, string> = {
+        userId: utterance.participantId,
+        speaker: utterance.speaker,
+        type: 'transcript',
+        content: utterance.text,
+        timestamp: utterance.timestamp.toString(),
+      };
+
       this.redis.xadd(
         `lobby:${session.lobbyId}:stream`, 
         'MAXLEN', '~', '10000', 
         '*', 
-        'userId', utterance.participantId,
-        'speaker', utterance.speaker,
-        'type', 'transcript', 
-        'content', utterance.text,
-        'timestamp', utterance.timestamp.toString()
+        ...UTTERANCE_STREAM_FIELDS.flatMap(f => [f, fieldValues[f]!])
       );
     }
   }

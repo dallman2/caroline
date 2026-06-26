@@ -7,6 +7,7 @@
  *
  * Uses in-process response mocking rather than network EventSource.
  */
+// @low-signal: mocks AutomergeService and Response (in-process SSE without real Automerge)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SyncService } from '../services/sync.service';
 import { AutomergeService } from '../services/automerge.service';
