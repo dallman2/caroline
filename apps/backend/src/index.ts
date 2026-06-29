@@ -141,8 +141,22 @@ export function createApp(
   app.use('/auth', createAuthRouter(authService));
   app.use('/api/v1/sync', createSyncRouter(sync, authService, redisService, undefined, presenceService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
+
+  // E2E stress-test harness: monotonic transcript entry count per lobby (Redis XLEN)
+  // Must be before the lobby router to avoid route interception
+  app.get('/api/v1/lobby/:id/transcript-count', async (req, res) => {
+    try {
+      const count = await transcriptionService.getTranscriptCount(req.params['id'] || '');
+      res.json({ count });
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error('Failed to get transcript count', { error: { message: error.message }, lobbyId: req.params['id'] });
+      res.status(500).json({ error: 'Failed to get transcript count' });
+    }
+  });
+
   app.use('/api/v1/lobby', createLobbyRouter(redisService, autoService, authService, sync));
-  app.use('/api/v1/webrtc', createWebRtcRouter(webrtc, authService, undefined, 
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtc, authService, undefined,
     (lobbyId: string) => transcriptionService.getConsumerStatsForLobby(lobbyId)));
   app.use('/api/v1/canvas', createCanvasRoutes(sync, authService));
   app.use('/api/v1/tool-call', createToolCallRoutes(sync, authService));
