@@ -1,4 +1,4 @@
-import type { WhiteboardDoc, ShapeRecord } from '@caroline/shared';
+import type { WhiteboardDoc, ShapeRecord } from '../schemas/automerge';
 
 function stripPrefix(id: string): string {
   const colonIdx = id.indexOf(':');

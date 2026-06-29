@@ -16,8 +16,6 @@
     "baseUrl": ".",
     "rootDir": ".",
     "paths": {
-      "@caroline/distiller": ["apps/distiller/src/index.ts"],
-      "@caroline/distiller/*": ["apps/distiller/src/*"],
       "@caroline/shared": ["packages/shared/src/index.ts"],
       "@caroline/shared/*": ["packages/shared/src/*"],
       "@caroline/testing": ["packages/testing/src/index.ts"]

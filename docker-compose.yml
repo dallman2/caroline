@@ -34,8 +34,8 @@ services:
       dockerfile: apps/backend/Dockerfile
     ports:
       - "${BACKEND_HOST_PORT}:${BACKEND_HOST_PORT}"
-      - "40000-40050:40000-40050/udp"
-      - "40000-40050:40000-40050/tcp"
+      - "40000-40100:40000-40100/udp"
+      - "40000-40100:40000-40100/tcp"
     labels:
       service_name: "caroline-backend"
     env_file:
@@ -53,30 +53,6 @@ services:
       - AUDIO_WORKER_URL=http://audio-worker:4060
       - MEDIASOUP_LISTEN_IP=0.0.0.0
       - MEDIASOUP_ANNOUNCED_IP=${LAN_IP:-127.0.0.1}
-    depends_on:
-      - postgres
-      - redis
-    networks:
-      - caroline-app
-      - caroline-obs
-
-  distiller:
-    build:
-      context: .
-      dockerfile: apps/distiller/Dockerfile
-    labels:
-      service_name: "caroline-distiller"
-    env_file:
-      - .env
-    environment:
-      - IS_DOCKER=true
-      - LOG_LEVEL=${LOG_LEVEL}
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/caroline
-      - REDIS_URL=redis://redis:6379
-      - BACKEND_URL=http://backend:4050
-      - DISTILLER_PSK=caroline-internal-secret
-      - SERVICE_NAME=caroline-distiller
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
     depends_on:
       - postgres
       - redis

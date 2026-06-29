@@ -477,13 +477,12 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             capturingRef.current = false;
           };
 
+          const mode = (typeof input.mode === 'string' ? input.mode : 'replace_track') as 'replace_track' | 'system_audio';
+
           const FETCH_TIMEOUT_MS = 10000;
 
           let blobUrl: string;
           if (typeof input.data === 'string' && input.data.length > 0) {
-            // Pre-loaded base64 data URL injected by CDP bridge — bypasses
-            // browser-side fetch() which can hang inside CDP Runtime.evaluate.
-            // Convert to Blob URL to avoid canplaythrough stalls on large data URLs.
             const parts = (input.data as string).split(',');
             const mimeMatch = parts[0]?.match(/:(.*?);/);
             const mime = mimeMatch?.[1] || 'audio/wav';
@@ -494,7 +493,6 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             }
             const blob = new Blob([bytes], { type: mime });
             blobUrl = URL.createObjectURL(blob);
-            // Keep a reference to prevent Chrome from GC'ing the Blob
             (window as unknown as Record<string, unknown>).__caroline_blob = blob;
           } else {
             const url = input.url as string;
@@ -518,9 +516,9 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             const blob = new Blob([audioBuffer], { type: 'audio/wav' });
             blobUrl = URL.createObjectURL(blob);
           }
+
           const audio = new Audio(blobUrl);
           audio.loop = false;
-
           audio.style.display = 'none';
           document.body.appendChild(audio);
 
@@ -536,6 +534,57 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
               audio.addEventListener('error', onError, { once: true });
               setTimeout(() => { removeListeners(); reject(new Error('Audio ready timeout after 15s')); }, 15000);
               audio.load();
+            });
+          } catch (e) {
+            cleanup();
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            return { success: false, duration: 0, message: (e as Error).message };
+          }
+
+          if (mode === 'system_audio') {
+            audio.onended = () => {
+              URL.revokeObjectURL(blobUrl);
+              audio.remove();
+              cleanup();
+            };
+            try {
+              // system_audio routes through the system output (BlackHole loopback)
+              // → mic input → WebRTC producer. The audio MUST play audibly so the
+              // virtual loopback carries signal; volume=0 would mute the output
+              // and the mic would capture only silence.
+              await Promise.race([
+                audio.play(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
+              ]);
+            } catch (e) {
+              cleanup();
+              URL.revokeObjectURL(blobUrl);
+              audio.remove();
+              return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
+            }
+            return { success: true, duration: audio.duration || 0, message: 'System audio playback started — audio routes through system mic / BlackHole' };
+          }
+
+          // mode === 'replace_track': play first to produce real frames, then swap
+          audio.volume = 0;
+          try {
+            await Promise.race([
+              audio.play(),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
+            ]);
+          } catch (e) {
+            cleanup();
+            URL.revokeObjectURL(blobUrl);
+            audio.remove();
+            return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
+          }
+
+          try {
+            await new Promise<void>((resolve, reject) => {
+              const onProgress = () => { audio.removeEventListener('timeupdate', onProgress); resolve(); };
+              audio.addEventListener('timeupdate', onProgress, { once: true });
+              setTimeout(() => { audio.removeEventListener('timeupdate', onProgress); reject(new Error('Audio element did not produce frames within 2s')); }, 2000);
             });
           } catch (e) {
             cleanup();
@@ -570,20 +619,6 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             audio.remove();
             cleanup();
           };
-
-          try {
-            await Promise.race([
-              audio.play(),
-              new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
-            ]);
-          } catch (e) {
-            cleanup();
-            await onReplaceAudioTrack(null);
-            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
-          }
 
           return { success: true, duration: audio.duration || 0, message: 'Audio capture started — audio routes through WebRTC pipeline' };
         },

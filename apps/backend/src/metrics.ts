@@ -1,9 +1,10 @@
-import { Counter, Gauge } from 'prom-client';
-import { register } from 'prom-client';
+import { Counter, Gauge, Histogram, register, collectDefaultMetrics } from 'prom-client';
 
 register.setDefaultLabels({
   service: 'caroline-backend'
 });
+
+collectDefaultMetrics({ prefix: 'nodejs_' });
 
 export const syncClients = new Gauge({
   name: 'sync_clients',
@@ -54,4 +55,17 @@ export const mediasoupWorkerAlive = new Gauge({
 export const mediasoupWorkerRestarts = new Counter({
   name: 'mediasoup_worker_restarts_total',
   help: 'Total number of mediasoup worker restarts',
+});
+
+export const sseBroadcastLatencyMs = new Histogram({
+  name: 'sse_broadcast_latency_ms',
+  help: 'SSE broadcast latency from enqueue to write completion',
+  labelNames: ['event'],
+  buckets: [1, 5, 10, 50, 100, 500, 1000],
+});
+
+export const transcriptionPipelineSetupFailures = new Counter({
+  name: 'transcription_pipeline_setup_failures_total',
+  help: 'Total number of handleAudioProducer failures, by reason',
+  labelNames: ['reason'],
 });

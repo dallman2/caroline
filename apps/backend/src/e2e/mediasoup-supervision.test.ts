@@ -1,3 +1,4 @@
+// @low-signal: mocks mediasoup (worker lifecycle logic only; real worker exercised in seam-rtp-relay.test.ts)
 /**
  * Contract Test: mediasoup Worker Supervision (Phase 2, Sprint 0 — Task 1.4)
  *

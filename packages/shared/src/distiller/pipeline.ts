@@ -1,5 +1,6 @@
-import Redis from 'ioredis';
-import { GROUP_NAME, WORKER_ID, BATCH_COUNT, BLOCK_MS } from './constants';
+import type Redis from 'ioredis';
+import { logger } from '../observability/logger';
+import type { OpenAI } from 'openai';
 
 export interface StreamEntry {
   id: string;
@@ -10,6 +11,10 @@ export interface StreamEntry {
   [key: string]: string;
 }
 
+const GROUP_NAME = 'distiller';
+const DEFAULT_BATCH_COUNT = 100;
+const DEFAULT_BLOCK_MS = 5000;
+
 /**
  * Reads new entries from a lobby's stream using Redis consumer groups.
  * Uses XREADGROUP with the `>` ID to receive only undelivered entries.
@@ -17,13 +22,14 @@ export interface StreamEntry {
 export async function fetchLobbyBuffer(
   redis: Redis,
   lobbyId: string,
-  count = BATCH_COUNT,
-  blockMs = BLOCK_MS
+  workerId?: string,
+  count = DEFAULT_BATCH_COUNT,
+  blockMs = DEFAULT_BLOCK_MS
 ): Promise<StreamEntry[]> {
   const streamKey = `lobby:${lobbyId}:stream`;
   try {
     const results = await redis.xreadgroup(
-      'GROUP', GROUP_NAME, WORKER_ID,
+      'GROUP', GROUP_NAME, workerId || 'distiller-shared',
       'COUNT', count,
       'BLOCK', blockMs,
       'STREAMS', streamKey, '>'
@@ -56,7 +62,7 @@ export function mergeTranscripts(entries: StreamEntry[]): MergedTranscript[] {
   const merged: MergedTranscript[] = [];
   for (const entry of entries) {
     if (entry.type !== 'transcript') continue;
-    
+
     const prev = merged[merged.length - 1];
     if (prev && prev.userId === entry.userId) {
       prev.content = prev.content + ' ' + entry.content;
@@ -67,4 +73,30 @@ export function mergeTranscripts(entries: StreamEntry[]): MergedTranscript[] {
     }
   }
   return merged;
+}
+
+/**
+ * Safely parses tool calls from the LLM response, skipping any with malformed JSON.
+ */
+export function parseToolCalls(
+  toolCalls: OpenAI.Chat.Completions.ChatCompletionMessageToolCall[],
+  lobbyId: string
+): Array<{ name: string; args: Record<string, unknown> }> {
+  const parsed: Array<{ name: string; args: Record<string, unknown> }> = [];
+  for (const tc of toolCalls) {
+    if (tc.type !== 'function') continue;
+    try {
+      parsed.push({
+        name: tc.function.name,
+        args: JSON.parse(tc.function.arguments),
+      });
+    } catch {
+      logger.warn('Skipping malformed tool call arguments', {
+        lobbyId,
+        name: tc.function.name,
+        raw: tc.function.arguments,
+      });
+    }
+  }
+  return parsed;
 }

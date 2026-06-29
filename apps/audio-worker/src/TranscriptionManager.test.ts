@@ -44,15 +44,18 @@ describe('TranscriptionManager — speaker field in Redis', () => {
 
   beforeEach(async () => {
     mockProvider = {
-      transcribeChunk: vi.fn().mockResolvedValue([{
-        text: 'hello world',
-        confidence: 0.99,
-        participantId: 'user-a',
-        speaker: 'user-a',
-        lobbyId: 'lobby-1',
-        timestamp: 1234567890123,
-        isFinal: true,
-      }]),
+      transcribeChunk: vi.fn().mockImplementation(
+        (_wavBuffer: Buffer, _lobbyId: string, participantId: string) =>
+          Promise.resolve([{
+            text: 'hello world',
+            confidence: 0.99,
+            participantId,
+            speaker: participantId,
+            lobbyId: 'lobby-1',
+            timestamp: 1234567890123,
+            isFinal: true,
+          }])
+      ),
     };
 
     manager = new TranscriptionManager(mockProvider as unknown as AssemblyAIProvider);
@@ -133,5 +136,52 @@ describe('TranscriptionManager — speaker field in Redis', () => {
       'content', 'hello world',
       'timestamp', expect.any(String),
     );
+  });
+
+  it('two concurrent sessions emit distinct userId fields in Redis XADD', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mgr = manager as any;
+    // Access the Redis instance directly from the manager
+    const redis = mgr.redis as { xadd: ReturnType<typeof vi.fn>; publish: ReturnType<typeof vi.fn> };
+    vi.mocked(redis.xadd).mockClear();
+
+    const pcmBuf = Buffer.alloc(192000);
+    for (let i = 0; i < pcmBuf.length; i += 4) {
+      pcmBuf.writeInt16LE(5000, i);
+      pcmBuf.writeInt16LE(5000, i + 2);
+    }
+
+    mgr.activeTranscriptionsMap.set('producer-aaa', {
+      buffer: [Buffer.from(pcmBuf)],
+      lastEmitTime: 0,
+      lobbyId: 'lobby-1',
+      participantId: 'user-a',
+      udpSocket: { on: vi.fn(), close: vi.fn(), address: () => ({ address: '0.0.0.0', port: 0 }) },
+      decoder: { decode: vi.fn() },
+    });
+
+    mgr.activeTranscriptionsMap.set('producer-bbb', {
+      buffer: [Buffer.from(pcmBuf)],
+      lastEmitTime: 0,
+      lobbyId: 'lobby-1',
+      participantId: 'user-b',
+      udpSocket: { on: vi.fn(), close: vi.fn(), address: () => ({ address: '0.0.0.0', port: 0 }) },
+      decoder: { decode: vi.fn() },
+    });
+
+    await mgr.emitChunk('producer-aaa');
+    await mgr.emitChunk('producer-bbb');
+
+    const calls = redis.xadd.mock.calls;
+    expect(calls.length).toBe(2);
+
+    const userIds = calls.map((call: unknown[]) => {
+      const fields: string[] = call.slice(1) as string[];
+      const idx = fields.indexOf('userId');
+      return idx >= 0 ? fields[idx + 1] : null;
+    });
+
+    expect(userIds).toContain('user-a');
+    expect(userIds).toContain('user-b');
   });
 });

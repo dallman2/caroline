@@ -10,8 +10,8 @@ Follow the skill at `.opencode/skills/end-poem-stress-test/SKILL.md` exactly:
 1. Verify prerequisites (Docker, assets, backend health)
 2. Start the stress test in background, then poll the progress file for real-time updates
 3. Apply abort criteria at every poll — kill the test early if the pipeline is clearly failing
-4. For the full 76-turn run: pass `--long` to the playbook
-5. Once complete, pipe the result to the verifier: `node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json`
+4. Default mode: `--pipeline-only` (~90s audio canary). For full 76-turn run: pass `--long`. For rubric-only (no audio): pass `--rubric-only` (uses Vitest playbook)
+5. Once complete, pipe the result to the verifier: `node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json --mode [short|long]`
 6. Present the 12-point rubric score and suggest tuning actions (thresholds auto-scale by turn count)
 
 ## Background + Poll + Abort Execution Protocol
@@ -22,7 +22,7 @@ Use this pattern:
 ### Step 1: Start the script in background
 
 ```bash
-bash apps/web/e2e/end-poem-playbook.sh [--long] \
+bash apps/web/e2e/end-poem-playbook.sh [--pipeline-only|--long|--rubric-only] \
   > /tmp/end-poem-output.json \
   2>/tmp/end-poem-stderr.log \
   &
@@ -164,6 +164,7 @@ PYEOF
 | `HIGH_ERRORS(N%)` | ≥30% of turns have capture_audio errors | **Abort.** Report error rate. Check if errors are on one tab (WebRTC issue) or both (backend/infra). |
 | `NO_SHAPES_AFTER_120s` | 2+ minutes of audio with zero shapes produced | **Abort.** Distiller is not extracting anything. Check distiller logs for API errors or prompt blockage. |
 | `STALLED_AT_N_SHAPES` | Shape count frozen for 3+ snapshots after 3 minutes | **Abort.** Distiller stopped producing new shapes. It may have reached its "done" threshold prematurely. |
+| `AUDIO_PIPELINE_BROKEN` | Pre-playback transcript verification gate failed: no transcript entries within 45s of a diagnostic capture_audio | **Abort immediately.** The audio pipeline is not delivering data — check mediasoup RTP relay, audio-worker UDP socket, and AssemblyAI connectivity. This aborts in ~45s instead of 120s. |
 
 ### Step 3: Abort or continue
 

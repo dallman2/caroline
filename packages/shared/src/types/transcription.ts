@@ -15,4 +15,11 @@ export interface TranscriptionEvent {
   timestamp: string;
   tier: TranscriptionTier;
   mode: DiarizationMode;
+  /**
+   * Stable utterance identifier propagated through the pipeline (audio-worker → Redis → backend → web).
+   * Set by the audio worker at emission time, preserved through all intermediary layers.
+   * Allows the web-side dedup to key on a stable ID rather than ${text}|${timestamp}|${participantId},
+   * which can collide on retried batches with the same text+timestamp.
+   */
+  utteranceId?: string;
 }

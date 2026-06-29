@@ -103,7 +103,7 @@
         <strong>Task 1.3: Place test audio asset</strong>
         <p>Confirm <code>apps/web/public/test-assets/golden-path.wav</code> exists. This is the audio file that <code>play_test_audio</code> plays through AudioContext for transcription testing.</p>
       </div>
-    </li>
+    <data data-files="apps/web/public/test-assets/golden-path.wav"></data></li>
   </ol>
 
   <h3>2. Golden Path Playbook Execution</h3>
@@ -114,7 +114,7 @@
         <strong>Task 2.1: Execute golden path via OpenCode</strong>
         <p>From within OpenCode, run: "run the golden path playbook against localhost:5050". The playbook-runner skill should activate, read <code>Docs/playbooks/golden-path.playbook.html</code>, and execute all 7 steps. Document the results.</p>
       </div>
-    </li>
+    <data data-files="Docs/playbooks/golden-path.playbook.html"></data></li>
     <li data-task-id="2.2">
       <input checked type="checkbox">
       <div>
@@ -165,21 +165,21 @@
         <strong>Task 4.1: Run validate-docs.mjs</strong>
         <p>Run <code>node Docs/scripts/validate-docs.mjs --verbose</code>. All sprint plans and playbook documents must pass validation.</p>
       </div>
-    </li>
+    <data data-files="Docs/scripts/validate-docs.mjs"></data></li>
     <li data-task-id="4.2">
       <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Run generate-index.mjs</strong>
         <p>Run <code>node Docs/scripts/generate-index.mjs</code>. Confirm new sprints (4, 4.1, 4.2, 4.3) and playbooks appear in navigation indexes.</p>
       </div>
-    </li>
+    <data data-files="Docs/scripts/generate-index.mjs node Docs/scripts/generate-index.mjs"></data></li>
     <li data-task-id="4.3">
       <input checked type="checkbox">
       <div>
         <strong>Task 4.3: Run check-doc-drift.mjs</strong>
         <p>Run <code>node Docs/scripts/check-doc-drift.mjs</code>. Confirm no stale file references from deleted files.</p>
       </div>
-    </li>
+    <data data-files="Docs/scripts/check-doc-drift.mjs node Docs/scripts/check-doc-drift.mjs"></data></li>
   </ol>
 
   <h3>5. Gap Remediation</h3>
@@ -199,7 +199,7 @@
         <p>Root cause: Chrome was started with <code>--use-fake-device-for-media-stream</code> (constant-tone fake mic) which can't capture speaker output from <code>play_test_audio</code>. Fix: add <code>--use-file-for-fake-audio-capture=path/to/test-audio.wav</code> to inject the WAV directly into the fake mic stream. Transcript appears within ~15s. Updated both the playbook-runner SKILL.md and sprint documentation with this flag.</p>
         <p>Canvas shapes require LLM-actionable transcript content. Current test WAV says "Nice." — not enough to trigger shape creation. Pipeline verified working: distiller processed transcript, LLM responded, chose not to act (correct behavior for non-instructional content).</p>
       </div>
-    </li>
+    <data data-files="--use-file-for-fake-audio-capture=path/to/test-audio.wav"></data></li>
   </ol>
 </section>
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseToolCalls } from './index';
+import { parseToolCalls } from '@caroline/shared/node';
 
 describe('Distiller App', () => {
   describe('parseToolCalls', () => {

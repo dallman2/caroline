@@ -124,8 +124,12 @@ export const LobbyView: React.FC = () => {
       });
     }
 
-    // Remote participants
+    // Remote participants — filter out the local user's own userId.
+    // Any upstream self-leak (e.g. peer-producer without self-guard,
+    // undefined producer userId) should never produce a duplicate tile
+    // alongside the localSelf entry above.
     for (const [uid, p] of remoteParticipants) {
+      if (user && uid === user.id) continue;
       list.push({
         userId: uid,
         displayName: participantNames.get(uid) || uid.slice(0, 8),

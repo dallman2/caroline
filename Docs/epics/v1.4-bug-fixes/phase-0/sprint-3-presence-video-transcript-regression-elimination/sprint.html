@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 3: Presence, Video &amp; Transcript Regression Elimination — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="3" data-status="backlog">
+
+<header>
+  <h1>Sprint 3: Presence, Video &amp; Transcript Regression Elimination</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 3</span>
+    <span>Depends on: Sprint 2 (WebRTC userId Guard)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p><em><strong>SUPERSEDED by Sprint 7 (Transcription Speaker-Attribution Authoritative Fix).</strong> Most Sprint 3 tasks were already completed by Sprint 5 (self-consume guard at <code>webrtc.routes.ts:133-150</code> is live; <code>MediaService-peer-producer-guard.test.ts</code> and <code>LobbyView-dedup.test.tsx</code> exist; presence, transcript, and video fixes confirmed in source; End-Poem 76-turn mode run via the stress-test subagent). The genuinely-undone work (transcript speaker-attribution root cause and manual 2-tab verification) is captured in Sprint 7 — see <a href="../sprint-7-transcription-speaker-attribution/sprint.html">Sprint 7</a> and its <a href="../sprint-7-transcription-speaker-attribution/sprint.html">Supersede Map</a> for the per-task disposition.</em></p>
+  <p><em>Original objective preserved below for the audit trail.</em></p>
+  <p>Permanently eliminate four recurring regressions that slip past the test suite: (1) participant presence divergence — 3 participants in a 2-user call, sets differ across tabs; (2) WebRTC video silent failures — audio works, video tracks don't deliver; (3) transcript "one giant blob" — consecutive utterances concatenate into a single entry with no attributions; (4) self-producer consumption — the local tab consumes its own audio producer, rendering an audio-only self-tile. Each has reappeared after prior fixes because those were symptomatic and the tests gave false confidence. This sprint applies structural fixes at verified root causes, adds a backend defense-in-depth guard, adds real-seam regression tests, deploys, and re-validates with the End-Poem stress test.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Three failure modes recurred simultaneously, destroying trust in the testing process. Investigation this round found four root-cause layers:</p>
+
+  <h3>1. Presence (3-of-2 + cross-tab divergence)</h3>
+  <p><code>broadcastPeerJoined</code> lacked <code>excludeUserId</code> → the originator received its own join event, adding self to <code>remoteParticipantMap</code>. Combined with <code>LobbyView</code> building <code>[localSelf, ...remoteParticipants]</code>, the originator rendered self + self-as-remote + other = 3. Additionally, presence was wired to the WebRTC transport lifecycle (not SSE), so late-joiners missed peers without active producers — the sets differed across tabs. <em>(Fixes already on disk, undeployed — see Prior Work.)</em></p>
+
+  <h3>2. Video (audio works, video silent)</h3>
+  <p><code>consumeRemoteProducer</code> silently returned when <code>recvTransport</code> was null with no requeue; swallowed consume failures gave a false "ready" signal; <code>consumer.resume()</code> was never called for paused peer consumers on either frontend or backend. <em>(Fixes already on disk, undeployed.)</em></p>
+
+  <h3>3. Transcript blob</h3>
+  <p><code>useTranscription.ts:63</code> merged whenever <code>lastEntry.speaker === event.speaker</code>, ignoring <code>isFinal</code>. AssemblyAI emits <code>isFinal: true</code> per batch utterance with <code>speaker = participantId</code> (constant per mic), so consecutive finals concatenated into a single growing entry. <strong>Note: Sprint 2 explicitly listed "changing the coalescing behavior" as OUT-OF-SCOPE ("correct by design — same-speaker entries should merge"). The user's recurrence proves that assumption was wrong — this sprint revisits it.</strong> A full pipeline audit confirmed the only lossy collation point is the frontend merge rule; audio-worker, Redis, and backend layers emit utterances individually. <em>(Fix already on disk, undeployed.)</em></p>
+
+  <h3>4. NEW — Self-producer consumption (audio-only self-tile)</h3>
+  <p><code>MediaService.ts</code> <code>peer-producer</code> SSE handler has <strong>no self-guard</strong> (unlike its three sibling handlers: <code>peer-joined</code>, <code>peer-left</code>, <code>presence-snapshot</code>). When the backend exclude fails (e.g., producer <code>appData.userId</code> is <code>undefined</code>/<code>'unknown'</code> from an early producer), the local tab consumes its OWN audio producer and attributes the track to the local userId → renders as an audio-only self-tile. Amplified by <code>LobbyView.tsx</code> which builds <code>[localSelf, ...remoteParticipants]</code> with <strong>no userId deduplication</strong> → duplicate tiles. This is the "3 participants, audio-only = the 'you' user" symptom the user reported.</p>
+
+  <h3>Why these weren't caught by tests</h3>
+  <p>Existing tests mock away the very event wiring that fails: <code>useTranscription.test.ts:9</code> has an inert <code>onEvent = vi.fn().mockReturnValue(vi.fn())</code> stub — the utterance handler is never invoked, so the merge logic is completely unexercised. <code>multi-participant.integration.test.ts:49</code> sets <code>mockWebRtcService.on = vi.fn()</code> — the event emitter is inert, so <code>PresenceService</code> wiring never executes. Both give false confidence that the system works.</p>
+
+  <h3>Prior Work (already on disk, undeployed)</h3>
+  <p>A prior round wrote fixes for #1–#3: <code>broadcastPeerJoined/Left</code> now take <code>excludeUserId</code>; a new <code>presence-snapshot</code> SSE event fires on connect; presence broadcasting moved from WebRTC transport lifecycle to SSE <code>registerClient/removeClient</code>; the transcript merge rule only coalesces <code>isFinal===false → isFinal===false</code> for the same <code>utteranceId</code>; <code>utteranceId</code> propagated through <code>@caroline/shared</code> end-to-end; <code>consumeRemoteProducer</code> enqueues when <code>recvTransport</code> is null and surfaces failures via <code>onStatus('error')</code>; <code>consumer.resume()</code> called when paused on both frontend and backend. These pass <code>pnpm typecheck</code>, <code>pnpm lint</code>, and <code>pnpm test:ci</code> but were <strong>never deployed</strong> — Docker containers build from Dockerfiles with no source volume-mount, and the container image predates the edits (confirmed: <code>snapshotForLloyd</code> absent from container <code>dist/index.js</code>). This sprint verifies them, extends with the #4 fixes, deploys, and re-tests.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Frontend self-producer guards: <code>peer-producer</code> SSE self-guard (<code>MediaService</code>), undefined-userId guard (<code>consumeExistingProducers</code>), and userId dedup (<code>LobbyView</code> participant list)</li>
+      <li>Backend consume-endpoint self-producer guard — reject self-consume at the HTTP layer (<code>webrtc.routes.ts</code>)</li>
+      <li>Verify prior undeployed fixes (presence, transcript, video) are intact in source and green</li>
+      <li>Deploy via container rebuild (<code>docker compose up -d --build</code>)</li>
+      <li>Real-seam regression tests: transcript blob, peer-producer self-guard, LobbyView dedup</li>
+      <li>End-Poem stress test re-validation (full 76-turn mode)</li>
+      <li>Manual verification: 2 tabs, 2 distinct accounts</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Replacing per-mic diarization mode (per Sprint 2 — still deferred)</li>
+      <li>Adding remote audio playback in the DOM (separate UX concern — audio-only tile currently renders a StatusDot, no <code>&lt;audio&gt;</code> element)</li>
+      <li>Re-architecting <code>MediaService</code> lifecycle (separate architectural concern)</li>
+      <li>Moving <code>peer-producer-closed</code> to use <code>excludeUserId</code> (asymmetric with open event but harmless; tracked separately)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Frontend Self-Producer Guards</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Add peer-producer SSE self-guard</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Add <code>if (d.userId === this.userId) return;</code> at the top of the <code>peer-producer</code> SSE handler (line ~128). Matches the three sibling presence handlers that already have self-guards. This is the missing defense-in-depth that allowed self-audio to be consumed and attributed to the local userId, producing the audio-only self-tile.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Tighten consumeExistingProducers undefined-userId guard</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Change <code>if (p.userId === this.userId) continue</code> to <code>if (!p.userId || p.userId === this.userId) continue</code> at line ~411. Closes the edge case where a producer with <code>undefined</code>/<code>'unknown'</code> appData userId slips past the self-guard and gets consumed locally.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Add userId dedup in LobbyView participant list</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Filter <code>remoteParticipants</code> to exclude the local <code>user.id</code> before concatenating with <code>localSelf</code>. Structural fix that makes the duplicate-tile symptom pathologically impossible regardless of any upstream leak. The local user's userId should never appear in <code>remoteParticipants</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Backend Defense-in-Depth</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Reject self-producer consumption at the HTTP layer</strong>
+        <data data-files="apps/backend/src/routes/webrtc.routes.ts, apps/backend/src/services/webrtc.service.ts"></data>
+        <p>In the <code>/transport/:transportId/consume</code> endpoint, resolve the producer's owner userId (via <code>webrtcService.getProducerOwner(producerId)</code>) and compare to the requesting client's userId (<code>req.user.id</code>). Reject with 409 Conflict if they match. Add <code>getProducerOwner</code> method to <code>WebRtcService</code> that reads <code>producer.appData['userId']</code>. Prevents a buggy or malicious client from consuming its own RTP onto its own recvTransport even if frontend guards regress.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Verify Prior Undeployed Fixes</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Confirm presence fixes in source</strong>
+        <data data-files="apps/backend/src/services/sync.service.ts, apps/backend/src/services/presence.service.ts, apps/backend/src/routes/sync.routes.ts, apps/backend/src/index.ts"></data>
+        <p>Verify <code>broadcastPeerJoined/Left</code> take <code>excludeUserId</code>; <code>presence-snapshot</code> SSE event fired on connect in <code>sync.routes.ts</code>; <code>SyncService.setPresenceService</code> called in <code>index.ts</code>; <code>PresenceService.registerClient/removeClient</code> SSE-lifetime hooks.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Confirm transcript fix in source</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.ts, packages/shared/src/types/transcription.ts, apps/audio-worker/src/AssemblyAIProvider.ts, apps/backend/src/services/transcription.service.ts, apps/web/src/services/MediaService.ts"></data>
+        <p>Verify merge rule only coalesces <code>isFinal===false → isFinal===false</code> same participantId; finals always new entry. Verify <code>utteranceId</code> propagated through <code>TranscriptionEvent → AssemblyAIProvider → transcription.service.ts → MediaService</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Confirm video fixes in source</strong>
+        <data data-files="apps/web/src/services/MediaService.ts, apps/backend/src/services/webrtc.service.ts"></data>
+        <p>Verify <code>consumeRemoteProducer</code> enqueues when <code>recvTransport</code> null + drains after creation; surfaces failures via <code>onStatus('error')</code>; <code>consumer.resume()</code> if paused. Verify backend <code>webrtc.service.consume</code> calls <code>consumer.resume()</code> if paused.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.4: Lint + typecheck + test:ci green</strong>
+        <data data-files=""></data>
+        <p>Run <code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code> — confirm all prior fixes + new additions hold with zero errors and zero test regressions.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Deploy</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Rebuild Docker containers</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Run <code>docker compose up -d --build</code>. Rebuilds backend, web, audio-worker with all source edits.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Verify fixes present in container dist</strong>
+        <data data-files="apps/backend/src/services/presence.service.ts, apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Run <code>docker exec caroline-app-backend-1 sh -c 'grep -c snapshotForLobby /app/dist/index.js'</code> — expect 1+. Verify web bundle contains the new merge rule.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Regression Tests</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Transcript blob test (written, run)</strong>
+        <data data-files="apps/web/src/hooks/useTranscription-transcript.test.ts"></data>
+        <p>Asserts 5 consecutive finals same speaker = 5 entries (would be 1 on broken code). Runs via <code>pnpm --filter @caroline/web test --run</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Presence service test updates (written, run)</strong>
+        <data data-files="apps/backend/src/services/presence.service.test.ts"></data>
+        <p>Tests <code>registerClient/removeClient</code> SSE-lifetime hooks, <code>snapshotForLobby</code>, <code>excludeUserId</code> on join/left. Runs via <code>pnpm --filter @caroline/backend test --run</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.3: MediaService peer-producer self-guard test (NEW)</strong>
+        <data data-files="apps/web/src/services/MediaService-peer-producer-guard.test.ts"></data>
+        <p>Asserts a <code>peer-producer</code> SSE event for own userId does NOT trigger <code>consumeRemoteProducer</code>; a peer's event DOES.</p>
+      </div>
+    </li>
+    <li data-task-id="5.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.4: LobbyView dedup test (NEW)</strong>
+        <data data-files="apps/web/src/views/LobbyView-dedup.test.tsx"></data>
+        <p>Asserts the rendered participant list never contains two entries with the same userId; specifically that <code>localSelf</code>'s userId never appears in <code>remoteParticipants</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="5.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.5: Update SEAMS.md</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Mark <code>multi-participant.integration.test.ts</code> + old <code>useTranscription.test.ts</code> as <code>@low-signal</code>. Add new test files to coverage.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Verify</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 6.1: End-Poem stress test (full 76-turn mode)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Run <code>bash apps/web/e2e/end-poem-playbook.sh --long</code>. Capture p50/p95 for LLM, SSE, event-loop, RSS. Compare against prior in-process run at <a href="../../v1.5-architecture-consolidation/phase-5/sprint-0-distiller-consolidation-execution/measurement-reference.html">Phase 5 / Sprint 0 measurement reference</a>.</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 6.2: Manual verification — 2 tabs, 2 distinct accounts</strong>
+        <data data-files=""></data>
+        <p>Open two browser tabs with two distinct accounts in the same lobby: (a) exactly 2 participants per tab, matching userIds across tabs (no 3-of-2, no self-tile); (b) remote video visible on both sides; (c) transcript shows per-utterance entries with both speakers' attributions interleaved (no single blob).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Frontend</td><td>React 19, TypeScript, mediasoup-client</td></tr>
+      <tr><td>Backend</td><td>Express, mediasoup, Redis Pub/Sub</td></tr>
+      <tr><td>Transcription</td><td>AssemblyAI via audio-worker</td></tr>
+      <tr><td>SSE transport</td><td>SyncService merged stream (peer events + transcripts + CRDT sync)</td></tr>
+      <tr><td>Testing</td><td>Vitest, real-seam contract tests, End-Poem playbook</td></tr>
+      <tr><td>Deployment</td><td>Docker Compose (rebuild required — no volume-mount for app code)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>grep -c snapshotForLobby</code> in container <code>dist/index.js</code> ≥ 1 (fix deployed)</span><code>docker exec caroline-app-backend-1 sh -c 'grep -c snapshotForLobby /app/dist/index.js'</code></li>
+    <li><input type="checkbox"><span><code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code> all green</span><code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code></li>
+    <li><input type="checkbox"><span>New regression tests pass; fail-the-fix check: revert each fix one at a time, corresponding test red-lines</span><code>pnpm --filter @caroline/web test --run</code></li>
+    <li><input type="checkbox"><span>2 distinct accounts → exactly 2 participants per tab, matching across tabs (no 3-of-2, no self-tile)</span></li>
+    <li><input type="checkbox"><span>Remote video visible on both tabs</span></li>
+    <li><input type="checkbox"><span>Transcript shows per-utterance entries with both speakers' attributions (no single blob)</span></li>
+    <li><input type="checkbox"><span>Backend consume endpoint returns 409 when requester userId === producer owner userId</span><code>curl -s -X POST .../transport/:tid/consume -d '{"producerId":"<own>"}' -H "Authorization: Bearer <token>"</code></li>
+    <li><input type="checkbox"><span>End-Poem stress test: 0 turn errors, no metric regression vs prior in-process run</span><code>bash apps/web/e2e/end-poem-playbook.sh --long</code></li>
+    <li><input type="checkbox"><span><code>validate-docs.mjs</code> + <code>generate-index.mjs</code> clean</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 3: Presence, Video &amp; Transcript Regression Elimination</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -78,13 +78,13 @@ describe('SseService', () => {
     it('broadcastPeerJoined delegates to SyncService', () => {
       sse.broadcastPeerJoined('lobby-1', 'user-a', 'Alice');
       expect(mockSync.broadcastPeerJoined).toHaveBeenCalledWith(
-        'lobby-1', 'user-a', 'Alice'
+        'lobby-1', 'user-a', 'Alice', undefined
       );
     });
 
     it('broadcastPeerLeft delegates to SyncService', () => {
       sse.broadcastPeerLeft('lobby-1', 'user-a');
-      expect(mockSync.broadcastPeerLeft).toHaveBeenCalledWith('lobby-1', 'user-a');
+      expect(mockSync.broadcastPeerLeft).toHaveBeenCalledWith('lobby-1', 'user-a', undefined);
     });
 
     it('broadcastPeerProducer delegates to SyncService with excludeUserId', () => {

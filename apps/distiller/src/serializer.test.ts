@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { serializeWhiteboard } from './serializer';
+import { serializeWhiteboard } from '@caroline/shared/node';
 import { WhiteboardDoc } from '@caroline/shared';
 
 describe('Distiller Serializer', () => {

@@ -11,7 +11,6 @@
   },
   "dependencies": {
     "@automerge/automerge": "^3.2.6",
-    "@caroline/distiller": "workspace:*",
     "@caroline/shared": "workspace:*",
     "assemblyai": "^4.32.1",
     "axios": "^1.15.2",
@@ -46,6 +45,7 @@
     "drizzle-kit": "^0.31.10",
     "eventsource": "^4.1.0",
     "tsup": "^8.0.2",
-    "tsx": "^4.7.1"
+    "tsx": "^4.7.1",
+    "werift": "^0.23.0"
   }
 }

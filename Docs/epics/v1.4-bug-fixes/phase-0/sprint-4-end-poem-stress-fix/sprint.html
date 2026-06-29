@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: End-Poem Stress Test Brittle-Fix — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="4" data-status="completed">
+
+<header>
+  <h1>Sprint 4: End-Poem Stress Test Brittle-Fix</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Sprint 3 (Presence, Video &amp; Transcript Regression Elimination)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Make the End-Poem distiller stress test reliable: fix the immediate audio-pipeline break that caused the last abort (<code>NO_SHAPES_AFTER_120s</code>, all 4 RTP streams showing <code>emitChunk called for &lt;stream_id&gt; with empty buffer</code>), close the still-<code>active</code> Sprint 4.6 ("audio-pipeline-hardening") bug, and permanently decompose the monolithic 12-minute E2E into deterministic sub-tests so it stops being the most brittle test in the system. The single highest-leverage change is a new real-seam contract test for the mediasoup <code>WebRtcTransport</code> producer → backend <code>PlainTransport</code> consumer → audio-worker UDP socket seam — the one seam in <code>apps/backend/src/e2e/SEAMS.md</code> with zero contract coverage.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <h3>Smoking gun: Sprint 4.6 is still <code>active</code></h3>
+  <p><code>Docs/epics/v0.X-productization-cleanup/phase-0/sprint-4.6-audio-pipeline-hardening/sprint.html</code> still has <code>data-status="active"</code> and its own diagnosis states verbatim: <em>"In every lobby tested, this guard times out — the consumer never fires <code>rtp</code>"</em> and <em>"the audio-worker's UDP socket shows <code>emitChunk called for &lt;id&gt; with empty buffer, skipping</code> repeatedly"</em> — exactly the symptom reported in the current abort. The <code>force-resume</code> workaround in <code>apps/backend/src/services/transcription.service.ts:124-181</code> is an investigation artifact, NOT a verified fix. The sprint's acceptance criterion (<code>grep "RTP data now flowing"</code>) was never satisfied. This sprint closes Sprint 4.6.</p>
+
+  <h3>Last abort details</h3>
+  <ul>
+    <li><strong>Status:</strong> ABORTED at 2m29s. <strong>Abort flag:</strong> <code>NO_SHAPES_AFTER_120s</code> (defined in <code>.opencode/agents/end-poem-stress-test.md:117-120</code>).</li>
+    <li><strong>11/11 WAV turns</strong> played "successfully" via <code>ffplay</code>→BlackHole (100% turn success rate).</li>
+    <li><strong>0 audio data</strong> reached the transcription pipeline. <code>emitChunk called for &lt;stream_id&gt; with empty buffer, skipping</code> logged on ALL 4 RTP streams.</li>
+    <li><strong>Distiller never invoked</strong> (no transcription data).</li>
+    <li>Backend health reported <code>{"status":"healthy","mediasoup":"healthy"}</code>; 2 audio + 2 video producers registered.</li>
+  </ul>
+
+  <h3>Why the <code>emitChunk ... empty buffer</code> log alone proves nothing</h3>
+  <p><code>apps/audio-worker/src/TranscriptionManager.ts:163-167</code> runs a flush <code>setInterval</code> every <code>chunkDurationMs</code> (<code>apps/audio-worker/src/audio-config.ts</code>, verified <code>chunkDurationMs = 4000</code>). The flush calls <code>emitChunk</code> regardless of whether any RTP packets have arrived. The "empty buffer" log at <code>TranscriptionManager.ts:190-192</code> therefore fires on a steady 4-second cadence even with ZERO UDP packets — it is ambiguous between "packets arrive but all skipped pre-decode" and "no packets at all." Task 0.1 disambiguates by checking two diagnostic log lines that the abort report omitted.</p>
+
+  <h3>Why the test is systemically the most brittle</h3>
+  <ol>
+    <li><strong>Monolithic 7-12 boundary E2E</strong> — any layer failing surfaces as the identical "0 shapes" symptom. <code>apps/backend/src/e2e/SEAMS.md</code> covers Seams 1-9 (audio-worker→Redis, Redis→distiller, backend→SSE, SSE→web store, web→tldraw, WebMCP→backend) but NOT the mediasoup RTP-relay seam. Sprint 8.0's <code>pipeline.integration.test.ts</code> "drives <code>emitChunk</code> with a synthetic PCM buffer (or writes directly to <code>lobby:&lt;id&gt;:stream</code>)" — deliberately skipping the RTP seam.</li>
+    <li><strong>Double audio-injection race.</strong> <code>apps/web/e2e/end-poem-playbook.sh:178-192</code> plays <code>ffplay</code>→BlackHole <em>while</em> <code>:200</code> fires the <code>capture_audio</code> WebMCP tool that calls <code>MediaService.replaceAudioTrack()</code>. <code>replaceAudioTrack</code> <em>overwrites</em> the BlackHole-fed real mic track with the <code>captureStream</code>-derived track — the test breaks its own working audio path.</li>
+    <li><strong>No readiness gate.</strong> The two diagnostic <code>capture_audio</code> calls at <code>end-poem-playbook.sh:332-348</code> print only <code>success</code>/<code>duration</code>/<code>message</code> — they never poll for a transcript entry. The first real turn fires regardless of whether RTP is flowing.</li>
+    <li><strong><code>replaceTrack</code> ↔ <code>play()</code> ordering race.</strong> In <code>apps/web/src/hooks/useWebMCPTools.ts:521-588</code>, the order is: <code>canplaythrough</code> (<code>:535</code>) → <code>captureStream()</code> (<code>:548</code>) → <code>replaceTrack</code> (<code>:557</code>) → <code>audio.play()</code> (<code>:576</code>). So at the moment <code>replaceTrack</code> executes, the <code>&lt;audio&gt;</code> element is loaded but NOT playing; the <code>captureStream</code> track has <code>readyState: 'live'</code> but is emitting silence frames. Chrome's WebRTC Opus encoder may emit DTX / silence-suppression packets for all-zero frames, and mediasoup may classify them as silence and not relay.</li>
+    <li><strong><code>capture_audio</code> returns <code>success:true</code> optimistically.</strong> <code>useWebMCPTools.ts:588</code> asserts only that <code>replaceTrack</code> resolved and <code>play()</code> started — NEITHER indicates RTP is actually flowing. This false-positive made the abort report misleading ("success at app layer, empty at RTP layer").</li>
+    <li><strong>stderr suppression.</strong> <code>2&gt;/dev/null</code> on <code>ffplay</code> and CDP bridge invocations (<code>end-poem-playbook.sh:184,200</code>, <code>test-helpers.sh:82,87,319,336</code>) discards all error context. Sprint 7.4 documents this observability loss.</li>
+    <li><strong>BlackHole is macOS-only</strong> — limits where the full E2E can run; cannot run in CI.</li>
+  </ol>
+
+  <h3>Key verified facts</h3>
+  <ul>
+    <li><strong><code>comedia:false</code></strong> at <code>apps/backend/src/services/transcription.service.ts:140</code>; <code>transport.connect({ip,port})</code> at <code>:157-160</code>.</li>
+    <li><strong><code>ASSEMBLYAI_API_KEY=</code> empty</strong> in <code>.env.example:34</code>; <code>MEDIASOUP_ANNOUNCED_IP=127.0.0.1</code> at <code>:38</code>. Verify actual <code>.env</code> in Task 0.1 before fixing.</li>
+    <li><strong>PT-locking from first non-RTCP packet</strong> — <code>TranscriptionManager.ts:77</code> initializes <code>currentOpusPT = 0</code>; <code>:104-118</code> locks on first non-RTCP packet; <code>:120-126</code> skips non-Opus (RTCP range PT 72-76).</li>
+    <li><strong><code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> EXISTS</strong> — a Vitest playbook that tests the distiller code path without audio. Promote it in Task 3.3.</li>
+    <li><strong>CDP base64 pre-fetch</strong> at <code>apps/web/e2e/cdp-bridge.mjs:196-213</code> with a <code>2_000_000</code> byte guard — has a fallback to browser-side fetch via 10s <code>AbortController</code> (<code>useWebMCPTools.ts:504</code>). The "silent failure" framing in earlier sprints was overstated — the <code>catch</code> at <code>:210-212</code> lets the browser retry.</li>
+    <li><strong><code>--no-sandbox</code> IS in <code>launch_chrome</code></strong> at <code>test-helpers.sh:128,146</code>. Sprint 7.3 documented the GCM-cascade + unsandboxed macOS power-management kill chain; the 100% turn success in the last run suggests Chrome itself was stable today, but the flag remains a latent liability.</li>
+    <li><strong><code>replaceAudioTrack</code> returns <code>false</code> if producer paused</strong> at <code>apps/web/src/services/MediaService.ts:278-281</code>. All 11 turns reported <code>success:true</code> → <code>replaceAudioTrack</code> returned <code>true</code> → producer was NOT paused at <code>replaceTrack</code> time. The "producer paused" / "VAD &gt;1.2s silence pauses producer" hypothesis (Plan C) is <strong>RULED OUT for this run</strong>: the production <code>MediaService</code> <code>pause()</code> calls (<code>:346,376,394</code>) are all mute-control (<code>forceMuteAllTracks</code>, <code>toggleMute</code>, <code>setMuted</code>), NOT silence-driven VAD. The <code>&gt;1.2s silence</code> text exists only in the design doc <code>Docs/epics/v1.0-local-canvas/phase-3/sprint-5-audio-worker/audio-topology.html</code>. Do NOT chase it.</li>
+  </ul>
+
+  <h3>Dubious assumptions rejected</h3>
+  <ul>
+    <li>"<code>captureStream()</code> is for screen recording, not WebRTC injection" — imprecise; it's a W3C standard that produces a live <code>MediaStream</code> of the element's rendered output, and its tracks ARE valid for <code>replaceTrack</code>. The real issue is <strong>timing</strong> (silent until <code>play()</code> advances), not API misuse. Do not remedy by "abandoning" <code>captureStream</code>; remedy by reordering the calls (Task 1.1).</li>
+    <li>"<code>captureStream()</code> called before <code>loadedmetadata</code>" — false; the code already awaits <code>canplaythrough</code> (<code>:535</code>), which fires AFTER <code>loadedmetadata</code>. Do NOT add a separate <code>loadedmetadata</code> wait.</li>
+    <li>"<code>comedia:true</code> is the fix" — irrelevant to the in-router producer→consumer relay; <code>comedia</code> governs the transport's outbound tuple toward the audio-worker, not the in-router relay. Leave <code>comedia: false</code> unchanged.</li>
+  </ul>
+
+  <h3>User decisions (locked in plan)</h3>
+  <ol>
+    <li><strong>Keep BlackHole</strong> — macOS path uses BlackHole-fed real mic track via <code>getUserMedia</code>; <code>capture_audio</code> tool gains a <code>mode: 'system_audio'</code> branch that skips <code>replaceTrack</code> when BlackHole is available.</li>
+    <li><strong>Leave <code>comedia: false</code> as-is</strong> — do not run a <code>comedia:true</code> experiment.</li>
+    <li><strong>The new <code>seam-rtp-relay.test.ts</code> is a HARD gate</strong> in <code>pnpm test:ci</code> — with <code>skip-if-mediasoup-unavailable</code> per AGENTS.md (mediasoup native build deps may be absent in some CI envs).</li>
+    <li><strong>Close Sprint 4.6 against its existing sprint HTML</strong> via <code>Docs/scripts/mark-tasks-complete.mjs</code> once Task 3.1 passes (its <code>grep "RTP data flowing"</code> acceptance criterion becomes satisfiable for the first time).</li>
+    <li><strong>Verify Chrome emits non-zero Opus for <code>audio.volume=0</code> before relying on it (Task 1.1)</strong> — browser experiment. If it does NOT, fall back to a <code>MediaStreamAudioDestinationNode</code> tap.</li>
+    <li><strong>Static rubric thresholds</strong>: <strong>≥10/13 short mode, ≥11/13 long mode</strong> for the rubric to be considered "green."</li>
+  </ol>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Diagnose exactly which sub-cause of the empty-buffer symptom is real (Task 0.1) before changing code.</li>
+      <li>Reorder <code>capture_audio</code> so <code>play()</code> produces one frame BEFORE <code>replaceTrack</code> (Task 1.1).</li>
+      <li>Unconditional <code>producer.resume()</code> before <code>transport.consume()</code> with score/readyState/enabled logging (Task 1.2).</li>
+      <li>Remove the redundant <code>ffplay</code>→BlackHole branch from <code>execute_audio_capture</code>; parameterize <code>capture_audio</code> with <code>mode</code> (Task 1.3).</li>
+      <li>Harden audio-worker PT-locking: init <code>currentOpusPT = opusPT</code>; one-shot WARN at packet ~50 with no decode (Task 1.4).</li>
+      <li>Observability: empty-buffer WARN-once per <code>producerId</code>; drop <code>2&gt;/dev/null</code> everywhere in the e2e harness (Task 1.5).</li>
+      <li>Hard pre-playback transcript gate with <code>AUDIO_PIPELINE_BROKEN</code> abort flag (Task 2.1).</li>
+      <li>Backend <code>/api/v1/webrtc/:lobbyId/stats</code> endpoint exposing RTP bytes in/out + <code>consumer.on('rtp')</code> flow state (Task 2.2).</li>
+      <li>Mid-run abort: 3 consecutive no-transcript turns → abort (Task 2.3).</li>
+      <li><strong>NEW</strong> <code>apps/backend/src/e2e/seam-rtp-relay.test.ts</code> real-seam contract test — closes Sprint 4.6 (Task 3.1).</li>
+      <li><strong>NEW</strong> <code>seam-transcription-distiller.test.ts</code> — inject canned transcript into Redis, poll Automerge shapes (Task 3.2).</li>
+      <li>Promote existing <code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> to <code>--inject-transcript</code>/<code>--rubric-only</code> mode (Task 3.3).</li>
+      <li>Chrome stability: try dropping <code>--no-sandbox</code> (Task 3.4).</li>
+      <li>Decompose <code>end-poem-playbook.sh</code> into <code>--pipeline-only</code> / <code>--long</code> / <code>--rubric-only</code> modes (Task 4.1).</li>
+      <li>Threshold enforcement: ≥10/13 short, ≥11/13 long (Task 4.2).</li>
+      <li>Close Sprint 4.6 via <code>mark-tasks-complete.mjs</code> once Task 3.1 passes (Task 5.1).</li>
+      <li>Document the decomposed modes in <code>Docs/playbooks/end-poem-distiller.playbook.html</code> and update <code>SEAMS.md</code> with Seam 10 (Tasks 5.2, 5.3).</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Replacing <code>captureStream()</code> with Web Audio API <code>AudioContext</code> injection</strong> — Sprint 4.5 abandoned <code>AudioContext</code> because <code>resume()</code> hung in the CDP context. The captureStream-after-play reordering (Task 1.1) is the smaller, lower-risk unblock; revisit Web Audio API only if captureStream proves unreliable across Chrome versions after this sprint.</li>
+      <li><strong><code>comedia:true</code> experiment</strong> — gated out by user decision; <code>comedia:false</code> + explicit <code>transport.connect()</code> stays.</li>
+      <li><strong>Per-speaker diarization re-architecture</strong> — deferred (was Sprint 2 out-of-scope; still deferred).</li>
+      <li><strong>In-browser Web Audio graph as a BlackHole replacement for real-mic CI testing</strong> — defer; keep BlackHole for the macOS golden path. Captured as a future sprint option in case CI needs a cross-platform real-mic path.</li>
+      <li><strong>Distiller prompt tuning</strong> — the rubric-only test (Task 3.3) gives the fast tuning loop, but actual tuning iterations are out of scope for this sprint. Goal is a stable, deterministic harness for tuning; the tuning itself happens later.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>0. Diagnose First (CHANGE-NO CODE — read-only, ~10 min)</h3>
+  <ol>
+    <li data-task-id="0.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 0.1: Capture diagnostic logs from a fresh End-Poem run to disambiguate the empty-buffer cause</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts, apps/backend/src/services/transcription.service.ts"></data>
+        <p>Run the stress test agent once (or <code>bash apps/web/e2e/end-poem-playbook.sh</code> manually) with <code>LOG_LEVEL=debug</code> in <code>.env</code> for the audio-worker and backend. While the test is running (or within 30 minutes of completion), capture these exact log lines:</p>
+        <pre>docker compose -p caroline-app logs backend --since 30m 2&gt;&amp;1 | \
+  grep -E 'No RTP data flowing|Created consumer|RTP data now flowing|Resuming paused producer'
+
+docker compose -p caroline-app logs audio-worker --since 30m 2&gt;&amp;1 | \
+  grep -E 'No RTP packets received|UDP Socket received first packet|Locking Opus PT|First successful decode|RTP parse failed|Skipping non-Opus'
+
+grep -E 'ASSEMBLYAI_API_KEY|MEDIASOUP_ANNOUNCED_IP|LAN_IP' .env</pre>
+        <p>Apply the decision tree (write the outcome into the sprint plan's "Rationale" section as a follow-up note):</p>
+        <ul>
+          <li><strong>If <code>No RTP packets received for producer ... after 5 seconds</code> appears</strong> (target: <code>TranscriptionManager.ts:172</code>) → RTP never reached the audio-worker. The Sprint 4.6 RTP-relay seam is broken at the mediasoup in-router producer→consumer relay. Go to Task 1.2 + Task 3.1 with high priority; Task 1.1 may also apply.</li>
+          <li><strong>If <code>UDP Socket received first packet</code> appears (<code>TranscriptionManager.ts:81</code>) but <code>First successful decode</code> does NOT (<code>:138</code>)</strong> → packets arrive but everything is skipped pre-decode (PT mismatch). Go to Task 1.4 with high priority; Task 3.1 still required.</li>
+          <li><strong>If <code>First successful decode</code> appears but <code>maxAmp === 0</code> / "Silent chunk ... skipping" (<code>:219-222</code>)</strong> → the swapped track emits silence (Task 1.1 root cause). Go to Task 1.1 + Task 1.3; Task 3.1 still required.</li>
+          <li><strong>If <code>ASSEMBLYAI_API_KEY</code> empty</strong> → also flag retroactively; <code>AssemblyAIProvider.ts:43</code> throws and returns <code>[]</code> silently — a separate compounding failure. Add to sprint retro notes.</li>
+          <li><strong>If <code>MEDIASOUP_ANNOUNCED_IP</code> != <code>LAN_IP</code> or under a VPN scenario</strong> → note in retro; AGENTS.md's <code>scripts/ensure-lan-ip.sh</code> override may have forced <code>127.0.0.1</code> for a multi-network scenario.</li>
+        </ul>
+        <p>This task is read-only and must precede Tasks 1.1-1.5. If a re-run is not feasible, proceed with the plan as written — Tasks 1.1-1.5 collectively cover all three branches of the decision tree, and Task 3.1's seam test will reveal the root cause deterministically in &lt; 30s of CI time going forward.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>1. Immediate Audio Pipeline Fixes</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Reorder capture_audio so play() produces one frame BEFORE replaceTrack, with an inaudibility hack (+ browser experiment gate)</strong>
+        <data data-files="apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p><strong>Current order (lines 521-588):</strong> <code>canplaythrough</code> (<code>:535</code>) → <code>captureStream()</code> (<code>:548</code>) → <code>replaceTrack</code> via <code>onReplaceAudioTrack(track)</code> (<code>:557</code>) → <code>audio.play()</code> (<code>:576</code>) → return <code>success:true</code> (<code>:588</code>).</p>
+        <p><strong>New order:</strong> set <code>audio.src</code> → await <code>canplaythrough</code> → <strong>set <code>audio.volume = 0</code> (inaudibility)</strong> → <code>await audio.play()</code> → await the first <code>timeupdate</code> OR <code>progress</code> event (one decoded frame; 2s timeout; on timeout abort with <code>success: false</code>, message <code>"Audio element did not produce frames within 2s"</code>) → THEN <code>captureStream()</code> → <code>getAudioTracks()[0]</code> → <code>onReplaceAudioTrack(track)</code> → schedule the existing <code>onended</code> restore (<code>:566-572</code>) → return <code>success:true</code>.</p>
+        <p><strong>Pre-task browser experiment (MUST precede the code change):</strong> open a Chrome tab (NOT a CDP-launched test tab — a regular tab) and run in DevTools console:</p>
+        <pre>const a = new Audio('/test-assets/end-poem/turn-001-voice-1.wav');
+a.volume = 0; await a.play(); await new Promise(r =&gt; a.ontimeupdate = r);
+const s = a.captureStream(); const t = s.getAudioTracks()[0];
+console.log('readyState:', t.readyState, 'enabled:', t.enabled);
+// Now pipe through a quick RTCPeerConnection + replaceTrack and check RTP byte count</pre>
+        <p>If the Opus RTP output is non-zero, proceed with <code>volume=0</code>. If it is zero or silent, fall back to: create a <code>MediaStreamAudioDestinationNode</code> in an <code>AudioContext</code>, route <code>createMediaElementSource(audio)</code> → <code>destNode</code>, and use <code>destNode.stream.getAudioTracks()[0]</code> for <code>replaceTrack</code>. (captureStream taps the decoder, not the gain node; <code>MediaStreamAudioDestinationNode</code> explicitly taps post-encoder output.) Document which path was chosen as a code comment at the top of <code>capture_audio</code>.</p>
+        <p><strong>Why:</strong> At <code>replaceTrack</code> time the current code swaps in a track that is "live" per <code>readyState</code> but only emitting silence frames — Chrome's WebRTC Opus encoder may then emit DTX / comfort-noise packets, and mediasoup may fail to relay them. Reordering guarantees the swapped track carries real audio frames. This single change unblocks the in-browser injection path.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Unconditional producer.resume() before transport.consume() + log producer.score/paused/enabled</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>In <code>handleAudioProducer</code> (<code>transcription.service.ts:71-257</code>) the current conditional resume is at <code>:124-133</code> and only calls <code>producer.resume()</code> if <code>producer.paused</code>. Make it <strong>unconditional</strong>: always <code>await producer.resume()</code> immediately before <code>transport.consume()</code> at <code>:163</code>. <code>resume()</code> is a no-op if not paused, so this is safe.</p>
+        <p>After <code>resume()</code>, add a <code>logger.info('Producer state before consume', { extra: { producerId, score: producer.score, paused: producer.paused, trackReadyState: producer.track?.readyState, trackEnabled: producer.track?.enabled } })</code> so the next run's logs prove the producer is in a producing state when consumption begins. (<code>producer.score</code> is a mediasoup metric in [0,10]; values &lt; 7 hint at encoder issues.)</p>
+        <p><strong>Do NOT touch <code>comedia: false</code> at <code>:140</code></strong> — that is locked by user decision. Do NOT add VAD/silence gating; production <code>MediaService.ts</code> pause calls are mute-control only, not silence-driven (verified).</p>
+        <p><strong>Why:</strong> Sprint 4.6 added the conditional "force-resume" as an investigation artifact; making it unconditional removes the wrap-in-<code>if</code> fragility and produces a log line that the Phase 0 decision tree can use to confirm producer state.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Remove the redundant ffplay→BlackHole branch from execute_audio_capture; add mode param to capture_audio</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/test-helpers.sh, apps/web/src/hooks/useWebMCPTools.ts"></data>
+        <p><strong>(a) Remove the double-injection:</strong> In <code>apps/web/e2e/end-poem-playbook.sh</code> <code>execute_audio_capture</code> at <code>:170-208</code>, delete the <code>if BLACKHOLE_AVAILABLE</code> block at <code>:178-192</code> and the matching cleanup at <code>:205-207</code>. Keep only the <code>capture_audio</code> WebMCP tool invocation (the documented single injection path per Sprint 7.0 design). Do the same in <code>apps/web/e2e/test-helpers.sh</code> <code>capture_audio</code> at <code>:301-323</code>: delete the <code>ffplay ... BlackHole</code> lines at <code>:314-322</code>.</p>
+        <p><strong>(b) Add <code>mode</code> param to the <code>capture_audio</code> WebMCP tool</strong> in <code>apps/web/src/hooks/useWebMCPTools.ts</code>. The tool signature becomes:</p>
+        <pre>capture_audio({ wav_url: string, mode?: 'replace_track' | 'system_audio' })</pre>
+        <ul>
+          <li><code>mode: 'system_audio'</code> (default when BlackHole is available): the test harness has ALREADY routed the WAV through BlackHole via the in-browser <code>&lt;audio&gt;</code> element being played in Task 1.1. The tool's job is to coordinate timing — it returns <code>success: true</code> immediately WITHOUT calling <code>replaceAudioTrack</code>. The existing <code>getUserMedia</code> mic track (which captures from BlackHole's input) stays as the producer's source. Audio flows: <code>ffplay</code>-replaced-by-<code>&lt;audio&gt;</code> → BlackHole → system mic → WebRTC producer → mediasoup → RTP → audio-worker.</li>
+          <li><code>mode: 'replace_track'</code> (default when BlackHole is NOT available, e.g. CI): the tool runs the Task 1.1 fix (play first, captureStream, replaceTrack). Audio flows: <code>&lt;audio&gt;</code> → <code>captureStream</code> → <code>replaceTrack</code> → WebRTC producer → mediasoup → RTP → audio-worker.</li>
+        </ul>
+        <p>Detect BlackHole availability at the <strong>bash level</strong> in <code>test-helpers.sh</code> (reuse the existing detection) and pass <code>mode: 'system_audio'</code> into the <code>capture_audio</code> WebMCP tool invocation when BlackHole is present, else <code>mode: 'replace_track'</code>. Keep the default in the WebMCP tool itself as <code>'replace_track'</code> so other playbooks (golden path) keep working without changes.</p>
+        <p><strong>Why:</strong> Eradicates the double-injection race entirely. When BlackHole is present, the existing real-mic capture path (which is the documented Sprint 7.0 design) is left untouched; the <code>capture_audio</code> tool stops fighting it. When BlackHole is absent (CI), the fixed captureStream-after-play path (Task 1.1) is the reliable injection.</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.4: Harden audio-worker PT-locking — init PT to negotiated opusPT, add early WARN, expose /metrics</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>Three sub-changes at <code>apps/audio-worker/src/TranscriptionManager.ts</code>:</p>
+        <ul>
+          <li><strong>(a) Initialize <code>currentOpusPT = opusPT</code> at <code>:77</code></strong> instead of <code>0</code>, where <code>opusPT</code> is the negotiated Opus payload type (read from the producer's RTP parameters, available at <code>:40</code> when the session is registered via <code>/transcribe/start</code>). Non-RTCP packets with the negotiated PT are accepted from packet 1 uncompromised. The existing lock logic at <code>:104-118</code> still overrides if it sees a different non-RTCP PT first.</li>
+          <li><strong>(b) Add a one-shot WARN</strong> in the UDP message handler (<code>:79-141</code>): when <code>session.packetCount &gt;= 50 &amp;&amp; session.decodedFrames === 0 &amp;&amp; !session._ptMisalignWarned</code>, set <code>session._ptMisalignWarned = true</code> and <code>logger.warn('First 50 packets produced no decoded audio frames', { extra: { producerId, opusPT, distinctPTsSeen: [...new Set(session.ptsSeen)].sort(), negotiatedOpusPT: opusPT } })</code>. Track <code>session.ptsSeen</code> as a small array in the message handler. Today the existing <code>Skipping non-Opus</code> log only fires every 500 packets (<code>:122-124</code>) — by then the run is already dead.</li>
+          <li><strong>(c) Promote the 5-second "No RTP packets received" guard</strong> at <code>:169-176</code> from a <code>logger.warn</code> to ALSO publish a counter via the existing <code>apps/audio-worker/src/metrics.ts</code> (see how <code>rtpPacketsReceived</code> is exposed — Task 2.2's readiness gate consumes this metric). The metric stays 1 once set for a given <code>producerId</code>.</li>
+        </ul>
+        <p><strong>Why:</strong> The current logs distinguish "zero UDP" from "all skipped pre-decode" only at DEBUG level. The early WARN surfaces a PT-mismatch problem in ~1s rather than ~40s. The metric lets the readiness gate (Task 2.1) reject a broken run in seconds.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.5: Empty-buffer WARN-once per producerId; drop 2&gt;/dev/null in the e2e harness</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts, apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/test-helpers.sh"></data>
+        <p><strong>(a) In <code>apps/audio-worker/src/TranscriptionManager.ts:190-192</code></strong>: add a per-<code>producerId</code> dedup flag <code>session._emptyBufferWarned</code>. The FIRST time <code>session.buffer.length === 0</code> hits <code>emitChunk</code>, log <code>logger.warn('emitChunk empty buffer — no RTP audio data received', { extra: { lobbyId, producerId, participantId } })</code> and set the flag. Subsequent occurrences stay at the current <code>logger.debug</code> (do NOT promote every flush — that spam would break observability). Reset the flag when a non-empty buffer emits a real flush, so a resumed stream warns again on the next stall.</p>
+        <p><strong>(b) In <code>apps/web/e2e/end-poem-playbook.sh</code></strong>: replace every <code>2&gt;/dev/null</code> with a redirect to a per-step debug file: <code>2&gt;&gt;"$ERR_DIR"/&lt;step&gt;.log</code>. The <code>ERR_DIR</code> (e.g. <code>/tmp/end-poem-&lt;run-id&gt;/stderr</code>) should be created near the top of the script. After a run (success or abort), the abort report includes <code>tail -50</code> of the relevant stderr files so the human/agent sees Chrome's actual error, not the generic "execution failed."</p>
+        <p><strong>(c) Repeat the same <code>2&gt;/dev/null</code> cleanup in <code>apps/web/e2e/test-helpers.sh</code></strong> at lines 82, 87, 319, 336, and anywhere else it appears. Use the same <code>ERR_DIR</code>.</p>
+        <p><strong>Why:</strong> Sprint 7.4 already documented that suppressed stderr made every abort report read as a generic failure. The WARN-once prevents flush-timer spam; the stderr preservation surfaces Chrome's actual diagnostic line.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Readiness Gate &amp; Backend Health</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Hard pre-playback transcript gate — fail fast with AUDIO_PIPELINE_BROKEN</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh, .opencode/agents/end-poem-stress-test.md"></data>
+        <p>In <code>apps/web/e2e/end-poem-playbook.sh</code>, replace the two diagnostic <code>capture_audio</code> calls at <code>:332-352</code> with a HARD GATE:</p>
+        <ol type="I">
+          <li>Play a known-audible golden WAV (e.g. <code>turn-001-voice-1.wav</code>) on each tab via <code>execute_audio_capture</code> (which now uses Task 1.3's <code>mode</code> branching).</li>
+          <li>For each tab, poll <code>get_transcript</code> every 2 seconds up to 45 seconds total. Track new transcript entries keyed on <code>participantId</code> / <code>lobby_id</code>.</li>
+          <li>If BOTH tabs have ≥1 new transcript entry within 45s, the gate passes; emit <code>progress_write event=info message="AUDIO_PIPELINE_VERIFIED" phase=diagnostics</code> and proceed to the long playback loop.</li>
+          <li>If EITHER tab has 0 entries after 45s, the gate fails. Emit <code>progress_write event=error message="AUDIO_PIPELINE_BROKEN" phase=diagnostics</code>, dump the relevant stderr files (Task 1.5b) and the audio-worker metrics (Task 1.4c), then <code>exit 1</code> — BEFORE spending 2-4 minutes in the playback loop. Capture the abort reason in the run's <code>result.json</code>.</li>
+        </ol>
+        <p><strong>Add the new abort flag to <code>.opencode/agents/end-poem-stress-test.md</code></strong> at the abort-flag table (around line 159-166): define <code>AUDIO_PIPELINE_BROKEN</code> as "Pre-playback transcript verification gate failed: no transcript entries within 45s of a diagnostic capture_audio." This becomes the fastest-failing abort (45s) and isolates the audio pipeline from the distiller rubric immediately.</p>
+        <p><strong>Why:</strong> Converts the current 2m29s-then-abort into 45s-then-abort with a precise diagnosis. The distiller rubric is meaningless without a working pipeline; the gate makes this explicit.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add /api/v1/webrtc/:lobbyId/stats endpoint (RTP bytes in/out, consumer flow state)</strong>
+        <data data-files="apps/backend/src/routes/webrtc.routes.ts, apps/backend/src/services/webrtc.service.ts, apps/backend/src/services/transcription.service.ts"></data>
+        <p>Add a new route <code>GET /api/v1/webrtc/:lobbyId/stats</code> in <code>apps/backend/src/routes/webrtc.routes.ts</code>. The handler calls a new <code>getStats(lobbyId)</code> in <code>webrtc.service.ts</code>, which returns JSON:</p>
+        <pre>{
+  "lobbyId": "...",
+  "routers": [
+    {
+      "routerId": "...",
+      "producers": [
+        {
+          "producerId": "...",
+          "kind": "audio",
+          "paused": false,
+          "score": 8,
+          "trackReadyState": "live",
+          "trackEnabled": true
+        }
+      ],
+      "audioWorkerConsumers": [
+        {
+          "producerId": "...",
+          "rtpFlowing": true,
+          "rtpBytesReceived": 12345,
+          "rtpPacketsReceived": 678
+        }
+      ]
+    }
+  ]
+}</pre>
+        <p><code>getStats</code> iterates the router's producers (via the existing <code>routers</code> map in <code>webrtc.service.ts</code>) and asks <code>transcription.service.ts</code> for its per-lobby PlainTransport consumer state. Expose consumer RTP reception by attaching a counter incremented in the <code>consumer.on('rtp', () =&gt; ...)</code> handler at <code>transcription.service.ts:200-217</code> (this is where the "always times out" 5s guard fires); the counter's existence proves <code>on('rtp')</code> has ever fired.</p>
+        <p>The Task 2.1 gate also queries this endpoint as a SECOND pre-flight check — distinguishing "capture_audio tool registered" from "RTP is actually flowing on the backend side." The audio-worker <code>rtpPacketsReceived</code> metric (Task 1.4c) is the worker-side cross-check.</p>
+        <p><strong>Why:</strong> Without this endpoint, the test can only observe the symptom (empty transcript), not the cause (which side of the mediasoup relay is silent). With it, the readiness gate becomes a deterministic binary: RTP is flowing OR RTP is not flowing — both surfaces logged.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Mid-run transcript stall abort — 3 consecutive no-transcript turns</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>In the playback loop (the <code>turns=1..25</code> loop in <code>end-poem-playbook.sh</code>), maintain a <code>NO_NEW_TRANSCRIPT_STREAK=0</code> counter. After each <code>execute_audio_capture</code>, poll <code>get_transcript</code> for 5 seconds. If NO new transcript entries appeared since the last turn, increment the streak; else reset to 0. If <code>NO_NEW_TRANSCRIPT_STREAK &gt;= 3</code>, abort the run with <code>progress_write event=error message="MIDRUN_TRANSCRIPT_STALL"</code> and dump stderr + stats endpoint output to the run's <code>result.json</code>.</p>
+        <p>Do <strong>NOT</strong> add this new abort flag to <code>.opencode/agents/end-poem-stress-test.md</code> — it is a playbook-level abort, not an agent-level abort (the agent only governs the macroscopic <code>NO_SHAPES_AFTER_*</code> thresholds).</p>
+        <p><strong>Why:</strong> Catches a transient pipeline stall mid-run (e.g. Chrome tab loses focus mid-stream) instead of letting it run to the 120s post-playback wait and the <code>NO_SHAPES_AFTER_120s</code> flag.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Hardening &amp; Seam Tests (HIGHEST LEVERAGE)</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: NEW seam-rtp-relay.test.ts — closes Sprint 4.6 — real-seam contract test for the mediasoup RTP relay</strong>
+        <data data-files="apps/backend/src/e2e/seam-rtp-relay.test.ts, apps/backend/src/e2e/SEAMS.md"></data>
+        <p><strong>Create a new file <code>apps/backend/src/e2e/seam-rtp-relay.test.ts</code></strong> implementing a real-seam contract test per the AGENTS.md "Real-Seam Contract Tests" mandate. Skip-if-unavailable for mediasoup (matching the existing <code>seam-redis-distiller.test.ts</code> skip-if-unavailable pattern for Redis). Stub ONLY external HTTP — AssemblyAI — with a canned utterance. Use REAL mediasoup + REAL Redis + a REAL <code>TranscriptionManager</code> UDP socket.</p>
+        <p>The test is the missing coverage for the seam documented in Sprint 4.6. Algorithm:</p>
+        <ol type="I">
+          <li>Start a real mediasoup worker (reuse the existing <code>mediasoup-supervisor</code> pattern from existing <code>apps/backend/src/e2e/*.test.ts</code>).</li>
+          <li>Create a <code>WebRtcTransport</code> and an audio producer fed by a <strong>synthetic Opus RTP stream</strong> generated by <code>@discordjs/opus</code> encode of a known-audible PCM sine wave, streamed in via a <code>dgram</code> UDP socket pointed at the transport's listen port. Skip the browser entirely — this is the seam that was never tested because it required Chrome.</li>
+          <li>Create a <code>PlainTransport</code> + audio consumer <strong>exactly as <code>transcription.service.ts:136-166</code> does</strong>. Connect to the audio-worker's UDP port using Task 1.2's unconditional-resume flow.</li>
+          <li>Point the consumer at a real <code>TranscriptionManager</code> from <code>apps/audio-worker/src/TranscriptionManager.ts</code>'s constructor — instantiate it in-process with the <strong>stubbed <code>AssemblyAIProvider</code></strong> returning a canned utterance (<code>"Hello from the seam test"</code> + a fixed <code>utteranceId</code>).</li>
+          <li>Assert: <code>consumer.on('rtp')</code> fires within 5 seconds of the synthetic producer starting (this is the exact timeout guard at <code>transcription.service.ts:200-217</code>; with synthetic Opus, it should now succeed).</li>
+          <li>Assert: the audio-worker logs <code>UDP Socket received first packet</code> (<code>TranscriptionManager.ts:81</code>) and <code>First successful decode</code> (<code>:138</code>) within <code>chunkDurationMs + slack</code> (verified <code>chunkDurationMs = 4000</code>; use 5000ms slack).</li>
+          <li>Assert: the canned utterance lands on Redis stream <code>lobby:&lt;test-lobby-id&gt;:stream</code> within 10 seconds.</li>
+          <li>Teardown: close the producer, consumer, transport, worker, UDP socket, Redis connection.</li>
+        </ol>
+        <p>Add an explicit skip block at the top: <code>const skip = await isMediasoupUnavailable(); test.skipIf(skip)('RTP relay seam', ...)</code>. Add the test to the real-seam coverage report — run <code>pnpm test:coverage-report</code> after the test lands.</p>
+        <p><strong>Update <code>apps/backend/src/e2e/SEAMS.md</code></strong> with a new Seam 10 entry following the existing convention:</p>
+        <pre>- **Seam 10: mediasoup RTP relay → audio-worker UDP ingestion**
+  - Producer: `apps/backend/src/services/transcription.service.ts:136-235` (router→PlainTransport→consumer)
+  - Consumer: `apps/audio-worker/src/TranscriptionManager.ts:79-141` (UDP `on('message')`→parse→Opus decode)
+  - Contract: PlainTransport consumer forwards producer Opus RTP; `consumer.on('rtp')` fires within 5s; `TranscriptionManager` decodes within 5s of first UDP packet.
+  - Status: ✅ real-seam via `apps/backend/src/e2e/seam-rtp-relay.test.ts`</pre>
+        <p><strong>This is the highest-leverage change in the sprint.</strong> It converts the ambiguous "empty buffer" symptom into a deterministic &lt;30s CI signal and perma-closes Sprint 4.6. Tasks 1.1-1.5 + 2.1-2.3 get the next run green; Task 3.1 keeps it green forever.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: NEW seam-transcription-distiller.test.ts — inject canned Redis utterance, poll Automerge shapes</strong>
+        <data data-files="apps/backend/src/e2e/seam-transcription-distiller.test.ts, apps/backend/src/e2e/SEAMS.md"></data>
+        <p><strong>Create a new file <code>apps/backend/src/e2e/seam-transcription-distiller.test.ts</code></strong>. This is the seam TEST for Seams 2-5 in <code>SEAMS.md</code> (Redis → distiller → Automerge → SSE → web). Uses real Redis, real Automerge WASM, real distiller worker; stubs the LLM (or uses a fixture LLM if cheaper than full subagent), and injects canned utterance JSON directly into <code>lobby:&lt;test-lobby-id&gt;:stream</code> via <code>redis.xadd()</code>.</p>
+        <p>Algorithm: set up a real distiller worker in-process (<code>DistillerWorkerService</code>) as <code>apps/backend/src/index.ts</code> does in production; XADD a sequence of utterances from a fixture JSON (e.g. two speakers, 4 utterances each); poll the Automerge doc via <code>SyncService</code> for new shapes within a 60s timeout; assert ≥ 4 shapes appear and they match expected types from the test prompt. Update <code>SEAMS.md</code> Seam 2 entry to mark it covered by this test.</p>
+        <p><strong>Why:</strong> Decouples "audio flows" (Seam 10, Task 3.1) from "does the distiller produce shapes from text?" (Seams 2-5). Together they cover the entire pipeline minus audio injection, with deterministic inputs.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Promote end-poem-distiller.playbook.ts to --inject-transcript / --rubric-only mode</strong>
+        <data data-files="apps/web/src/test/playbooks/end-poem-distiller.playbook.ts"></data>
+        <p>The file <code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> already EXISTS and tests the distiller code path without audio. Add a <code>mode</code> argument / config to this playbook:</p>
+        <ul>
+          <li><strong>Default mode</strong> (current): load the End Poem transcript JSON from a fixture file (e.g. <code>apps/web/src/test/playbooks/fixtures/end-poem-transcript.json</code>) and drive the distiller via mocked transcription state. This is the CI-suitable \(~60s\) rubric scoring path — no audio, no API key, no Chrome.</li>
+          <li><strong><code>--rubric-only</code></strong> invocation: same as default but skip any Chrome/CDP setup entirely so it can be invoked even outside an e2e run. Exposed as a separate <code>pnpm</code> script: <code>"test:rubric": "pnpm --filter @caroline/web test --run apps/web/src/test/playbooks/end-poem-distiller.playbook.ts"</code>.</li>
+        </ul>
+        <p>Implement the 12-point rubric inline in the playbook verifier — port the existing scoring logic from <code>apps/web/e2e/end-poem-verification.mjs</code> (the 13-check rubric at <code>:502-516</code> and the <code>check12_latency</code> at <code>:348-388</code>) into the Vitest playbook assertion. Apply the user-decided static thresholds: <strong>≥10/13 passes</strong> for short mode, <strong>≥11/13 passes</strong> for long mode.</p>
+        <p><strong>Why:</strong> Makes the distiller tuning loop \(~60s, no audio\) the primary iteration path; the full Chrome E2E becomes a regression gate, not the iterative inner loop.</p>
+      </div>
+    </li>
+    <li data-task-id="3.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.4: Chrome stability — try dropping --no-sandbox; re-add only if WebRTC fails</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>In <code>apps/web/e2e/test-helpers.sh</code> <code>launch_chrome</code> at <code>:128,146</code>, remove the <code>--no-sandbox</code> flag from the Chrome launch arguments. Run a single manual smoke first (Task 6.x verification captures this): if Chrome launches WebRTC producers fine without <code>--no-sandbox</code>, leave it removed; if Chrome refuses to enumerate media devices (the original reason the flag was added), add it back — AND add explicit <code>--disable-gpu --disable-gcm --disable-background-networking</code> as the Sprint 7.3 mitigation. Document the final flag set in a comment block in <code>launch_chrome</code>.</p>
+        <p><strong>Why:</strong> Sprint 7.3 traced macOS <code>TASK_SUPPRESSION_POLICY</code> kills (GPU/network subprocesses from unsandboxed Chrome getting reaped by AppNap/power-management) that killed mid-test Chrome. Dropping <code>--no-sandbox</code> removes the trigger; only re-add if the alternative is worse. This is a stability improvement, not strictly necessary for the current abort — but reduces future brittleness.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Test Decomposition</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add --pipeline-only and --long modes to end-poem-playbook.sh — gate --long behind --pipeline-only</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Add CLI argument parsing to <code>apps/web/e2e/end-poem-playbook.sh</code> (use <code>getopts</code> or a simple <code>while [[ $# -gt 0 ]]</code> switch):</p>
+        <pre>bash apps/web/e2e/end-poem-playbook.sh [--pipeline-only|--long|--rubric-only]</pre>
+        <ul>
+          <li><strong><code>--pipeline-only</code></strong> (default if no flag; ~90s total): runs Task 2.1's hard transcript gate + TWO real audio turns (<code>turn-001-voice-1.wav</code>, <code>turn-002-voice-2.wav</code>) + asserts ≥1 transcript entry per user within 60s. Replaces the deliberate RTP-skip in Sprint 8.0's <code>pipeline.integration.test.ts</code> with a real-RTP canary. Exits 0 on pass, non-zero + <code>AUDIO_PIPELINE_BROKEN</code> abort on fail.</li>
+          <li><strong><code>--long</code></strong> (76 turns, full rubric): runs <code>--pipeline-only</code> first as a pre-flight; if it fails, abort immediately without wasting 12 minutes. If it passes, proceed to the 76-turn interleaved playback loop + the 12-point rubric scoring via <code>apps/web/e2e/end-poem-verification.mjs</code>.</li>
+          <li><strong><code>--rubric-only</code></strong>: skips all Chrome/CDP/audio setup; invokes Task 3.3's <code>end-poem-distiller.playbook.ts</code> with the canned transcript fixture; scores the rubric; exits.</li>
+        </ul>
+        <p>Update <code>.opencode/agents/end-poem-stress-test.md</code> to issue <code>--pipeline-only</code> as the default agent invocation. The agent's manual verification step still runs <code>--long</code> on demand. Keep the existing <code>end-poem-stress-test.md</code> abort flag (<code>NO_SHAPES_AFTER_120s</code>) — it now applies only to <code>--long</code> mode.</p>
+        <p><strong>Why:</strong> Two distinct test surfaces with different purposes: <code>--pipeline-only</code> is the fast \(90s\) audio-pipeline canary suitable for any CI/iteration loop; <code>--long</code> is the full distiller-quality regression, gated behind a working pipeline. <code>--rubric-only</code> is the distiller prompt-tuning loop \(60s, no external deps\).</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Apply static rubric thresholds — ≥ 10/13 short, ≥ 11/13 long</strong>
+        <data data-files="apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>In <code>apps/web/e2e/end-poem-verification.mjs</code>, replace the current auto-scaling threshold logic (which scales pass/fail by turn count per the existing inline logic) with static thresholds per the user's decision: <strong>≥10/13</strong> passes for short mode \(the <code>--pipeline-only</code> run\), <strong>≥11/13</strong> passes for long mode \(the <code>--long</code> run\). If the achieved score is below threshold, the verifier exits non-zero with a clear message "Rubric score X/13 below threshold Y/13". The mode is determined by Task 4.1's flag, passed through to the verifier as an argument \(e.g. <code>node end-poem-verification.mjs --file result.json --mode short|long</code>\).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Documentation &amp; Sprint 4.6 Closure</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Close Sprint 4.6 once seam-rtp-relay.test.ts passes</strong>
+        <data data-files="Docs/epics/v0.X-productization-cleanup/phase-0/sprint-4.6-audio-pipeline-hardening/sprint.html"></data>
+        <p>After Task 3.1 passes locally and in CI, use the docs-manager skill to close Sprint 4.6 against its existing sprint HTML. Sprint 4.6's acceptance criterion \(verbatim: <code>grep "RTP data now flowing"</code> in backend logs\) becomes satisfiable for the first time — the seam-rtp-relay test asserts the <code>consumer.on('rtp')</code> fires within 5s, which is the SSE/log equivalent of <code>RTP data now flowing</code>. Identify Sprint 4.6's remaining unchecked <code>data-task-id</code> tasks via <code>node Docs/scripts/query-open-tasks.mjs --epic v0.X-productization-cleanup</code>, then pipe a JSON manifest of those task IDs to <code>node Docs/scripts/mark-tasks-complete.mjs</code> to flip them complete. The script will set <code>data-status="completed"</code> automatically once all tasks flip. Do NOT manually hand-edit checkboxes.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Document the decomposed modes in Docs/playbooks/end-poem-distiller.playbook.html</strong>
+        <data data-files="Docs/playbooks/end-poem-distiller.playbook.html"></data>
+        <p>Create or update <code>Docs/playbooks/end-poem-distiller.playbook.html</code> following the HTML-with-<code>data-*</code> doc convention. Document the three modes: <code>--pipeline-only</code> (90s audio canary), <code>--long</code> (76-turn full E2E, gated behind <code>--pipeline-only</code>), <code>--rubric-only</code> (60s distiller rubric, no audio). For each: purpose, expected runtime, dependencies \(BlackHole, Chrome, API key\), abort conditions, and the rubric thresholds from Task 4.2. Use <code>data-doc-type="reference"</code>. After writing, run <code>node Docs/scripts/validate-docs.mjs</code> and <code>node Docs/scripts/generate-index.mjs</code> per AGENTS.md doc workflow.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.3: Update SEAMS.md with Seam 10, verify drift</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Verify the Seam 10 entry added in Task 3.1 is properly formatted. Run <code>node Docs/scripts/check-doc-drift.mjs</code> to cross-reference the new <code>data-files</code> entries against the filesystem — any new test files \(seam-rtp-relay.test.ts, seam-transcription-distiller.test.ts, the playbook fixture\) should be listed as <code>data-files</code> but not flagged as drift. Fix any flagged drift entries.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Frontend</td><td>React 19, TypeScript, mediasoup-client, HTMLMediaElement.captureStream()</td></tr>
+      <tr><td>Backend</td><td>Express, mediasoup (PlainTransport, WebRtcTransport, RTP consumer)</td></tr>
+      <tr><td>Audio-worker</td><td>Node.js, dgram UDP, Opus decode, AssemblyAI</td></tr>
+      <tr><td>Test harness</td><td>Bash (end-poem-playbook.sh), CDP via cdp-bridge.mjs, Chrome 2 tabs, Vitest</td></tr>
+      <tr><td>Real-seam tests</td><td>Vitest + real mediasoup + real Redis + @discordjs/opus synthetic RTP</td></tr>
+      <tr><td>Distiller rubric tests</td><td>Vitest + mocked transcription state, canned transcript fixtures</td></tr>
+      <tr><td>Audio injection</td><td>BlackHole 2ch (macOS only, kept by user decision); captureStream fallback for CI</td></tr>
+      <tr><td>Docs</td><td>Docs/scripts/ toolchain (mark-tasks-complete.mjs, validate-docs.mjs, check-doc-drift.mjs, generate-index.mjs)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><strong>Task 0.1 decision tree outcome recorded</strong> in this sprint's Rationale section (which of the three branches was observed).</span></li>
+    <li><input type="checkbox"><span><strong>Typecheck + lint + test:ci green</strong></span><code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code></li>
+    <li><input type="checkbox"><span><strong>NEW seam-rtp-relay.test.ts passes</strong> locally and in test:ci (or skip-if-mediasoup-unavailable on CI without mediasoup)</span><code>pnpm --filter @caroline/backend test --run apps/backend/src/e2e/seam-rtp-relay.test.ts</code></li>
+    <li><input type="checkbox"><span><strong>NEW seam-transcription-distiller.test.ts passes</strong></span><code>pnpm --filter @caroline/backend test --run apps/backend/src/e2e/seam-transcription-distiller.test.ts</code></li>
+    <li><input type="checkbox"><span><strong>End-Poem <code>--pipeline-only</code> completes in ≤ 90s</strong> with transcript entries for both users</span><code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code></li>
+    <li><input type="checkbox"><span><strong>First-use audio-worker log shows <code>UDP Socket received first packet</code> + <code>First successful decode</code></strong> (not just <code>emitChunk empty buffer</code>); backend log shows <code>RTP data now flowing</code> within 5s of <code>Created consumer</code></span><code>docker compose -p caroline-app logs audio-worker --since 5m 2&gt;&amp;1 | grep -E "First successful decode|UDP Socket received first packet"</code></li>
+    <li><input type="checkbox"><span><strong>End-Poem <code>--long</code> completes</strong>; rubric score ≥ 11/13; zero turn errors; no mid-run stall abort</span><code>bash apps/web/e2e/end-poem-playbook.sh --long</code></li>
+    <li><input type="checkbox"><span><strong>End-Poem <code>--rubric-only</code> completes in ≤ 60s</strong>; rubric score ≥ 10/13; no Chrome / no audio / no API key deps</span><code>bash apps/web/e2e/end-poem-playbook.sh --rubric-only</code></li>
+    <li><input type="checkbox"><span><strong><code>GET /api/v1/webrtc/:lobbyId/stats</code> returns</strong> JSON with <code>rtpFlowing: true</code> + non-zero <code>rtpBytesReceived</code> for active producers during a test run</span><code>curl -s localhost:4050/api/v1/webrtc/&lt;lobbyId&gt;/stats | jq '.routers[0].audioWorkerConsumers'</code></li>
+    <li><input type="checkbox"><span><strong>Sprint 4.6 marked <code>data-status="completed"</code></strong> via mark-tasks-complete.mjs (acceptance criterion <code>grep "RTP data flowing"</code> finally satisfiable)</span><code>node Docs/scripts/query-open-tasks.mjs --epic v0.X-productization-cleanup | grep sprint-4.6</code></li>
+    <li><input type="checkbox"><span><strong>Docs validation clean</strong> after Sprint 4.6 closure + new playbook + SEAMS.md update</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span><strong>No regression</strong> in the existing distiller rubric playbook: existing <code>apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code> still passes</span><code>pnpm --filter @caroline/web test --run apps/web/src/test/playbooks/end-poem-distiller.playbook.ts</code></li>
+    <li><input type="checkbox"><span><strong>3 consecutive successful <code>--pipeline-only</code> runs</strong> back-to-back (zero aborts) to demonstrate stability</span><code>for i in 1 2 3; do bash apps/web/e2e/end-poem-playbook.sh --pipeline-only || exit 1; done</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: End-Poem Stress Test Brittle-Fix</span>
+</nav>
+
+</article>
+
+</body>
+</html>

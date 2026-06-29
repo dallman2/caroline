@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7: Transcription Speaker-Attribution Authoritative Fix — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+<style>
+  table.matrix { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  table.matrix th, table.matrix td { border: 1px solid var(--color-border, #dee2e6); padding: 6px 8px; text-align: left; vertical-align: top; }
+  table.matrix th { background: var(--color-surface-2, #e9ecef); }
+</style>
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="7" data-status="completed">
+
+<header>
+  <h1>Sprint 7: Transcription Speaker-Attribution Authoritative Fix</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7</span>
+    <span>Depends on: Sprint 5 (Video Subsystem Authoritative Reference — closed the testing honesty gap; this sprint closes the parallel attribution gap in app code)</span>
+    <span>Subsumes: Sprint 3 (Presence, Video &amp; Transcript Regression Elimination) — see Rationale</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Stop the recurring "all utterances attributed to user a" failure by (1) injecting JWT-verified <code>req.user.id</code> as the authoritative producer identity at the produce route, (2) removing the destructive pipeline-replacement amplifier in <code>TranscriptionService</code>, (3) rejecting producers with missing identity, and (4) proving the multi-speaker path end-to-end with real-seam contract tests. After this sprint, two browser tabs under two distinct users produce transcripts stamped with two distinct <code>participantId</code>s — and no client-supplied <code>appData.userId</code> can override the JWT-verified identity. The audio-worker per-mic AssemblyAI path (one UDP socket + one transcription session per producer, <code>speaker = participantId</code>) is verified correct and is <strong>not</strong> refactored — it trusts upstream <code>participantId</code>, which this sprint makes authoritative.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <h3>Origin — differential plan refinement</h3>
+  <p>This sprint is the output of a differential plan refinement workflow: four planning agents (DeepSeek V4 Pro, Kimi K2.7, Nemotron 3 Ultra, GLM 5.2) independently investigated the transcription attribution architecture. Kimi K2.7's run produced model-failure garbage and was discarded. GLM 5.2 synthesized the remaining three plans into one grounded plan, verifying every central claim by reading source. The "user tired of this repeatedly failing" mandate applies — every claim below is grounded in <code>file:line</code> reads, not inference.</p>
+
+  <h3>Verified root cause (the trust-boundary violation)</h3>
+  <p><code>apps/backend/src/routes/webrtc.routes.ts:96-98</code> reads <code>appData</code> from <code>req.body</code> and passes it through to <code>webrtcService.produce()</code> <strong>without injecting <code>req.user.id</code></strong> — even though <code>req.user?.id</code> IS available (used at lines 50 and 66 for transport creation, and at line 144 inside the consume route's self-guard). Client <code>MediaService.ts:584</code> stamps <code>appData: { userId: this.userId }</code> where <code>this.userId</code> defaults to <code>'unknown'</code> and only resolves after client-side <code>useAuth()</code>. Any duplicate <code>participantId</code> — two tabs sharing auth state, stale <code>'unknown'</code>, or any client bug — flows unchanged through the entire attribution chain: <code>transcription.service.ts:81-90</code> (<code>appData['userId']</code> → <code>participantId</code>) → <code>TranscriptionManager.ts:72-74,279</code> (Redis <code>userId</code> field) → <code>AssemblyAIProvider.ts:80-89</code> (<code>speaker = participantId</code>) → SSE <code>utterance</code> → client.</p>
+
+  <h3>Verified symptom amplifier (the dedup-key collision)</h3>
+  <p><code>transcription.service.ts:92-111</code> keys <code>activePipelines</code> by <code>${lobbyId}:${participantId}</code>. On collision, the older pipeline is <strong>stopped</strong> via <code>workerClient('/transcribe/stop', ...)</code>. With a duplicate <code>participantId</code>, only one producer's transcription survives — the surviving producer's audio gets correctly chunked by AssemblyAI's per-mic mode (correctly matching the user's observation "utterances properly segmented into their own chunks") and ALL chunks carry the same <code>participantId</code> (matching "attributed only to user a").</p>
+
+  <h3>Why DeepSeek's primary hypothesis was rejected</h3>
+  <p>DeepSeek V4 Pro's primary hypothesis was "user B's pipeline never starts" (structural omission). This was rejected as <strong>inconsistent with the symptom</strong>: segmentation IS observable in the user's report, which means audio IS flowing through pipelines. The stamping-framing (Nemotron + GLM 5.2) is the right model — pipelines ARE created, audio IS transcribed, but the <code>participantId</code> label is wrong because of upstream trust-boundary violation. DeepSeek's secondary findings (log swallowing in <code>handleAudioProducer</code> catch, the <code>'unknown'</code> start guard race) remain valid defensive concerns and are folded into the fix plan as Phase 3.</p>
+
+  <h3>Locked user decisions</h3>
+  <ol>
+    <li><strong>No non-auth mode.</strong> Clients must always have a valid JWT. Strict-correctness path: producing with no valid JWT returns 401. No degraded "stamp-as-unknown" path is required.</li>
+    <li><strong>Subsume Sprint 3 undone work.</strong> Sprint 3 ("Presence, Video &amp; Transcript Regression Elimination") had 17 open tasks; most were completed by Sprint 5 (self-consume guard at <code>webrtc.routes.ts:133-150</code> is live, <code>MediaService-peer-producer-guard.test.ts</code> + <code>LobbyView-dedup.test.tsx</code> exist, presence/transcript/video fixes confirmed in source, End-Poem 76-turn mode ran via the stress-test subagent). The genuinely-undone thread is the <strong>transcript speaker-attribution root cause</strong> this sprint closes. Sprint 3 is marked <code>data-status="superseded"</code> with a pointer here; sprint-3 task checkboxes that are now done stay checked, the rest are subsumed by Sprint 7's tasks (mapping in <a href="#supersede-map">Supersede Map</a> below).</li>
+  </ol>
+
+  <h3>Dubious assumptions rejected (verified by reading source — anchored for future auditors)</h3>
+  <table class="matrix">
+    <thead><tr><th>Assumption</th><th>Verdict</th><th>Source</th></tr></thead>
+    <tbody>
+      <tr><td>Audio-worker multiplexes all producers on one UDP socket</td><td><strong>FALSE</strong> — fresh <code>dgram.createSocket('udp4')</code> per <code>startTranscription</code></td><td><code>TranscriptionManager.ts:44</code></td></tr>
+      <tr><td>AssemblyAI provides diarization-based speaker labels in per-mic mode</td><td><strong>FALSE</strong> — per-mic mode <code>speaker = participantId</code>, no <code>speaker_labels</code></td><td><code>AssemblyAIProvider.ts:84</code></td></tr>
+      <tr><td>Single <code>PlainTransport</code> shared across producers</td><td><strong>FALSE</strong> — new <code>router.createPlainTransport</code> per <code>handleAudioProducer</code></td><td><code>transcription.service.ts:136</code></td></tr>
+      <tr><td>Redis stream <code>userId</code> comes from the auth token</td><td><strong>FALSE</strong> — sourced from <code>utterance.participantId</code>, which traces back to <code>producer.appData['userId']</code></td><td><code>TranscriptionManager.ts:279</code>, <code>transcription.service.ts:82</code></td></tr>
+      <tr><td>Client remaps speaker labels to userIds anywhere</td><td><strong>FALSE</strong> — SSE payload trusted verbatim</td><td><code>MediaService.ts:113-122</code></td></tr>
+      <tr><td>Two producers fall back to <code>producer.id</code> and collide on <code>'unknown'</code></td><td><strong>Internally contradictory</strong> — <code>producer.id</code> is unique per mediasoup producer; two distinct fallback values cannot collide</td><td>synthesis</td></tr>
+      <tr><td>User B's pipeline never starts (DeepSeek primary)</td><td><strong>Rejected</strong> — inconsistent with the "properly segmented" symptom</td><td>synthesis</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li><code>apps/backend/src/routes/webrtc.routes.ts:92-106</code> — override <code>appData.userId = req.user?.id</code> after extracting <code>appData</code>. Return 401 if <code>req.user?.id</code> missing (strict mode per locked user decision — no unknown fallback path).</li>
+      <li><code>apps/backend/src/services/transcription.service.ts:92-111</code> — change <code>activePipelines</code> key from <code>${lobbyId}:${participantId}</code> to <code>${lobbyId}:${producer.id}</code>. Remove the destructive <code>/transcribe/stop</code> on collision — rely on <code>producer.on('@close')</code> (current cleanup at lines ~240-257) for lifecycle.</li>
+      <li><code>apps/backend/src/services/transcription.service.ts:81-90</code> — replace silent fallback to <code>producer.id</code> with <code>logger.error</code> + skip-pipeline-creation. After Task 1 lands, this branch is unreachable except for auth regression.</li>
+      <li>Surface <code>handleAudioProducer</code> failures (<code>transcription.service.ts:69-76</code>) to a counter metric <code>transcription_pipeline_setup_failures{reason=...}</code> so the silent <code>.catch</code> becomes visible. No retry mechanism (defensive only).</li>
+      <li>Supertest for produce route (create <code>apps/backend/src/routes/webrtc.routes.test.ts</code> if absent): post produce twice under two JWTs, assert each producer's <code>appData.userId</code> equals <code>req.user.id</code> (not client-supplied value). Negative case: post with <code>appData.userId='attacker'</code> + JWT for <code>user_b</code> → assert persisted <code>appData.userId === 'user_b'</code>.</li>
+      <li><code>apps/backend/src/e2e/seam-two-producer-attribution.test.ts</code> (NEW) — real Redis + (mocked AssemblyAI or real worker if available): produce route → <code>newproducer</code> event → <code>handleAudioProducer</code> → Redis pubsub → SSE broadcast with two producers under distinct JWTs; assert SSE <code>utterance</code> stream carries BOTH distinct <code>participantId</code>s and NEITHER pipeline was stopped pre-emptively. Skip-if-Redis-unavailable following <code>seam-audio-redis.test.ts</code> pattern.</li>
+      <li>Extend <code>apps/audio-worker/src/TranscriptionManager.test.ts</code> — two concurrent <code>startTranscription</code> calls with distinct <code>participantId</code>; assert <code>redis.xadd</code> is called twice with distinct <code>userId</code> fields. Tag <code>// @low-signal: mocks ioredis</code> per AGENTS.md — the real-Redis complement is <code>seam-audio-redis.test.ts</code>.</li>
+      <li><code>apps/web/e2e/end-poem-playbook.sh</code> (~lines 357-394 gate + ~537 final collection) — post-collection predicate iterating transcript <code>entries</code>, collecting the set of <code>participantId</code>/<code>speaker</code> values, asserting the set contains BOTH <code>aaaaaaaa-...</code> AND <code>bbbbbbbb-...</code>. If not, emit <code>SPEAKER_ATTRIBUTION_BROKEN</code> abort and exit non-zero.</li>
+      <li><code>apps/web/e2e/test-helpers.sh:236,242</code> — <code>auth_tab</code> failures become fatal (<code>|| return 1</code>) matching the <code>join_lobby</code> fatal-failure pattern at lines 260-277. Verify End-Poem playbook still runs.</li>
+      <li><code>Docs/references/video-subsystem.html</code> Testing Coverage Matrix — add rows for the two new real-seam tests, flip the residual "multi-speaker attribution" gap to "Resolved in Sprint 7". Update <code>SEAMS.md</code> Seam 8 (PresenceService) entry only if presence wiring changed (it shouldn't — this sprint is route + service, not presence).</li>
+      <li>Run doc toolchain: <code>populate-data-files.mjs</code> → <code>validate-docs.mjs</code> → <code>generate-index.mjs</code> → <code>check-doc-drift.mjs</code>. Pre-existing tool issues from Sprint 5 may persist; only fix violations introduced by this sprint.</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>No audio-worker endpoint PSK hardening</strong> — proposed as defense-in-depth in the synthesis (the <code>/transcribe/start</code>/<code>/transcribe/stop</code> endpoints at <code>audio-worker/src/index.ts:40-57</code> have no auth). Genuine gap but lower priority; proposed as a separate follow-up sprint or Sprint 8.</li>
+      <li><strong>No <code>MediaService.ts:103-126</code> dedup asymmetry fix</strong> — synthesis flagged this as needs-verification, not confirmed. The live <code>utterance</code> handler at <code>:110</code> uses <code>utteranceId</code>/<code>text|timestamp|participantId</code>; the history handler at <code>:76-99</code> may use a different shape. Do NOT change without confirming a real loss-of-utterance path. Surface as a research-only item in the retro.</li>
+      <li><strong>No refactor of the audio path</strong> — <code>PlainTransport</code> + UDP relay is verified correct (<code>transcription.service.ts:136</code> creates one per producer; <code>TranscriptionManager.ts:44</code> creates one UDP socket per producer).</li>
+      <li><strong>No change to <code>AssemblyAIProvider</code> per-mic mode</strong> — <code>speaker = participantId</code> (set at <code>AssemblyAIProvider.ts:84</code>) is correct given upstream <code>participantId</code> is correct; this sprint makes it authoritative.</li>
+      <li><strong>No change to the distiller</strong> — verified to never touch participant/video state.</li>
+      <li><strong>No dependency on Sprint 6 (MediaService participant-view consolidation)</strong> — Sprint 6 and Sprint 7 are parallel; this sprint does NOT touch <code>LobbyView</code>/<code>useTranscription</code>/<code>MediaService</code> derivations. Sprint 6's brief stays separate.</li>
+      <li><strong>No environmental diagnosis for stress-test flakiness</strong> — the prior stress-test run aborted on <code>MIDRUN_TRANSCRIPT_STALL</code>; investigating that abort is related but out-of-scope, deferred to a follow-up unless the End-Poem playbook hardening (Task 5.1) surfaces it as the blocker.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="supersede-map">
+  <h2>Supersede Map (Sprint 3 undone work → Sprint 7)</h2>
+  <p>Sprint 3 ("Presence, Video &amp; Transcript Regression Elimination", 17 open tasks) is marked <code>data-status="superseded"</code>. Most of its work was completed by Sprint 5 (verified by source reads in the synthesis). The genuinely-undone thread is captured here. Mapping:</p>
+
+  <table class="matrix">
+    <thead><tr><th>Sprint 3 Task</th><th>Disposition</th><th>Sprint 7 Coverage</th></tr></thead>
+    <tbody>
+      <tr><td>1.1 peer-producer SSE self-guard</td><td>Done in source</td><td>Confirmed <code>MediaService.ts:135</code> self-guard exists (referenced by Sprint 5 doc); Sprint 7 supertest hardens further</td></tr>
+      <tr><td>1.2 consumeExistingProducers undefined-userId guard</td><td>Done in source (Sprint 5 references the guard at <code>webrtc.routes.ts:133-150</code>)</td><td>Sprint 7 Task 1.1 makes this redundant — no undefined userId can reach the consume end once the produce route injects req.user.id</td></tr>
+      <tr><td>1.3 LobbyView userId dedup</td><td>Done — <code>LobbyView-dedup.test.tsx</code> exists (Sprint 5 referenced it)</td><td>Out of Sprint 7 scope (Sprint 6 owns LobbyView refactors)</td></tr>
+      <tr><td>2.1 Reject self-producer consumption at HTTP layer</td><td>Done at <code>webrtc.routes.ts:133-150</code></td><td>Verified live in Sprint 5</td></tr>
+      <tr><td>3.1, 3.2, 3.3 Confirm fixes in source</td><td>Done by Sprint 5 reference doc audit</td><td>—</td></tr>
+      <tr><td>3.4 Lint + typecheck + test:ci green</td><td>Ongoing gate</td><td>Sprint 7 inherits this acceptance criterion</td></tr>
+      <tr><td>4.1, 4.2 Docker rebuild + verify</td><td>Deployment task</td><td>Out of Sprint 7 scope (Sprint 7 is a fix + test sprint; deployment follows when Labs team runs the playbook)</td></tr>
+      <tr><td>5.1 Transcript blob test</td><td><strong>Undone</strong></td><td><strong>Sprint 7 Task 4.1 (<code>seam-two-producer-attribution.test.ts</code>) covers this with real-seam two-producer assertion — strictly stronger than the Sprint 3 blob test</strong></td></tr>
+      <tr><td>5.2 Presence service test updates</td><td>Done</td><td>—</td></tr>
+      <tr><td>5.3 MediaService peer-producer self-guard test</td><td>Done — <code>MediaService-peer-producer-guard.test.ts</code> exists</td><td>—</td></tr>
+      <tr><td>5.4 LobbyView dedup test</td><td>Done — <code>LobbyView-dedup.test.tsx</code> exists</td><td>—</td></tr>
+      <tr><td>5.5 Update SEAMS.md</td><td>Partially done by Sprint 5</td><td>Sprint 7 Task 6.1 finalizes any remaining presence-wiring deltas</td></tr>
+      <tr><td>6.1 End-Poem stress test (full 76-turn mode)</td><td>Run via stress-test subagent (partial — aborted at turn 36 due to <code>MIDRUN_TRANSCRIPT_STALL</code>)</td><td><strong>Sprint 7 Task 5.1 hardens the playbook to assert distinct speakers; the <code>MIDRUN_TRANSCRIPT_STALL</code> investigation is out-of-scope (see Out-of-Scope)</strong></td></tr>
+      <tr><td>6.2 Manual verification — 2 tabs, 2 distinct accounts</td><td>Not run</td><td><strong>Sprint 7 inherits this acceptance criterion — manual 2-tab verification post-fix</strong></td></tr>
+    </tbody>
+  </table>
+
+  <p>Net effect: Sprint 3 tasks 5.1 (transcript blob) and 6.2 (manual 2-tab) are the genuinely-undone threads; Sprint 7 Tasks 4.1 and the manual-verification acceptance criterion cover them with stronger assertions than Sprint 3 originally specified. Everything else in Sprint 3 is confirmed-done or out-of-scope.</p>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Authoritative Producer Identity (the root-cause fix)</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Override appData.userId with req.user.id at the produce route</strong>
+        <data data-files="apps/backend/src/routes/webrtc.routes.ts"></data>
+        <p>In <code>webrtc.routes.ts:92-106</code>, after extracting <code>const { kind, rtpParameters, appData, lobbyId } = req.body</code>, inject <code>appData.userId = req.user?.id</code> before passing to <code>webrtcService.produce()</code>. If <code>req.user?.id</code> is missing (no valid JWT), return <code>401 Unauthorized</code> — strict mode per locked user decision (no "stamp-as-unknown" path, no escape hatch). The contribute-route self-guard at line 144 already uses <code>req.user.id</code> for comparison — this Task makes the produce end match.</p>
+        <p><strong>Verification:</strong> grep confirms <code>appData.userId = req.user?.id</code> on the produce route. Manual 2-tab reproduce: two producers under two distinct JWTs now have distinct <code>appData.userId</code>. Producing with no valid JWT returns 401.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Supertest for produce route identity injection</strong>
+        <data data-files="apps/backend/src/routes/webrtc.routes.test.ts, apps/backend/src/services/webrtc.service.ts"></data>
+        <p>If <code>apps/backend/src/routes/webrtc.routes.test.ts</code> does not exist, create it. Add three cases:</p>
+        <ol type="I">
+          <li>Positive case A: post <code>POST /api/v1/webrtc/transport/:id/produce</code> with JWT for <code>user_a</code> → resulting producer's <code>appData.userId === 'user_a'</code>.</li>
+          <li>Positive case B: same transport, JWT for <code>user_b</code> → <code>appData.userId === 'user_b'</code>.</li>
+          <li>Negative case: post with <code>appData: { userId: 'attacker' }</code> + JWT for <code>user_b</code> → resulting producer's <code>appData.userId === 'user_b'</code> (client value overridden). Tag the test <code>// @low-signal: mocks mediasoup</code> if the test stubs <code>WebRtcService</code>; if instantiation uses real mediasoup worker, no marker (real-seam).</li>
+        </ol>
+        <p>If <code>WebRtcService</code> is stubbed, mock <code>transport.produce</code> returning a stub <code>Producer</code> capturing <code>appData</code>; assert the captured <code>appData.userId</code>. Use the existing <code>createApp()</code> at <code>apps/backend/src/index.ts:25</code> with mocked service instances per AGENTS.md.</p>
+        <p><strong>Verification:</strong> <code>pnpm --filter @caroline/backend test --run webrtc.routes.test.ts</code> passes all three cases. <code>pnpm typecheck</code> green — no <code>as any</code> silencing of <code>req.user?.id</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Stop Pipeline-Replacement Blast Radius (the amplifier fix)</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Switch activePipelines key from participantId to producer.id</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>In <code>transcription.service.ts:92-111</code>, change <code>const pipelineKey = \`${lobbyId}:${participantId}\`</code> to <code>const pipelineKey = \`${lobbyId}:${producer.id}\`</code>. Remove the existing-pipeline lookup branch (lines 93-109): no more <code>workerClient('/transcribe/stop', ...)</code> on collision — each producer is its own pipeline.</p>
+        <p>Update the cleanup at <code>transcription.service.ts:~250-255</code> to delete by <code>\`${lobbyId}:${producer.id}\`</code>. Update <code>consumer-stats-for-lobby</code> reverse lookup (lines ~285-313) to traverse by producerId prefix instead of participantId prefix. Optionally keep a <code>Map&lt;string, string&gt;</code> reverse lookup <code>producerId → participantId</code> for diagnostics only.</p>
+        <p><strong>Verification:</strong> grep confirms no <code>/transcribe/stop</code> call on the collision branch. New Task 4.1 test asserts neither pipeline was stopped when two producers arrive. <code>pnpm test:ci</code> still passes (including the existing <code>transcription-pipeline.test.ts</code> mock-suite — update its mocks if they previously asserted the stop-on-collision behavior; prefer a real-seam two-producer test that asserts the absence of stop calls).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Verify producer.on('@close') is the sole cleanup path</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>Confirm <code>producer.on('@close')</code> handler at <code>transcription.service.ts:240-257</code> still does per-producer cleanup: deletes the pipeline key, calls <code>/transcribe/stop</code> for the SINGLE closing producer, removes the Redis pubsub subscription. Two-producer close test (Task 4.1 sub-case): close first producer → first pipeline stops, second continues. Close second → second stops. No unintended cross-producer stop calls.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Refuse Silently-Wrong Participants</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Replace silent fallback with hard reject + logger.error</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>In <code>transcription.service.ts:81-90</code>, instead of <code>logger.warn('participantId fallback to producer.id ...')</code> and using <code>producer.id</code>, emit <code>logger.error</code> with <code>lobbyId</code>, <code>producerId</code>, <code>correlation_id</code>, and <code>return</code> early — do NOT create a pipeline. After Task 1.1 lands, this branch is unreachable except for an auth regression; surfacing it loudly is correct defensive behavior.</p>
+        <p><strong>Verification:</strong> grep confirms no <code>producer.id</code> as <code>participantId</code> fallback anywhere in <code>transcription.service.ts</code>. The <code>activePipelines</code> map cannot contain a UUID-shaped key after Task 2.1 + 3.1 (all keys now look like <code>\`${lobbyId}:${producer.id}\`</code>, but <code>participantId</code> stored separately must always be a valid userId).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Surface handleAudioProducer failures to a metric</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts, apps/backend/src/metrics.ts"></data>
+        <p>At <code>transcription.service.ts:69-76</code>, the <code>.catch</code> block swallows failures with a single <code>logger.error</code>. Add a counter metric <code>transcription_pipeline_setup_failures{reason="..."}</code> (use <code>prom-client</code> pattern from <code>apps/backend/src/metrics.ts</code>). Increment on each catch with a coarse reason label (<code>plain_transport_creation</code>, <code>consumer_creation</code>, <code>udp_relay_connect</code>, <code>worker_post</code>). Do NOT add retry logic — defensive observability only.</p>
+        <p><strong>Verification:</strong> grep confirms the counter is registered; the <code>/metrics</code> endpoint exports <code>transcription_pipeline_setup_failures_total</code>. Manual probe: induce a worker-post failure (e.g., drop audio-worker) and verify the counter increments.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Real-Seam Multi-Speaker Contract Tests</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Create seam-two-producer-attribution.test.ts</strong>
+        <data data-files="apps/backend/src/e2e/seam-two-producer-attribution.test.ts, apps/backend/src/services/api.client.ts"></data>
+        <p>Real-seam contract test: real Redis + (mocked AssemblyAI via stubbed <code>workerClient</code>, returning canned UDP ports) + real <code>TranscriptionService</code> + real <code>WebRtcService</code> (real mediasoup if available; skip-if-unavailable). Two producers under two distinct JWTs (<code>user_a</code>, <code>user_b</code>) flow through produce route → <code>newproducer</code> → <code>handleAudioProducer</code> → Redis pubsub → SSE broadcast.</p>
+        <p>Assertions:</p>
+        <ol type="I">
+          <li>SSE <code>utterance</code> stream carries entries with <strong>BOTH</strong> <code>participantId === 'user_a'</code> AND <code>participantId === 'user_b'</code> at least once.</li>
+          <li>NEITHER pipeline was stopped via <code>/transcribe/stop</code> when the second producer arrived (record calls to the stubbed <code>workerClient('/transcribe/stop')</code> — must be empty during the dual-producer phase).</li>
+          <li>Closing user_a's producer stops only user_a's pipeline; user_b's pipeline continues.</li>
+        </ol>
+        <p>Skip-if-Redis-unavailable following <code>seam-audio-redis.test.ts</code> pattern. The mocking of AssemblyAI is acceptable per AGENTS.md "Real-Seam Contract Tests" — the seam being tested is the <strong>backend route → SSE</strong> chain, not the external AssemblyAI HTTP. Tag <code>// @low-signal: mocks AssemblyAI HTTP</code> as line 1 if AssemblyAI is stubbed at the HTTP boundary; otherwise no marker.</p>
+        <p><strong>Pre-commit:</strong> confirm this test FAILS on current <code>main</code> (before Tasks 1-3 land), then PASSES after — record the bug-reproduction test commit separate from the fix commit so the diff proves the regression is real.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Extend TranscriptionManager.test.ts with multi-session case</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.test.ts"></data>
+        <p>Add a test: two concurrent <code>startTranscription</code> calls with distinct <code>participantId</code> values (e.g., <code>'aaa-aaa-aaa'</code>, <code>'bbb-bbb-bbb'</code>). Drive both through <code>emitChunk</code> with distinct PCM. Assert <code>redis.xadd</code> was called twice, with the FIRST emit chunk having <code>userId='aaa-aaa-aaa'</code> and the SECOND having <code>userId='bbb-bbb-bbb'</code>. Mock AssemblyAIProvider.transcribeChunk to echo <code>participantId</code> into <code>speaker</code> (mirroring <code>AssemblyAIProvider.ts:84</code>).</p>
+        <p>Tag the file's first line <code>// @low-signal: mocks ioredis</code> if not already present (it is — per SEAMS.md registry). The real-Redis complement is <code>seam-audio-redis.test.ts</code>.</p>
+        <p><strong>Verification:</strong> <code>pnpm --filter @caroline/audio-worker test --run TranscriptionManager.test.ts</code> passes including the new multi-session case.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Surface False Confidence in Existing Harness</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: End-Poem playbook gate asserts two distinct speakers</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/src/test/playbooks/multi-participant.playbook.html"></data>
+        <p>At <code>apps/web/e2e/end-poem-playbook.sh:357-394</code> (gate) and <code>:537</code> (final collection), add a post-collection predicate using the existing Python helper pattern. Iterate <code>transcript.entries</code>, collect the set of <code>participantId</code> (or <code>speaker</code> if <code>participantId</code> is empty) values. Assert the set contains <strong>BOTH</strong> <code>aaaaaaaa-aaa-...-...</code> (User A's UUID) AND <code>bbbbbbbb-bbb-...-...</code> (User B's UUID). If not, emit <code>SPEAKER_ATTRIBUTION_BROKEN</code> abort and exit non-zero.</p>
+        <p>If <code>Docs/playbooks/multi-participant.playbook.html</code> exists, touch its step X1 <code>data-expect-contains</code> to add <code>{"speakers_present": ["aaaaaaaa-...", "bbbbbbbb-..."]}</code>. The playbook should fail loudly if the regression returns.</p>
+        <p><strong>Verification:</strong> visual inspection of the gate block shows the new assertion; a dry-run on the current main branch will fail with <code>SPEAKER_ATTRIBUTION_BROKEN</code> until Tasks 1-3 land. End-Poem playbook still completes pre-fix runs that previously passed the "≥1 transcripts" gate.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Make auth_tab failures fatal in test-helpers.sh</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>At <code>apps/web/e2e/test-helpers.sh:236,242</code>, replace <code>|| echo "{"warning":"auth_tab N retrying..."}"</code> with <code>|| return 1</code> (or <code>|| { echo "...fatal..." &gt;&amp;2; exit 1; }</code>). This matches the fatal-failure pattern already applied to <code>join_lobby</code> at lines 260-277. If Tab B fails to receive TOKEN_B, the playbook aborts loudly instead of silently continuing with one authenticated user.</p>
+        <p><strong>Verification:</strong> visual inspection shows the change. End-Poem playbook still completes the existing leg on a successful auth setup — verifying the fatal branch only triggers on a genuine auth failure.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Documentation Update</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Update video-subsystem.html Testing Coverage Matrix + SEAMS.md</strong>
+        <data data-files="Docs/references/video-subsystem.html, apps/backend/src/e2e/SEAMS.md"></data>
+        <p>In <code>Docs/references/video-subsystem.html</code> Testing Coverage Matrix, add rows for:</p>
+        <ul>
+          <li>Produce route identity injection (Task 1.2 supertest) — low-signal — covers <code>req.user.id</code> override.</li>
+          <li>Multi-speaker attribution (Task 4.1 <code>seam-two-producer-attribution.test.ts</code>) — real-seam — covers the full produce → SSE chain with two distinct JWTs.</li>
+        </ul>
+        <p>Flip the residual "multi-speaker attribution" gap (currently listed under "Residual gaps" in Sprint 5's doc) to "Resolved in Sprint 7".</p>
+        <p>In <code>apps/backend/src/e2e/SEAMS.md</code>: update Seam 8 (PresenceService) entry ONLY if presence wiring changes (it should NOT — this sprint is route + service, not presence). Add the new <code>seam-two-producer-attribution.test.ts</code> to Seam 10 (mediasoup RTP relay → audio-worker UDP ingestion) as a multi-speaker companion test (the one-producer relay test is unchanged; the new test adds the two-producer attribution assertion).</p>
+      </div>
+    </li>
+    <li data-task-id="6.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.2: Mark Sprint 3 superseded + run doc toolchain</strong>
+        <data data-files="Docs/epics/v1.4-bug-fixes/phase-0/sprint-3-presence-video-transcript-regression-elimination/sprint.html, Docs/scripts/populate-data-files.mjs, Docs/scripts/validate-docs.mjs, Docs/scripts/generate-index.mjs, Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Change <code>data-status="planned"</code> to <code>data-status="superseded"</code> on the <code>&lt;article&gt;</code> tag in <code>Docs/epics/v1.4-bug-fixes/phase-0/sprint-3-presence-video-transcript-regression-elimination/sprint.html</code>. Add a one-line note in the Objective section: "<em>This sprint is superseded by Sprint 7 (Transcription Speaker-Attribution Authoritative Fix). Most tasks were already completed by Sprint 5; the genuinely-undone work (transcript speaker attribution, manual 2-tab verification) is captured in Sprint 7. See <a href="../sprint-7-transcription-speaker-attribution/sprint.html">Sprint 7</a> and its <a href="../sprint-7-transcription-speaker-attribution/sprint.html">Supersede Map</a>.</em>" Do NOT mark individual Sprint 3 task checkboxes complete — that's the synthesis author's job for tasks truly done; the Supersede Map in Sprint 7 is the authoritative record of dispositions.</p>
+        <p>Run the doc toolchain: <code>node Docs/scripts/populate-data-files.mjs</code> → <code>node Docs/scripts/validate-docs.mjs</code> → <code>node Docs/scripts/generate-index.mjs</code> → <code>node Docs/scripts/check-doc-drift.mjs</code>. Pre-existing tool issues from Sprint 5 may persist; only fix violations introduced by this sprint (e.g., new broken links in Sprint 7 HTML, missing <code>data-files</code> attributes).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Backend route</td><td>Express, <code>authMiddleware</code> (JWT-decoded <code>req.user.id</code>)</td></tr>
+      <tr><td>Backend service</td><td><code>webrtc.service.ts</code>, <code>transcription.service.ts</code>, mediasoup (no refactor)</td></tr>
+      <tr><td>Backend metrics</td><td><code>prom-client</code> (existing pattern at <code>apps/backend/src/metrics.ts</code>)</td></tr>
+      <tr><td>Tests</td><td>Vitest + Supertest (backend), <code>@low-signal</code> markers per AGENTS.md</td></tr>
+      <tr><td>End-Poem harness</td><td>Bash + Python helper (existing pattern in <code>apps/web/e2e/</code>)</td></tr>
+      <tr><td>Differentiated-plan refinement source</td><td>DeepSeek V4 Pro, Kimi K2.7 (failed), Nemotron 3 Ultra, GLM 5.2 (synthesis)</td></tr>
+      <tr><td>Verification gates</td><td>Gas Town refinery: <code>pnpm lint</code> → <code>pnpm typecheck</code> → <code>pnpm test:ci</code>. Manual 2-tab verification with two distinct OAuth tokens.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>webrtc.routes.ts:96-98</code> no longer trusts client <code>appData.userId</code> — grep confirms <code>appData.userId = req.user?.id</code></span></li>
+    <li><input type="checkbox"><span>Producing with no valid JWT returns 401 (no <code>'unknown'</code> stamping)</span></li>
+    <li><input type="checkbox"><span><code>activePipelines</code> key contains <code>producer.id</code>, not <code>participantId</code> — grep confirms</span></li>
+    <li><input type="checkbox"><span>No <code>/transcribe/stop</code> call on the collision branch — removed; only <code>producer.on('@close')</code> triggers stop</span></li>
+    <li><input type="checkbox"><span><code>transcription.service.ts:81-90</code> no silent fallback — <code>logger.error</code> + return; no <code>producer.id</code> as <code>participantId</code> fallback</span></li>
+    <li><input type="checkbox"><span>Counter metric <code>transcription_pipeline_setup_failures_total</code> exported on <code>/metrics</code> endpoint; counter increments on induced failure</span></li>
+    <li><input type="checkbox"><span>Supertest (Task 1.2) passes all three cases (two-JWT positive + impostor negative)</span><code>pnpm --filter @caroline/backend test --run webrtc.routes.test.ts</code></li>
+    <li><input type="checkbox"><span><code>seam-two-producer-attribution.test.ts</code> exists, exercises the produce route under two JWTs, asserts SSE stream carries BOTH distinct <code>participantId</code>s, asserts NEITHER pipeline was stopped pre-emptively</span><code>pnpm --filter @caroline/backend test --run seam-two-producer-attribution.test.ts</code></li>
+    <li><input type="checkbox"><span>Test FAILS on current <code>main</code> (recorded as a separate bug-reproduction commit before the fix commit)</span></li>
+    <li><input type="checkbox"><span><code>TranscriptionManager.test.ts</code> extended with two-session case; asserts distinct <code>userId</code> Redis XADD fields</span><code>pnpm --filter @caroline/audio-worker test --run TranscriptionManager.test.ts</code></li>
+    <li><input type="checkbox"><span>End-Poem playbook gate asserts BOTH distinct speakers appear in transcript, aborts with <code>SPEAKER_ATTRIBUTION_BROKEN</code> otherwise</span></li>
+    <li><input type="checkbox"><span><code>test-helpers.sh</code> <code>auth_tab</code> failures are fatal; End-Poem playbook still completes pre-fix runs that previously passed</span></li>
+    <li><input type="checkbox"><span>Sprint 3 marked <code>data-status="superseded"</code> with pointer to Sprint 7 Supersede Map; doc toolchain validates cleanly (only Sprint 5-era pre-existing violations acceptable)</span></li>
+    <li><input type="checkbox"><span>Refinery gates green: <code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code> all pass with zero errors. The pre-existing <code>seam-redis-distiller.test.ts:fetchLobbyBuffer</code> flaky failure (not introduced this sprint) is excluded from the success criterion.</span></li>
+    <li><input type="checkbox"><span><strong>Manual 2-tab verification:</strong> two Chrome instances × two distinct OAuth tokens → backend logs show <code>activePipelineCount: 2</code> post-fix; Redis stream contains entries with two different <code>userId</code> values; SSE events carry distinct <code>participantId</code>; client transcript shows two distinct speakers</span></li>
+    <li><input type="checkbox"><span>No source code in <code>apps/audio-worker/src/</code> or <code>apps/web/src/services/MediaService.ts</code>/<code>hooks/useTranscription.ts</code>/<code>views/LobbyView.tsx</code> is touched (this is a backend route + service + tests + harness sprint, not a web refactor sprint)</span><code>git diff --name-only | grep -E 'apps/audio-worker/src/|apps/web/src/services/MediaService|apps/web/src/hooks/useTranscription|apps/web/src/views/LobbyView'</code> returns empty</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7: Transcription Speaker-Attribution Authoritative Fix</span>
+</nav>
+
+</article>
+
+</body>
+</html>

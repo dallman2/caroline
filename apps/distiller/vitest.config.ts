@@ -5,9 +5,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    env: {
-      DISTILLER_PSK: 'test-secret',
-    },
   },
   resolve: {
     alias: {

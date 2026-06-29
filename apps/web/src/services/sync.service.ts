@@ -25,6 +25,13 @@ export class AutomergeSyncService {
   /**
    * Registers a handler for a named SSE event. Handlers survive reconnects
    * (they are re-wired to the new EventSource on reconnection).
+   *
+   * IMPORTANT: the Set is never deleted from namedEventHandlers on unsubscribe
+   * (even when empty). This ensures that the wireNamedEventHandlers batch
+   * listener closure still holds the same Set reference after a late-registered
+   * handler is added (e.g. when MediaService is recreated on userId transition).
+   * If the Set were deleted and re-created, the batch listener would hold a
+   * reference to the old (empty) Set and miss the new handler.
    * Returns an unsubscribe function.
    */
   onEvent(eventName: string, handler: NamedEventHandler): () => void {
@@ -37,9 +44,8 @@ export class AutomergeSyncService {
       const handlers = this.namedEventHandlers.get(eventName);
       if (handlers) {
         handlers.delete(handler);
-        if (handlers.size === 0) {
-          this.namedEventHandlers.delete(eventName);
-        }
+        // Do NOT delete the Set when empty — batch listener closure
+        // must keep the same reference for late-added handlers.
       }
     };
   }

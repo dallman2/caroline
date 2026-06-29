@@ -4,7 +4,7 @@ import { logger, UTTERANCE_STREAM_FIELDS } from '@caroline/shared';
 import dgram from 'dgram';
 import Redis from 'ioredis';
 import { WaveFile } from 'wavefile';
-import { activeTranscriptions, rtpPacketsReceived, rtpParseErrors, decodingDuration, utteranceLatency } from './metrics';
+import { activeTranscriptions, rtpPacketsReceived, rtpParseErrors, decodingDuration, utteranceLatency, noRtpWarning } from './metrics';
 import { parseRtpHeader } from './rtp-parser';
 import { AUDIO_CONFIG, BYTES_PER_INPUT_SAMPLE, DOWNSAMPLE_STRIDE } from './audio-config';
 
@@ -17,6 +17,7 @@ export class TranscriptionManager {
     lobbyId: string;
     participantId: string;
     flushTimer?: NodeJS.Timeout;
+    _emptyBufferWarned?: boolean;
   }> = new Map();
 
   private redis: Redis;
@@ -62,6 +63,7 @@ export class TranscriptionManager {
       lobbyId: string;
       participantId: string;
       flushTimer?: NodeJS.Timeout;
+      _emptyBufferWarned?: boolean;
     } = {
       udpSocket,
       decoder,
@@ -74,7 +76,9 @@ export class TranscriptionManager {
     let packetCount = 0;
     let decodeErrors = 0;
     let decodedFrames = 0;
-    let currentOpusPT = 0; // Initialize to 0 to force locking on first audio packet
+    let currentOpusPT = opusPT;
+    let ptMisalignWarned = false;
+    const ptsSeen: number[] = [];
 
     udpSocket.on('message', (msg) => {
       if (packetCount === 0) {
@@ -101,6 +105,8 @@ export class TranscriptionManager {
           logger.debug(`RTP packet #${packetCount}: size=${msg.length}, PT=${payloadType}, offset=${payloadOffset}, padding=${paddingLength}, ext=${parsed.result.hasExtension}, csrc=${parsed.result.csrcCount}`);
         }
 
+        ptsSeen.push(payloadType);
+
         // On the first packet, lock the PT if it's not RTCP
         if (packetCount === 1) {
           if (payloadType >= 72 && payloadType <= 76) {
@@ -115,6 +121,15 @@ export class TranscriptionManager {
         if (currentOpusPT === 0 && (payloadType < 72 || payloadType > 76)) {
              logger.info(`Locked Opus PT to ${payloadType} after skipping RTCP for producer ${producerId}`);
              currentOpusPT = payloadType;
+        }
+
+        // One-shot WARN: packets arrive but nothing decodes after 50 packets
+        if (packetCount >= 50 && decodedFrames === 0 && !ptMisalignWarned) {
+          ptMisalignWarned = true;
+          const distinctPTs = [...new Set(ptsSeen)].sort((a, b) => a - b);
+          logger.warn('First 50 packets produced no decoded audio frames', {
+            extra: { producerId, opusPT, negotiatedOpusPT: opusPT, distinctPTsSeen: distinctPTs }
+          });
         }
 
         // Skip non-Opus packets (RTCP shows up as PT 72-76 due to 7-bit field)
@@ -172,6 +187,7 @@ export class TranscriptionManager {
         logger.warn(`No RTP packets received for producer ${producerId} after 5 seconds`, {
           extra: { lobbyId, participantId }
         });
+        noRtpWarning.set({ producerId, lobbyId, participantId }, 1);
       }
     }, 5000);
 
@@ -188,9 +204,17 @@ export class TranscriptionManager {
       return;
     }
     if (session.buffer.length === 0) {
-      logger.debug(`emitChunk called for ${producerId} with empty buffer, skipping`);
+      if (!session._emptyBufferWarned) {
+        session._emptyBufferWarned = true;
+        logger.warn('emitChunk empty buffer — no RTP audio data received', {
+          extra: { lobbyId: session.lobbyId, producerId, participantId: session.participantId }
+        });
+      } else {
+        logger.debug(`emitChunk called for ${producerId} with empty buffer, skipping`);
+      }
       return;
     }
+    session._emptyBufferWarned = false;
 
     const bufferCount = session.buffer.length;
     const pcmData = Buffer.concat(session.buffer);

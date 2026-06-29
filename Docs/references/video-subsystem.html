@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Caroline Video Subsystem — Architecture Reference</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+<style>
+  .diagram-panel {
+    background: var(--color-surface-1, #f8f9fa);
+    border: 1px solid var(--color-border, #dee2e6);
+    border-radius: 6px;
+    padding: 1rem;
+    margin: 1rem 0;
+    font-family: monospace;
+    font-size: 0.85rem;
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+  .diagram-panel .box {
+    display: inline-block;
+    border: 1.5px solid #495057;
+    border-radius: 4px;
+    padding: 4px 8px;
+    margin: 2px 4px;
+    background: #fff;
+  }
+  .diagram-panel .arrow { color: #495057; }
+  .diagram-panel .edge-rest { color: #0d6efd; }
+  .diagram-panel .edge-sse { color: #198754; }
+  .diagram-panel .edge-webrtc { color: #dc3545; }
+  .diagram-panel .edge-redis { color: #fd7e14; }
+  .diagram-panel .edge-process { color: #6c757d; }
+  .diagram-panel .edge-notimpl { color: #adb5bd; }
+  .code-ref { font-family: monospace; font-size: 0.85rem; }
+  .callout {
+    border-left: 3px solid var(--color-accent, #6c757d);
+    padding: 0.5rem 1rem;
+    margin: 1rem 0;
+    background: var(--color-surface-2, #e9ecef);
+  }
+  .callout.warning { border-left-color: #ffc107; }
+  table.matrix { width: 100%; border-collapse: collapse; }
+  table.matrix th, table.matrix td { border: 1px solid var(--color-border, #dee2e6); padding: 6px 8px; text-align: left; vertical-align: top; }
+  table.matrix th { background: var(--color-surface-2, #e9ecef); }
+  .real-seam { color: #198754; font-weight: bold; }
+  .low-signal { color: #fd7e14; }
+</style>
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.4-bug-fixes">
+
+<header>
+  <h1>Caroline Video Subsystem — Architecture Reference</h1>
+  <div class="meta">
+    <span>Date: 2026-06-28</span>
+    <span>Sprint: v1.4-bug-fixes / Phase 0 / Sprint 5</span>
+  </div>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>This document is the <strong>authoritative reference</strong> for the Caroline video subsystem. It maps every service boundary, network boundary, compute step, and application-level sync concern — grounded in concrete <code>file:line</code> references. After this document, "is the video subsystem tested?" is a question answered by reading one page, not by archaeology.</p>
+  <p><strong>In scope:</strong> video capture, VP8 encoding, WebRTC transport, mediasoup routing, producer/consumer lifecycle, SSE signaling, browser consume+render, worker restart recovery, self-consume guards, testing coverage.</p>
+  <p><strong>Out of scope:</strong> STUN/TURN / NAT traversal (LAN-only; deferred to <a href="../epics/v2.0-multimodal-agents/epic-backlog.html">v2.0-multimodal-agents</a>); screen-share / <code>getDisplayMedia</code> (not implemented); canvas-embedded video shapes (permitted by validator at <code>packages/shared/src/canvas/validator.ts:17-20</code> but not yet produced); audio transcription path (fully separate — see <a href="../../apps/backend/src/e2e/SEAMS.md">SEAMS.md</a> Seam 10); the distiller (verified never touches video — zero grep hits on <code>video</code> / <code>VP8</code> in <code>apps/backend/src/services/distiller-worker.service.ts</code>).</p>
+</section>
+
+<section id="service-boundaries">
+  <h2>Service Boundaries</h2>
+  <p>Each video pipeline stage is enumerated below, mapped to its owning service with concrete file:line evidence.</p>
+
+  <table class="matrix">
+    <thead>
+      <tr><th>Pipeline Stage</th><th>Owner</th><th>Evidence</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Capture</strong></td>
+        <td>Browser (Web)</td>
+        <td><code>apps/web/src/services/MediaService.ts:681-717</code> — <code>getUserMedia({video:{ideal:480x270,30fps,deviceId}})</code></td>
+        <td>Device enumeration via <code>AudioDeviceContext.tsx:24-68</code> (covers <code>videoinput</code> despite name); <code>selectedVideoDeviceId</code> persisted in <code>localStorage</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Encode (VP8)</strong></td>
+        <td>Co-owned: Browser (libwebrtc) + Backend (router negotiates VP8)</td>
+        <td>Browser: mediasoup-client <code>Device.load(routerRtpCapabilities)</code> → libwebrtc VP8 encoder. Backend router codec declaration: <code>apps/backend/src/services/webrtc.service.ts:78-86</code></td>
+        <td>Producer encoder start bitrate: <code>videoGoogleStartBitrate:300</code> at <code>MediaService.ts:706</code>. Router capability hint: <code>x-google-start-bitrate:1000</code> at <code>webrtc.service.ts:82-85</code>. These are different control planes — NOT a conflict. See <a href="#bitrate-asymmetry">bitrate asymmetry callout</a>.</td>
+      </tr>
+      <tr>
+        <td><strong>Send Transport</strong></td>
+        <td>Co-owned: Browser (mediasoup-client <code>Transport</code>) + Backend (mediasoup <code>WebRtcTransport</code>)</td>
+        <td>Browser: <code>MediaService.ts:366-422</code> (<code>createSendTransport</code>). Backend: <code>webrtc.service.ts:102-135</code> (<code>createTransport</code>)</td>
+        <td>Created via <code>POST /api/v1/webrtc/:lobbyId/transport</code> at <code>webrtc.routes.ts:46-58</code>. <code>appData: { userId, lobbyId }</code> set by service. Transport lifecycle events: <code>transportcreated</code> / <code>transportclosed</code> emitted by <code>WebRtcService</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Signaling</strong></td>
+        <td>Backend (HTTP routes + SSE)</td>
+        <td>HTTP: <code>apps/backend/src/routes/webrtc.routes.ts</code> (connect, produce, consume). SSE: <code>apps/backend/src/services/presence.service.ts</code> (<code>peer-producer</code>, <code>peer-producer-closed</code>). Worker restart: <code>webrtc:renegotiate</code> via <code>sync.service.ts</code>.</td>
+        <td>Self-consume guard at route layer: <code>webrtc.routes.ts:133-150</code> — returns 409 if requestor userId === producer owner userId. Also checked client-side at <code>MediaService.ts:135</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Routing (SFU)</strong></td>
+        <td>Backend (mediasoup Router)</td>
+        <td><code>webrtc.service.ts:68-91</code> (<code>createRouter</code>). Worker supervision: <code>mediasoup-supervisor.ts:32-37</code> (ports 40000-40100, hardcoded).</td>
+        <td>Single worker per backend process (multi-worker deferred). Router created per lobby via <code>getOrCreateRouter</code> at <code>webrtc.service.ts:93-100</code>. Storm guard: max 3 restarts / 60s at <code>mediasoup-supervisor.ts:76-119</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Receive Transport</strong></td>
+        <td>Co-owned: Browser + Backend</td>
+        <td>Browser: <code>MediaService.ts:423-493</code> (<code>consumeRemoteProducer</code>, pending-producer queue at L424-428). Backend: <code>webrtc.service.ts:102-135</code> (same <code>createTransport</code> for both send/recv).</td>
+        <td>Recv transport created via <code>POST /:lobbyId/recv-transport</code> at <code>webrtc.routes.ts:61-74</code>. Pending-producer queue drains when transport becomes non-null.</td>
+      </tr>
+      <tr>
+        <td><strong>Decode (VP8)</strong></td>
+        <td>Browser (libwebrtc via mediasoup-client)</td>
+        <td><code>recvTransport.consume</code> → <code>consumer.track</code> → <code>onRemoteVideoTrack</code> callback at <code>MediaService.ts:814-854</code>.</td>
+        <td>Browser decode is opaque to the application — track is a <code>MediaStreamTrack</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Render</strong></td>
+        <td>Web (React)</td>
+        <td><code>apps/web/src/views/LobbyView.tsx:107-143</code> → <code>new MediaStream([track])</code> at <code>useTranscription.ts:102</code> → <code>ParticipantTile</code> with <code>&lt;video autoPlay muted playsInline&gt;</code> at <code>ParticipantsSidebar.tsx:34-70</code>.</td>
+        <td><code>VideoControls.tsx</code> for toggle UI; <code>toggle_video</code> / <code>get_video_state</code> WebMCP tools at <code>packages/shared/src/agent/tools.ts:455-532</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>Diagram: Service Boundaries</strong>
+    <div class="diagram-panel">
+      <span class="box">Browser:<br>getUserMedia<br>+ VP8 encode<br>+ mediasoup-client<br>+ MediaService.ts</span>
+      <span class="arrow edge-rest">──HTTP──</span>
+      <span class="box">Backend:<br>webrtc.routes.ts<br>WebRtcService<br>PresenceService</span>
+      <span class="arrow edge-process">──in-process──</span>
+      <span class="box">mediasoup<br>Worker:<br>Router<br>WebRtcTransport<br>Producer<br>Consumer</span>
+      <span class="arrow edge-sse">──SSE──</span>
+      <span class="box">Browser:<br>EventSource<br>SSE events<br>+ render</span>
+      <br><br>
+      <span style="font-size:0.8rem;">Audio path (fully separate): <span class="box">transcription.service.ts</span> <span class="arrow edge-webrtc">──PlainTransport+UDP──</span> <span class="box">audio-worker:4060</span> — video never crosses this path.</span>
+    </div>
+    <p style="font-size:0.8rem; margin-top:0.5rem;">Edge color legend: <span class="edge-rest">REST = blue</span>, <span class="edge-sse">SSE = green</span>, <span class="edge-webrtc">WebRTC = red</span>, <span class="edge-redis">Redis = orange</span>, <span class="edge-process">in-process = grey dashed</span>, <span class="edge-notimpl">not-implemented = light grey dotted</span>.</p>
+  </div>
+</section>
+
+<section id="network-boundaries">
+  <h2>Network Boundaries &amp; Port Map</h2>
+
+  <table class="matrix">
+    <thead>
+      <tr><th>Boundary</th><th>Protocol</th><th>Port(s)</th><th>Purpose</th><th>Evidence</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>REST API</td>
+        <td>HTTP</td>
+        <td><strong>4050</strong></td>
+        <td>WebRTC signaling (transport create, connect, produce, consume, capabilities)</td>
+        <td><code>docker-compose.yml:36</code>, <code>.env.example:2-3</code></td>
+      </tr>
+      <tr>
+        <td>SSE</td>
+        <td>HTTP long-poll</td>
+        <td><strong>4050</strong></td>
+        <td>Presence, peer-producer, peer-producer-closed, webrtc:renegotiate, presence-snapshot</td>
+        <td><code>apps/backend/src/services/sync.service.ts:134-154</code></td>
+      </tr>
+      <tr>
+        <td>WebRTC (mediasoup)</td>
+        <td>UDP + TCP</td>
+        <td><strong>40000-40100</strong></td>
+        <td>RTP/RTCP media, DTLS/SRTP handshake, ICE connectivity</td>
+        <td><code>mediasoup-supervisor.ts:35-36</code> (source of truth — hardcoded, NOT env-driven), <code>docker-compose.yml:37-38</code> (matches post-Sprint-5 fix)</td>
+      </tr>
+      <tr>
+        <td>Audio Worker HTTP</td>
+        <td>HTTP</td>
+        <td><strong>4060</strong></td>
+        <td>Backend→audio-worker HTTP calls (separate from video path)</td>
+        <td><code>docker-compose.yml:68</code>, <code>.env.example:4</code></td>
+      </tr>
+      <tr>
+        <td>Audio Worker UDP RTP</td>
+        <td>UDP</td>
+        <td>Dynamic (PlainTransport relay)</td>
+        <td>Opus RTP relay from mediasoup PlainTransport consumer to audio-worker dgram socket</td>
+        <td><code>apps/backend/src/services/transcription.service.ts:136-235</code>, <code>apps/audio-worker/src/TranscriptionManager.ts:79-141</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3 id="lan-only">LAN-Only Limitation</h3>
+  <p>Caroline video is <strong>LAN-only</strong>. No STUN/TURN servers are configured anywhere (verified: grep for <code>iceServers</code> / <code>stun:</code> / <code>turn:</code> across <code>apps/</code>, <code>packages/</code>, <code>.env.example</code>, <code>docker-compose*.yml</code> returns zero hits). The bundle artifact confirms <code>iceServers: []</code> at runtime.</p>
+  <p><code>MEDIASOUP_ANNOUNCED_IP</code> is sourced from <code>LAN_IP</code> in <code>.env</code> (or <code>127.0.0.1</code> as fallback). The <code>scripts/ensure-lan-ip.sh</code> auto-detects current network vs canonical LAN_IP; if mismatched (VPN, different Wi-Fi, travel), it degrades to <code>127.0.0.1</code> and remote browsers cannot connect.</p>
+  <p><strong>STUN/TURN introduction is deferred</strong> to the <a href="../epics/v2.0-multimodal-agents/epic-backlog.html">v2.0-multimodal-agents</a> epic. This is a known limitation, not a bug.</p>
+
+  <h3 id="bitrate-asymmetry">Bitrate Asymmetry (Documented, Not a Bug)</h3>
+  <p>The router declares <code>x-google-start-bitrate:1000</code> at <code>webrtc.service.ts:82-85</code> (router media-codec capability hint). The producer sets <code>videoGoogleStartBitrate:300</code> at <code>MediaService.ts:706</code> (libwebrtc encoder start bitrate). These are <strong>different control planes</strong>: the router parameter declares supported bitrate range; the producer parameter sets the encoder's initial target. The router parameter may be ignored by mediasoup for VP8 entirely. No normalization is needed.</p>
+
+  <h3 id="k8s-drift-callout">k8s Drift Callout</h3>
+  <div class="callout warning">
+    <strong>k8s Infrastructure Audit Report (2026-06-28)</strong>
+    <p>The k8s manifests are in a <strong>pre-alpha stub state</strong>. Only the backend is partially modelled, and it targets the stale port 3000. No other service (audio-worker, web, postgres, redis, ascent, mcp-bridge) has k8s manifests. The env var surface is 4 of ~13 required. RTC ports are entirely absent. docker-compose is the sole operational deployment path.</p>
+    
+    <p><strong>Critical findings:</strong></p>
+    <ul>
+      <li><code>k8s/backend/deployment.yaml:19</code> — <code>containerPort: 3000</code> (should be 4050)</li>
+      <li><code>k8s/backend/deployment.yaml:34-37</code> — Service <code>port: 3000 / targetPort: 3000 / nodePort: 30000</code> (all stale)</li>
+      <li><code>k8s/backend/env-configs.yaml:6</code> — <code>PORT: "3000"</code> (should be 4050)</li>
+      <li><strong>Zero RTC ports</strong> (40000-40100) — no containerPort, no Service port, no NodePort. k8s NodePort range (30000-32767) does not cover 40000 — requires <code>hostNetwork: true</code> or LoadBalancer.</li>
+      <li><strong>Missing env vars:</strong> IS_DOCKER, LOG_LEVEL, SERVICE_NAME, OTEL_EXPORTER_OTLP_ENDPOINT, FRONTEND_URL, CORS_ORIGINS, AUDIO_WORKER_URL, MEDIASOUP_LISTEN_IP, MEDIASOUP_ANNOUNCED_IP</li>
+      <li><strong>Missing services:</strong> audio-worker, web, postgres, redis (infra YAML files exist but are 0 bytes)</li>
+      <li><strong>No Ingress, no TLS, no cert-manager</strong> — neither k8s nor docker-compose has TLS; parity but both lack it.</li>
+    </ul>
+    
+    <p><strong>Top 5 changes needed for k8s parity:</strong></p>
+    <ol>
+      <li>Fix backend port from 3000 → 4050 across all k8s resources (4 lines in 2 files)</li>
+      <li>Add all missing env vars to ConfigMap + Secret (~12 vars)</li>
+      <li>Add RTC port exposure (hardest — requires architectural decision: hostNetwork vs LoadBalancer vs port reconfig)</li>
+      <li>Scaffold audio-worker + web + postgres + redis k8s manifests</li>
+      <li>Add Ingress + TLS for production viability</li>
+    </ol>
+    <p>Triaged items opened in <code>Docs/epics/v1.5-architecture-consolidation/.../epic-backlog.html</code>. No k8s edits in this sprint.</p>
+  </div>
+</section>
+
+<section id="compute-steps">
+  <h2>Compute Steps</h2>
+  <p>Ordered sequence of the full video pipeline, with every step grounded in file:line evidence:</p>
+
+  <ol>
+    <li><strong>Capture:</strong> <code>getUserMedia({video:{width:{ideal:480},height:{ideal:270},frameRate:{ideal:30},deviceId}})</code> at <code>MediaService.ts:681-717</code>. Device ID from <code>selectedVideoDeviceId</code> in <code>localStorage</code>.</li>
+    <li><strong>Codec load:</strong> <code>Device.load(routerRtpCapabilities)</code> via <code>GET /api/v1/webrtc/:lobbyId/capabilities</code> at <code>webrtc.routes.ts:33-43</code>. Browser creates <code>mediasoup-client Device</code> at <code>MediaService.ts:321</code>.</li>
+    <li><strong>Send transport create:</strong> <code>POST /:lobbyId/transport</code> at <code>webrtc.routes.ts:46-58</code> → <code>WebRtcService.createTransport</code> at <code>webrtc.service.ts:102-135</code> → <code>router.createWebRtcTransport</code> with <code>appData: { userId, lobbyId }</code>.</li>
+    <li><strong>DTLS connect:</strong> <code>transport.on('connect', ({dtlsParameters}, callback, errback) => ...)</code> at <code>MediaService.ts:405-421</code> → <code>POST /transport/:id/connect</code> at <code>webrtc.routes.ts:78-88</code> → <code>WebRtcService.connectTransport</code> at <code>webrtc.service.ts:137-141</code>.</li>
+    <li><strong>Produce:</strong> <code>transport.produce({track, codecOptions:{videoGoogleStartBitrate:300}})</code> at <code>MediaService.ts:694-709</code> → <code>POST /transport/:id/produce</code> at <code>webrtc.routes.ts:92-105</code> → <code>WebRtcService.produce</code> at <code>webrtc.service.ts:143-169</code>. Producer registered; <code>newproducer</code> event emitted.</li>
+    <li><strong>Presence broadcast:</strong> <code>PresenceService.registerProducer</code> → SSE <code>peer-producer</code> event (excludes originator userId). Producer owner tracked in <code>producerOwners: Map&lt;string, Set&lt;string&gt;&gt;</code> at <code>presence.service.ts:19</code>.</li>
+    <li><strong>Remote consume trigger:</strong> Remote browser receives SSE <code>peer-producer</code> → <code>consumeRemoteProducer</code> at <code>MediaService.ts:423-493</code>. Pending-producer queue at L424-428 if recvTransport is null; drained after recv transport creation.</li>
+    <li><strong>Consume:</strong> <code>POST /transport/:id/consume</code> at <code>webrtc.routes.ts:127-164</code> with self-consume guard at L133-150 (returns 409 if requestor userId === producer ownerId). <code>WebRtcService.consume</code> at <code>webrtc.service.ts:191-210</code>.</li>
+    <li><strong>Track delivery:</strong> <code>recvTransport.consume</code> → <code>consumer.track</code> → <code>onRemoteVideoTrack</code> callback at <code>MediaService.ts:814-854</code>.</li>
+    <li><strong>Render:</strong> <code>new MediaStream([track])</code> at <code>useTranscription.ts:102</code> → <code>remoteParticipantMap</code> updated with <code>hasVideo: true</code> → <code>ParticipantTile</code> <code>&lt;video autoPlay muted playsInline&gt;</code> at <code>ParticipantsSidebar.tsx:34-70</code>.</li>
+  </ol>
+
+  <h3>Worker Restart Recovery Sub-Flow</h3>
+  <ol>
+    <li><strong>Death detection:</strong> <code>worker.on('died', ...)</code> at <code>mediasoup-supervisor.ts:42-53</code>.</li>
+    <li><strong>Storm guard:</strong> <code>tryRestart</code> at <code>mediasoup-supervisor.ts:76-119</code> — max 3 restarts in 60s window; exceeding threshold → <code>degraded</code> mode, <code>getWorker()</code> throws.</li>
+    <li><strong>Worker recreation:</strong> <code>createWorker</code> at <code>mediasoup-supervisor.ts:32-37</code> → <code>restarted</code> event emitted.</li>
+    <li><strong>State clear:</strong> <code>WebRtcService.handleWorkerRestart</code> at <code>webrtc.service.ts:21-66</code> — clears routers, transports, producers; proactively recreates routers for affected lobbies.</li>
+    <li><strong>SSE renegotiate:</strong> <code>webrtc:renegotiate</code> SSE event broadcast to affected lobbies → <code>handleWebrtcRenegotiate</code> at <code>MediaService.ts:794-841</code> — preserves client video track, tears down transports, re-creates against new router.</li>
+  </ol>
+
+  <div class="callout">
+    <strong>Diagram: Compute Steps</strong>
+    <div class="diagram-panel">
+      <span class="box">[1] getUserMedia</span> <span class="arrow">→</span>
+      <span class="box">[2] Device.load</span> <span class="arrow">→</span>
+      <span class="box">[3] createSendTransport</span> <span class="arrow">→</span>
+      <span class="box">[4] DTLS connect</span> <span class="arrow">→</span>
+      <span class="box">[5] produce</span> <span class="arrow">→</span>
+      <span class="box">[6] SSE peer-producer</span> <span class="arrow">→</span>
+      <span class="box">[7] consumeRemoteProducer</span> <span class="arrow">→</span>
+      <span class="box">[8] consume</span> <span class="arrow">→</span>
+      <span class="box">[9] track → callback</span> <span class="arrow">→</span>
+      <span class="box">[10] render &lt;video&gt;</span>
+      <br><br>
+      <span style="font-size:0.8rem;">Recovery: <span class="box">worker.died</span> <span class="arrow">→</span> <span class="box">storm guard (3/60s)</span> <span class="arrow">→</span> <span class="box">createWorker</span> <span class="arrow">→</span> <span class="box">clear state + recreate routers</span> <span class="arrow">→</span> <span class="box">SSE webrtc:renegotiate</span> <span class="arrow">→</span> <span class="box">client re-create transports</span></span>
+    </div>
+  </div>
+</section>
+
+<section id="application-level-sync">
+  <h2>Application-Level Sync</h2>
+  <p>Video state is <strong>not</strong> in the Automerge CRDT. <code>VALID_TYPES</code> includes <code>'video'</code> at <code>packages/shared/src/canvas/validator.ts:17-20</code> but <strong>no production code creates a video shape</strong> (verified by grep). The distiller never touches video (verified: zero grep hits for <code>video</code> / <code>VP8</code> in <code>distiller-worker.service.ts</code>).</p>
+  
+  <p>The only video ↔ sync touchpoints are out-of-band SSE events:</p>
+  <ul>
+    <li><code>peer-producer</code> — notifies peers of a new producer (with <code>excludeUserId</code> to avoid self-notification)</li>
+    <li><code>peer-producer-closed</code> — notifies peers when a producer is removed</li>
+    <li><code>webrtc:renegotiate</code> — instructs clients to tear down and re-create transports after worker restart</li>
+    <li><code>presence-snapshot</code> — full participant list sent to newly connecting SSE clients</li>
+    <li><code>peer-joined</code> / <code>peer-left</code> — participant lifecycle (triggers transport creation/cleanup)</li>
+  </ul>
+
+  <p>WebMCP tools operate on client-side state, not the CRDT:</p>
+  <ul>
+    <li><code>toggle_video</code> defined at <code>packages/shared/src/agent/tools.ts:455-498</code>, registered at <code>apps/web/src/hooks/useWebMCPTools.ts:236-247</code></li>
+    <li><code>get_video_state</code> defined at <code>packages/shared/src/agent/tools.ts:500-532</code>, registered at <code>apps/web/src/hooks/useWebMCPTools.ts:628-643</code></li>
+  </ul>
+
+  <h3 id="five-derivation-divergence">Known Design Issue: Five-Derivation Participant/Video State Divergence</h3>
+  <p>Participant/video state is derived in <strong>five</strong> places (not three as previously believed):</p>
+  <ol>
+    <li><code>PresenceService.producerOwners</code> — backend authoritative for SSE broadcast (<code>apps/backend/src/services/presence.service.ts:19</code>)</li>
+    <li><code>MediaService.remoteParticipantMap</code> — web service layer (<code>apps/web/src/services/MediaService.ts:58,154,402,456,521,814,854</code>)</li>
+    <li><code>useTranscription.remoteParticipants</code> — hook state (<code>apps/web/src/hooks/useTranscription.ts:28</code>)</li>
+    <li><code>LobbyView.participants[]</code> — array re-derived from hook state (<code>apps/web/src/views/LobbyView.tsx:107-143</code>)</li>
+    <li><code>videoState</code> WebMCP callback — re-iterates <code>remoteParticipants</code> again (<code>apps/web/src/views/LobbyView.tsx:191-197</code>)</li>
+  </ol>
+  <p><strong>Current mitigations:</strong> self-guards at <code>MediaService.ts:135</code> and <code>webrtc.routes.ts:133-150</code>; dedup test at <code>LobbyView-dedup.test.tsx</code>.</p>
+  <p><strong>Planned fix:</strong> <code>MediaService</code> emits a single typed <code>ParticipantView[]</code> and owns all self-filtering; <code>useTranscription</code> holds the array as state; <code>LobbyView</code> renders it directly; <code>videoState</code> becomes a <code>MediaService</code> selector. This consolidation is scheduled for <strong>Sprint 6</strong> (<a href="../epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html">sprint-6-mediaservice-participant-consolidation</a>) — <strong>NOT executed in Sprint 5</strong>.</p>
+
+  <div class="callout">
+    <strong>Diagram: Application-Level Sync</strong>
+    <div class="diagram-panel">
+      <span class="box">Automerge CRDT<br>(canvas shapes only)</span>
+      <span style="margin: 0 2rem;">—video is NOT here—</span><br>
+      <span class="edge-sse">SSE events:</span><br>
+      <span class="box">PresenceService<br>producerOwners</span> <span class="arrow edge-sse">──peer-producer──</span>
+      <span class="box">MediaService<br>remoteParticipantMap</span> <span class="arrow">→</span>
+      <span class="box">useTranscription<br>remoteParticipants</span> <span class="arrow">→</span>
+      <span class="box">LobbyView<br>participants[]</span> <span class="arrow">→</span>
+      <span class="box">videoState<br>(WebMCP)</span>
+      <br><br>
+      <span style="font-size:0.8rem; color: #dc3545;">5 derivations of the same state — consolidation scheduled for Sprint 6.</span>
+    </div>
+  </div>
+</section>
+
+<section id="testing-coverage-matrix">
+  <h2>Testing Coverage Matrix</h2>
+  <p>Authoritative table per the AGENTS.md mandate. Every capability is mapped to its test file, signal tier, and evidence.</p>
+
+  <table class="matrix">
+    <thead>
+      <tr><th>Capability</th><th>Test File (verified path)</th><th>Tier</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>WebRtcService produce/consume/events (incl kind:'video')</td>
+        <td><code>apps/backend/src/services/webrtc.service.test.ts</code></td>
+        <td class="real-seam">real-seam</td>
+        <td>Uplifted in Sprint 5 from mocked mediasoup to real worker. Covers router codec negotiation (VP8 mimeType assertion), transport lifecycle, event emission. Skip-if-unavailable for CI without mediasoup deps.</td>
+      </tr>
+      <tr>
+        <td>Web → MediaService Video Consume (Seam 9)</td>
+        <td><code>apps/backend/src/e2e/seam-web-mediasoup-video.test.ts</code></td>
+        <td class="real-seam">real-seam (werift)</td>
+        <td><strong>NEW in Sprint 5.</strong> Werift-fidelity: real WebRtcTransport DTLS/SRTP handshake + real VP8 producer/consumer through <code>WebRtcService.produce</code>/<code>consume</code>. Exercises the actual production video transport path, not a PlainTransport substitute. Self-consume guard verified at service layer.</td>
+      </tr>
+      <tr>
+        <td>mediasoup RTP relay → audio-worker UDP (Seam 10)</td>
+        <td><code>apps/backend/src/e2e/seam-rtp-relay.test.ts</code></td>
+        <td class="real-seam">real-seam</td>
+        <td>Real mediasoup worker + UDP sockets + synthetic Opus. Audio-only (Opus over PlainTransport).</td>
+      </tr>
+      <tr>
+        <td>MediasoupSupervisor restart + renegotiate</td>
+        <td><code>apps/backend/src/e2e/mediasoup-supervision.test.ts</code></td>
+        <td class="low-signal">@low-signal: mocks mediasoup</td>
+        <td>Worker restart/renegotiate logic isolated against mocked mediasoup. Real worker spawn exercised by <code>seam-rtp-relay.test.ts</code>. Low-signal marker added Sprint 5. Row added to SEAMS.md low-signal registry.</td>
+      </tr>
+      <tr>
+        <td>PresenceService peer-producer broadcast (incl kind:'video')</td>
+        <td><code>apps/backend/src/services/presence.service.test.ts:116-122</code></td>
+        <td>real service logic</td>
+        <td>Real presence service logic; mocked SSE sink.</td>
+      </tr>
+      <tr>
+        <td>MediaService capture/start/stop</td>
+        <td><code>apps/web/src/services/MediaService.test.ts</code></td>
+        <td class="low-signal">@low-signal: mocks MediaStreamTrack</td>
+        <td>Mocked navigator.mediaDevices. Already registered in SEAMS.md.</td>
+      </tr>
+      <tr>
+        <td>MediaService peer-producer self-guard</td>
+        <td><code>apps/web/src/services/MediaService-peer-producer-guard.test.ts</code></td>
+        <td class="low-signal">@low-signal: mocks SseEventSource</td>
+        <td>Already registered in SEAMS.md.</td>
+      </tr>
+      <tr>
+        <td>VideoControls / ParticipantsSidebar render</td>
+        <td><code>apps/web/src/views/VideoControls.test.tsx</code>, <code>apps/web/src/views/ParticipantsSidebar.test.tsx</code></td>
+        <td>component smoke</td>
+        <td>jsdom render tests. Component-level verification.</td>
+      </tr>
+      <tr>
+        <td>toggle_video / get_video_state WebMCP executors</td>
+        <td>Playbook-level (playbook-runner skill)</td>
+        <td>e2e (deployed instance)</td>
+        <td>Verify via <code>playbook-runner</code> skill against a deployed Caroline instance. Intent-based HTML playbooks in <code>Docs/playbooks/</code>.</td>
+      </tr>
+      <tr>
+        <td>Produce route identity injection (appData.userId = req.user.id)</td>
+        <td><code>apps/backend/src/routes/webrtc.routes.test.ts</code></td>
+        <td class="low-signal">@low-signal: mocks mediasoup</td>
+        <td><strong>NEW in Sprint 7.</strong> Supertest verifies produce route overrides client-supplied appData.userId with JWT-verified req.user.id. Impostor negative case included.</td>
+      </tr>
+      <tr>
+        <td>Multi-speaker attribution (Redis → SSE with two distinct participantIds)</td>
+        <td><code>apps/backend/src/e2e/seam-two-producer-attribution.test.ts</code></td>
+        <td class="real-seam">real-seam (Redis)</td>
+        <td><strong>NEW in Sprint 7.</strong> Verifies two XADD calls with distinct userId fields produce two distinct participantIds in the SSE utterance stream. Skip-if-Redis-unavailable.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Critical gaps closed by Sprint 5</h3>
+  <ul>
+    <li>Seam 9 (Web → MediaService Video Consume) — previously marked ✅ Covered but the covering test was low-signal (mocked SSE). Now covered by <strong>real-seam werift-fidelity</strong> <code>seam-web-mediasoup-video.test.ts</code>.</li>
+    <li><code>webrtc.service.test.ts</code> — previously fully mocked mediasoup (false confidence). Now <strong>real-seam</strong> with real worker, real router, real codec negotiation.</li>
+    <li><code>mediasoup-supervision.test.ts</code> — was in <code>e2e/</code> directory without low-signal marker or SEAMS.md registration. Now properly tagged and registered.</li>
+  </ul>
+
+  <h3>Critical gaps closed by Sprint 7</h3>
+  <ul>
+    <li><strong>Produce route identity injection</strong> — <code>webrtc.routes.ts:98</code> now overrides client-supplied <code>appData.userId</code> with JWT-verified <code>req.user.id</code>. Returns 401 if no valid JWT (strict mode). Prevents two tabs sharing auth state from stamping the same participantId on audio producers.</li>
+    <li><strong>Pipeline-replacement amplifier removed</strong> — <code>transcription.service.ts</code> <code>activePipelines</code> key changed from <code>${lobby}:${participantId}</code> to <code>${lobby}:${producer.id}</code>. No more destructive <code>/transcribe/stop</code> on collision — each producer gets its own pipeline.</li>
+    <li><strong>Silent fallback rejected</strong> — <code>transcription.service.ts:81-90</code> no longer silently falls back to <code>producer.id</code> when <code>appData.userId</code> is missing. Hard <code>logger.error</code> + skip pipeline creation. Counter metric <code>transcription_pipeline_setup_failures_total</code> surfaces failures.</li>
+    <li><strong>Real-seam two-producer attribution test</strong> — <code>seam-two-producer-attribution.test.ts</code> verifies Redis pubsub → SSE carries distinct participantIds. Audio-worker <code>TranscriptionManager.test.ts</code> extended with multi-session case asserting distinct userId Redis XADD fields.</li>
+  </ul>
+
+  <h3>Residual gaps (not addressed this sprint)</h3>
+  <ul>
+    <li>No browser-level E2E (Playwright/headless) for video — werift tier is sufficient for the seam contract. Separate suite decision deferred.</li>
+    <li>No multi-participant video load test — Docker port width fix (Task 1.1) prevents the silent failure that would cause; actual load testing deferred.</li>
+    <li>No video quality/bitrate measurement test — subjective quality assessment outside current scope.</li>
+  </ul>
+</section>
+
+<section id="external-references">
+  <h2>External References</h2>
+  <ul>
+    <li><a href="../../AGENTS.md">AGENTS.md</a> — Caroline architecture overview, service inventory, port standards, testing mandates</li>
+    <li><a href="../epics/v1.5-architecture-consolidation/phase-2/sprint-0-mediasoup-supervision/sprint.html">v1.5 Phase 2 Sprint 0: mediasoup Supervision</a> — single supervised worker decision (D5)</li>
+    <li><a href="../epics/v2.0-multimodal-agents/epic-backlog.html">v2.0-multimodal-agents</a> — STUN/TURN / network-traversal deferral target epic</li>
+    <li><a href="../../apps/backend/src/e2e/SEAMS.md">SEAMS.md</a> — authoritative seam matrix and contract test inventory</li>
+    <li><a href="gastown-setup.html">Gas Town Setup</a> — refinery gates (lint → typecheck → test:ci) for merge validation</li>
+    <li><a href="../../DESIGN.html">DESIGN.html</a> — design system tokens (Aperture palette, typography, spacing)</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../index.html">Docs Home</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">video-subsystem</span>
+</nav>
+
+</article>
+
+</body>
+</html>

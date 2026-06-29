@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 6: MediaService Participant-View Consolidation — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="6" data-status="planned">
+
+<header>
+  <h1>Sprint 6: MediaService Participant-View Consolidation</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 6</span>
+    <span>Depends on: Sprint 5 (Video Subsystem Authoritative Reference &amp; Real-Seam Uplift)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Collapse the five-derivation participant/video state divergence into a single typed <code>ParticipantView[]</code> source owned by <code>MediaService</code>. After this sprint, participant state is derived in exactly one place and rendered by consumers without re-derivation or self-filtering duplication.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Participant/video state is currently derived in <strong>five</strong> separate places across the web application layer:</p>
+  <ol>
+    <li><code>PresenceService.producerOwners</code> — backend authoritative map (<code>apps/backend/src/services/presence.service.ts:19</code>)</li>
+    <li><code>MediaService.remoteParticipantMap</code> — web service layer (<code>apps/web/src/services/MediaService.ts:58,154,402,456,521,814,854</code>)</li>
+    <li><code>useTranscription.remoteParticipants</code> — hook state (<code>apps/web/src/hooks/useTranscription.ts:28</code>)</li>
+    <li><code>LobbyView.participants[]</code> — array re-derived from hook state (<code>apps/web/src/views/LobbyView.tsx:107-143</code>)</li>
+    <li><code>videoState</code> WebMCP callback — re-iterates <code>remoteParticipants</code> (<code>apps/web/src/views/LobbyView.tsx:191-197</code>)</li>
+  </ol>
+  <p>Today this is mitigated by self-guards (<code>MediaService.ts:135</code>, <code>webrtc.routes.ts:133-150</code>) and the <code>LobbyView-dedup.test.tsx</code> regression test. The root cause is that no single component owns the participant model — every downstream consumer re-derives it from upstream state, introducing duplicate self-filtering, duplicate deduplication, and drift between views.</p>
+  <p>The authoritative reference document (<code>Docs/references/video-subsystem.html</code>) documents this as a known design issue. This sprint resolves it.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>New shared type:</strong> <code>ParticipantView</code> in <code>packages/shared/src/types/</code>. Fields: <code>userId</code>, <code>displayName</code>, <code>videoStream: MediaStream | null</code>, <code>isLocal: boolean</code>, <code>hasAudio: boolean</code>, <code>hasVideo: boolean</code>, <code>isAudioMuted: boolean</code>.</li>
+      <li><strong>MediaService</strong> emits a single typed <code>ParticipantView[]</code> array via a new <code>onParticipantsChanged</code> callback. <code>MediaService</code> owns all self-filtering against its local <code>userId</code> — drop the duplicated self-guard at <code>MediaService.ts:135</code> in favor of the single filter at the producer-of-truth. Evidence: <code>apps/web/src/services/MediaService.ts:58,135,154,402,456,521,814,854</code>.</li>
+      <li><strong>useTranscription</strong> <code>remoteParticipants</code> state at <code>apps/web/src/hooks/useTranscription.ts:28</code> becomes a thin holder of the <code>ParticipantView[]</code> emitted by <code>MediaService.onParticipantsChanged</code> — no Map, no re-derivation, no second self-guard.</li>
+      <li><strong>LobbyView</strong> <code>participants[]</code> derivation at <code>apps/web/src/views/LobbyView.tsx:107-143</code> is removed entirely — <code>LobbyView</code> renders the <code>ParticipantView[]</code> from <code>useTranscription</code> directly. The dedup comment at L127-130 and the <code>if (user &amp;&amp; uid === user.id) continue</code> at L132 are deleted.</li>
+      <li><strong>videoState WebMCP callback</strong> at <code>apps/web/src/views/LobbyView.tsx:191-197</code> becomes a single selector on the <code>ParticipantView[]</code>: <code>{ localCameraActive: views.find(v =&gt; v.isLocal)?.videoStream != null, remotePeers: views.filter(v =&gt; !v.isLocal).map(v =&gt; ({ userId: v.userId, hasVideoTrack: v.videoStream != null })) }</code>. No separate <code>remoteParticipants</code> iteration.</li>
+      <li><strong>LobbyView-dedup.test.tsx</strong> moves to assert at the <code>MediaService</code> boundary. Tests rewritten as <code>MediaService</code> unit tests asserting the emitted <code>ParticipantView[]</code> never contains a duplicate <code>userId</code> and never contains the local user as a remote entry.</li>
+      <li><strong>Update reference doc:</strong> <code>Docs/references/video-subsystem.html</code> Section "Application-Level Sync" — flip "Known design issue — five-derivation divergence" to "Resolved in Sprint 6" and update the diagram's App-Level Sync panel.</li>
+      <li><strong>Update SEAMS.md Seam 8 entry</strong> if the consolidation changes presence wiring.</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>No refactor of the audio path</strong> — transcription, audio-worker, opus encoding/decoding, PlainTransport relay.</li>
+      <li><strong>No change to the distiller</strong> — verified to never touch participant/video state.</li>
+      <li><strong>No change to the mediasoup transport layer</strong> — <code>mediasoup-supervisor.ts</code>, <code>webrtc.service.ts</code>, router/worker lifecycle.</li>
+      <li><strong>No backend <code>PresenceService</code> refactor</strong> — the backend's <code>producerOwners</code> map is the authoritative source for SSE broadcast. This sprint only consolidates the web-side derivations.</li>
+      <li><strong>No <code>AudioDeviceContext</code> rename</strong> — cosmetic only; scope creep.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Shared Type &amp; MediaService Refactor</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Define ParticipantView type in @caroline/shared</strong>
+        <data data-files="packages/shared/src/types/participant.ts"></data>
+        <p>Create <code>ParticipantView</code> interface. Export from <code>packages/shared/src/types/index.ts</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Add onParticipantsChanged callback to MediaService</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>Emit <code>ParticipantView[]</code> from <code>MediaService</code> whenever the remote participant map or local state changes. Own all self-filtering against local <code>userId</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Consumer Simplification</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Simplify useTranscription to hold ParticipantView[] directly</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
+        <p>Replace <code>remoteParticipants</code> Map with a <code>ParticipantView[]</code> array populated from <code>MediaService.onParticipantsChanged</code>. No re-derivation.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Remove LobbyView participants[] re-derivation</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Delete L107-143. Render <code>ParticipantView[]</code> from <code>useTranscription</code> directly. Delete dedup comment and self-filter at L127-132.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Simplify videoState WebMCP callback to selector</strong>
+        <data data-files="apps/web/src/views/LobbyView.tsx"></data>
+        <p>Replace L191-197 with a selector on <code>ParticipantView[]</code>. No separate <code>remoteParticipants</code> iteration.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Tests</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Move LobbyView-dedup.test.tsx to MediaService boundary</strong>
+        <data data-files="apps/web/src/views/LobbyView-dedup.test.tsx"></data>
+        <p>Rewrite as <code>MediaService</code> unit tests asserting emitted <code>ParticipantView[]</code> never contains duplicate <code>userId</code> and never contains local user as remote.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Update affected unit tests for new APIs</strong>
+        <data data-files="apps/web/src/hooks/useTranscription.test.ts, apps/web/src/services/MediaService.test.ts"></data>
+        <p>Update mock assertions to match the new <code>onParticipantsChanged</code> API and <code>ParticipantView[]</code> type.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Documentation</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Update video-subsystem.html Application-Level Sync section</strong>
+        <data data-files="Docs/references/video-subsystem.html"></data>
+        <p>Flip "Known design issue — five-derivation divergence" to "Resolved in Sprint 6". Update the App-Level Sync diagram panel.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Update SEAMS.md Seam 8 if consolidation changes presence wiring</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Audit whether the consolidation affects Seam 8 (SyncService → PresenceService). Update if needed.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Shared types</td><td>TypeScript interface in <code>@caroline/shared</code></td></tr>
+      <tr><td>Web service</td><td>React 19, <code>MediaService</code> (EventEmitter pattern)</td></tr>
+      <tr><td>State</td><td>React hooks (<code>useTranscription</code>, <code>useState</code>)</td></tr>
+      <tr><td>Tests</td><td>Vitest + React Testing Library</td></tr>
+      <tr><td>Verification</td><td>Gas Town refinery: <code>pnpm lint</code> → <code>pnpm typecheck</code> → <code>pnpm test:ci</code>. Manual 2-tab verification.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>ParticipantView</code> type defined in <code>@caroline/shared</code> and exported</span></li>
+    <li><input type="checkbox"><span><code>MediaService</code> emits <code>ParticipantView[]</code> via <code>onParticipantsChanged</code> callback</span></li>
+    <li><input type="checkbox"><span><code>useTranscription</code> holds <code>ParticipantView[]</code> directly — no Map, no re-derivation</span></li>
+    <li><input type="checkbox"><span><code>LobbyView</code> renders <code>ParticipantView[]</code> directly — no local <code>participants[]</code> derivation (L107-143 deleted)</span></li>
+    <li><input type="checkbox"><span><code>videoState</code> WebMCP callback is a single selector on <code>ParticipantView[]</code></span></li>
+    <li><input type="checkbox"><span>Dedup tests assert at <code>MediaService</code> boundary — emitted array never contains duplicate <code>userId</code> or local user as remote</span></li>
+    <li><input type="checkbox"><span><code>Docs/references/video-subsystem.html</code> Application-Level Sync section updated to "Resolved in Sprint 6"</span></li>
+    <li><input type="checkbox"><span>Refinery gates green: <code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code> pass with zero errors</span></li>
+    <li><input type="checkbox"><span>Manual 2-tab verification: two browser tabs in same lobby, one with video on — no duplicate participant tiles, self-view correct</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 6: MediaService Participant-View Consolidation</span>
+</nav>
+
+</article>
+
+</body>
+</html>

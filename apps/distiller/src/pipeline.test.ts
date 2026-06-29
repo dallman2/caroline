@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mergeTranscripts, fetchLobbyBuffer } from './index';
+import { mergeTranscripts, fetchLobbyBuffer } from '@caroline/shared/node';
 
 describe('Distiller Pipeline Sub-Functions', () => {
   describe('mergeTranscripts', () => {
