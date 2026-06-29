@@ -155,8 +155,8 @@ describe('Redis → Distiller (Contract)', () => {
 
     await seedEntries(2);
 
-    const { fetchLobbyBuffer, mergeTranscripts } = await import('@caroline/distiller');
-    const buffer = await fetchLobbyBuffer(redis, LOBBY_ID, 10, 100);
+    const { fetchLobbyBuffer, mergeTranscripts } = await import('@caroline/shared/node');
+    const buffer = await fetchLobbyBuffer(redis, LOBBY_ID, undefined, 10, 100);
 
     expect(buffer.length).toBe(2);
     expect(buffer[0]!.type).toBe('transcript');

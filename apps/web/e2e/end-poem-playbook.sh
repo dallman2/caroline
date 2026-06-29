@@ -54,13 +54,22 @@ PORT_B=9223
 DRY_RUN=false
 DEBUG_MODE=false
 LONG_MODE=false
+PIPELINE_ONLY=false
+RUBRIC_ONLY=false
+MODE="default"
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=true ;;
     --debug) DEBUG_MODE=true ;;
-    --long) LONG_MODE=true ;;
+    --long) LONG_MODE=true; MODE="long" ;;
+    --pipeline-only) PIPELINE_ONLY=true; MODE="pipeline-only" ;;
+    --rubric-only) RUBRIC_ONLY=true; MODE="rubric-only" ;;
   esac
 done
+
+RUN_ID="${END_POEM_RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
+ERR_DIR="${END_POEM_ERR_DIR:-/tmp/end-poem-${RUN_ID}/stderr}"
+mkdir -p "$ERR_DIR"
 
 # Default: short mode (~25 turns, ~5 min)
 MANIFEST_FILE="manifest.json"
@@ -172,44 +181,37 @@ execute_audio_capture() {
   local tab="$2"
   local port="$3"
 
-  # BlackHole real-audio loopback: play WAV through BlackHole while CDP captures.
-  # ffplay routes WAV → BlackHole output → BlackHole input → Chrome getUserMedia.
-  local ffplay_pid=""
-  if [ "${BLACKHOLE_AVAILABLE:-false}" = true ]; then
-    local wav_url
-    wav_url=$(echo "$params" | python3 -c "import sys,json; print(json.load(sys.stdin)['url'])" 2>/dev/null || echo "")
-    if [ -n "$wav_url" ]; then
-      local wav_path="${REPO_ROOT}/apps/web/public${wav_url}"
-      if [ -f "$wav_path" ]; then
-        ffplay -nodisp -autoexit -loglevel quiet "$wav_path" 2>/dev/null &
-        ffplay_pid=$!
-        log "  ffplay PID=$ffplay_pid playing $(basename "$wav_path") through BlackHole"
-        sleep 0.3
-      else
-        log "  WARNING: BlackHole WAV not found: $wav_path"
-      fi
-    fi
-  fi
-
   if [ "$DEBUG_MODE" = true ]; then
     execute capture_audio "$params" "$tab" "$port" || echo '{"error":"execution failed"}'
   else
     local errfile
     errfile=$(mktemp)
     local result
-    result=$(execute capture_audio "$params" "$tab" "$port" 2>"$errfile" || echo "{\"error\":\"$(tr '\n' ' ' < "$errfile" | sed 's/"/\\"/g' | cut -c1-200)\"}")
+    result=$(execute capture_audio "$params" "$tab" "$port" 2>>"${ERR_DIR}/execute_audio_capture.log" || echo "{\"error\":\"$(tr '\n' ' ' < "$errfile" | sed 's/"/\\"/g' | cut -c1-200)\"}")
     rm -f "$errfile"
     echo "$result"
   fi
-
-  if [ -n "$ffplay_pid" ]; then
-    kill "$ffplay_pid" 2>/dev/null || true
-  fi
 }
+
+# ─── Rubric-Only Mode: skip all Chrome/CDP/audio, run Vitest distiller playbook ───
+if [ "$RUBRIC_ONLY" = true ]; then
+  log "=== Rubric-Only Mode: running Vitest distiller playbook ==="
+  progress_write event=start mode="rubric-only"
+  RESULT=$(cd "$REPO_ROOT" && pnpm --filter @caroline/web test --run apps/web/src/test/playbooks/end-poem-distiller.playbook.ts 2>>"${ERR_DIR}/rubric-only.log") || {
+    log "Rubric-only test failed"
+    progress_write event=error message="rubric-only failed"
+    exit 1
+  }
+  log "Rubric-only test passed"
+  progress_write event=complete mode="rubric-only"
+  exit 0
+fi
 
 # ─── Setup ──────────────────────────────────────────────────────
 log "=== End Poem Distiller Stress Test ==="
-if [ "$LONG_MODE" = true ]; then
+if [ "$PIPELINE_ONLY" = true ]; then
+  log "Mode: --pipeline-only (2-turn audio canary)"
+elif [ "$LONG_MODE" = true ]; then
   log "Mode: --long (76-turn full run)"
 else
   log "Mode: default (25-turn short run)"
@@ -226,7 +228,7 @@ TOTAL_DURATION=$(python3 -c "import json; print(sum(t['durationMs'] for t in jso
 ESTIMATED_MINUTES=$(python3 -c "total=$TOTAL_DURATION + $POST_PLAYBACK_WAIT + $TURN_COUNT * ($GAP_SECONDS + 1); print(round(total / 60, 1))")
 SNAPSHOT_EVERY_N_TURNS=$(( (TURN_COUNT + MAX_SNAPSHOTS - 1) / MAX_SNAPSHOTS ))
 log "Manifest: $TURN_COUNT turns, ~${TOTAL_DURATION}s total (snapshot every $SNAPSHOT_EVERY_N_TURNS turn(s), max $MAX_SNAPSHOTS)"
-progress_write event=start mode="$([ "$LONG_MODE" = true ] && echo 'long' || echo 'short')" turn_count="$TURN_COUNT" gap_seconds="$GAP_SECONDS" max_snapshots="$MAX_SNAPSHOTS" snapshot_every_n_turns="$SNAPSHOT_EVERY_N_TURNS" post_wait="$POST_PLAYBACK_WAIT" estimated_minutes="$ESTIMATED_MINUTES"
+progress_write event=start mode="$MODE" turn_count="$TURN_COUNT" gap_seconds="$GAP_SECONDS" max_snapshots="$MAX_SNAPSHOTS" snapshot_every_n_turns="$SNAPSHOT_EVERY_N_TURNS" post_wait="$POST_PLAYBACK_WAIT" estimated_minutes="$ESTIMATED_MINUTES"
 
 log "Launching Chrome (Tab 0)..."
 launch_chrome "$PORT_A" "end-poem-tab0"
@@ -311,7 +313,7 @@ fi
 # Diagnostic: verify both producers are active before playback
 log "=== Pre-playback diagnostics ==="
 
-# Check backend producer list (safe: uses explicit true to avoid set -e)
+# Check backend producer list
 AUTH_TOKEN=$(node_cdp generate-jwt "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "user-a@caroline.dev" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['jwt'])") || true
 log "Backend producers in lobby:"
 PRODUCERS_JSON=$(curl -s http://localhost:4050/api/v1/webrtc/"$LOBBY_ID"/producers \
@@ -329,27 +331,83 @@ for p in producers:
     print(f'    {p.get(\"kind\",\"?\"):6s} userId={p.get(\"userId\",\"?\")}')
 " 2>/dev/null || log "  (failed to query producers API)"
 
-# Quick audio pipeline test on both tabs (safe: || true prevents set -e abort)
+# ─── Task 2.1: Hard Pre-Playback Transcript Gate ──────────────────
+log "=== AUDIO PIPELINE VERIFICATION GATE ==="
 set +e
-log "Audio pipeline test — Tab 0:"
-TEST0=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-001-voice-1.wav"}' 0 "$PORT_A" || true)
-echo "$TEST0" | python3 -c "
+
+log "Gate — Tab 0: playing diagnostic WAV..."
+GATE0=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-001-voice-1.wav"}' 0 "$PORT_A" || true)
+echo "$GATE0" | python3 -c "
 import sys,json; d=json.load(sys.stdin)
 print(f'  success={d.get(\"success\")}  duration={d.get(\"duration\")}  msg={d.get(\"message\",\"\")}')
-" 2>/dev/null || log "  (Tab 0 test failed or did not return)"
+" 2>/dev/null || log "  (Tab 0 gate test failed)"
+
 sleep 3
 
-log "Audio pipeline test — Tab 1:"
-TEST1=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-002-voice-2.wav"}' 0 "$PORT_B" || true)
-echo "$TEST1" | python3 -c "
+log "Gate — Tab 1: playing diagnostic WAV..."
+GATE1=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-002-voice-2.wav"}' 0 "$PORT_B" || true)
+echo "$GATE1" | python3 -c "
 import sys,json; d=json.load(sys.stdin)
 print(f'  success={d.get(\"success\")}  duration={d.get(\"duration\")}  msg={d.get(\"message\",\"\")}')
-" 2>/dev/null || log "  (Tab 1 test failed or did not return)"
+" 2>/dev/null || log "  (Tab 1 gate test failed)"
+
 sleep 3
+
+# Poll for transcript entries on both tabs
+GATE_PASSED=true
+for GATE_TAB in 0 1; do
+  if [ "$GATE_TAB" -eq 0 ]; then
+    GATE_PORT="$PORT_A"
+  else
+    GATE_PORT="$PORT_B"
+  fi
+  GATE_DEADLINE=$(( $(date +%s) + 45 ))
+  GATE_FOUND=false
+  while [ "$(date +%s)" -lt "$GATE_DEADLINE" ]; do
+    GATE_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$GATE_PORT" 2>>"${ERR_DIR}/gate_transcript.log" || echo '{"entries":[]}')
+    GATE_COUNT=$(echo "$GATE_TRANSCRIPT" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "0")
+    if [ "$GATE_COUNT" -ge 1 ]; then
+      log "Gate — Tab $GATE_TAB: $GATE_COUNT transcript entries found"
+      GATE_FOUND=true
+      break
+    fi
+    log "Gate — Tab $GATE_TAB: waiting for transcript (current=$GATE_COUNT)..."
+    sleep 2
+  done
+  if [ "$GATE_FOUND" != true ]; then
+    log "Gate — Tab $GATE_TAB: NO transcript entries after 45s"
+    GATE_PASSED=false
+  fi
+done
+
+if [ "$GATE_PASSED" = true ]; then
+  log "=== AUDIO PIPELINE VERIFIED ==="
+  progress_write event=info message="AUDIO_PIPELINE_VERIFIED" phase=diagnostics
+else
+  log "=== AUDIO PIPELINE BROKEN — aborting ==="
+  progress_write event=error message="AUDIO_PIPELINE_BROKEN" phase=diagnostics
+  log "=== Stderr dump ==="
+  for f in "$ERR_DIR"/*.log; do
+    [ -f "$f" ] && log "--- $(basename "$f") ---" && tail -20 "$f" >&2 || true
+  done
+  exit 1
+fi
+
 set -e
 
 log "=== End diagnostics ==="
 progress_write event=setup phase=diagnostics_complete
+
+# Pipeline-only mode: exit after verifying audio pipeline
+if [ "$PIPELINE_ONLY" = true ]; then
+  log "=== Pipeline-only mode: gate passed, collecting final state ==="
+  sleep 5
+  SHAPES_0=$(execute get_canvas_shapes '{}' 0 "$PORT_A" 2>>"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
+  SHAPES_1=$(execute get_canvas_shapes '{}' 0 "$PORT_B" 2>>"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
+  log "Pipeline-only complete: Tab 0 shapes=$(echo "$SHAPES_0" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))"), Tab 1 shapes=$(echo "$SHAPES_1" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))")"
+  progress_write event=complete mode="pipeline-only"
+  exit 0
+fi
 
 # ─── Interleaved Playback ───────────────────────────────────────
 log "=== Starting interleaved playback ==="
@@ -366,6 +424,8 @@ track_temp /tmp/end-poem-turns.json
 START_TIME=$(date +%s)
 SNAPSHOTS=()
 TURN_ERRORS=0
+NO_NEW_TRANSCRIPT_STREAK=0
+LAST_TRANSCRIPT_COUNT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>>"${ERR_DIR}/transcript.log" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "0")
 
 for i in $(seq 0 $((TURN_COUNT - 1))); do
   # Read pre-computed turn data from temp file (single Python call instead of 3-4)
@@ -408,6 +468,25 @@ print(f\"{t['voice']}|{t['file']}|{t['durationMs']}\")
   # Wait for playback + inter-turn gap
   WAIT_TIME=$(python3 -c "import math; print(max(0.5, math.ceil($DURATION_MS / 1000) + $GAP_SECONDS))")
   sleep "$WAIT_TIME"
+
+  # Mid-run transcript stall check (Task 2.3)
+  CURRENT_TRANSCRIPT_COUNT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>>"${ERR_DIR}/transcript.log" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "$LAST_TRANSCRIPT_COUNT")
+  if [ "$CURRENT_TRANSCRIPT_COUNT" -gt "$LAST_TRANSCRIPT_COUNT" ]; then
+    NO_NEW_TRANSCRIPT_STREAK=0
+    LAST_TRANSCRIPT_COUNT="$CURRENT_TRANSCRIPT_COUNT"
+  else
+    NO_NEW_TRANSCRIPT_STREAK=$((NO_NEW_TRANSCRIPT_STREAK + 1))
+    log "  transcript stall streak: ${NO_NEW_TRANSCRIPT_STREAK}/3"
+  fi
+  if [ "$NO_NEW_TRANSCRIPT_STREAK" -ge 3 ]; then
+    log "  MIDRUN_TRANSCRIPT_STALL — aborting after 3 consecutive no-transcript turns"
+    progress_write event=error message="MIDRUN_TRANSCRIPT_STALL" turn="$((i+1))" streak="$NO_NEW_TRANSCRIPT_STREAK"
+    log "=== Stderr dump ==="
+    for f in "$ERR_DIR"/*.log; do
+      [ -f "$f" ] && log "--- $(basename "$f") ---" && tail -20 "$f" >&2 || true
+    done
+    exit 1
+  fi
 
   # Turn-based snapshot (at most MAX_SNAPSHOTS total)
   NOW=$(date +%s)

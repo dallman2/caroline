@@ -23,6 +23,10 @@ import { findOpenSpace, getCentroid, getShapeBoundsFromDoc } from '../canvas/pla
 
 export { FactoryCreateActionSchema as DistillerCreateAction };
 export type { FactoryCreateActionType as DistillerCreateActionType };
+export { createLLMClient, getDefaultModel, isDeepSeekProvider, type DeepSeekChatCompletionCreateParams } from './llm-utils';
+export { constructDistillerContext } from './context';
+export { serializeWhiteboard } from './serializer';
+export { fetchLobbyBuffer, mergeTranscripts, parseToolCalls, type StreamEntry, type MergedTranscript } from './pipeline';
 export {
   DistillerUpdateAction,
   DistillerDeleteAction,

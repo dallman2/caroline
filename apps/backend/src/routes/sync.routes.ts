@@ -4,6 +4,7 @@ import { createAuthMiddleware } from '../middleware/auth.middleware';
 import { createLobbyMembershipMiddleware } from '../middleware/lobby-membership';
 import { AuthService } from '../services/auth.service';
 import type { RedisService } from '../services/redis.service';
+import type { PresenceService } from '../services/presence.service';
 import { LobbyRepository } from '../db/lobby.repository';
 import { logger } from '@caroline/shared';
 
@@ -11,7 +12,8 @@ export function createSyncRouter(
   syncService: SyncService,
   authService: AuthService,
   redisService?: RedisService,
-  lobbyRepository = new LobbyRepository()
+  lobbyRepository = new LobbyRepository(),
+  presenceService?: PresenceService,
 ) {
   const router = Router();
   const authMiddleware = createAuthMiddleware(authService);
@@ -40,6 +42,18 @@ export function createSyncRouter(
 
     try {
       const client = await syncService.registerClient(res, userId, lobbyId);
+
+      // Presence-snapshot: send the current participant list to the registering
+      // client before transcript history so late-joiners have a complete view.
+      // This prevents the cross-tab divergence where a tab that connects after
+      // another peer's transports exist never receives that peer's peer-joined.
+      if (presenceService) {
+        const participants = presenceService.snapshotForLobby(lobbyId);
+        if (participants.length > 0) {
+          const payload = `event: presence-snapshot\ndata: ${JSON.stringify({ participants })}\n\n`;
+          res.write(payload);
+        }
+      }
 
       // Replay transcript history after initial sync — registerClient already
       // sent the first Automerge sync frames, giving the client time to set up

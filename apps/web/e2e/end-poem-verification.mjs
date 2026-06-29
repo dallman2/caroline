@@ -44,12 +44,18 @@ const NOISE_PATTERNS = [
 function parseArgs() {
   const args = process.argv.slice(2);
   let filePath = null;
+  let mode = 'short';
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--file' || args[i] === '-f') {
       filePath = args[++i];
+    } else if (args[i] === '--mode' || args[i] === '-m') {
+      mode = args[++i];
+      if (mode !== 'short' && mode !== 'long') {
+        mode = 'short';
+      }
     }
   }
-  return filePath;
+  return { filePath, mode };
 }
 
 function loadInput(filePath) {
@@ -475,13 +481,13 @@ function check13_arrowBindingQuality(shapes, records) {
 
 // ─── Main ──────────────────────────────────────────────────────
 function main() {
-  const filePath = parseArgs();
+  const { filePath, mode } = parseArgs();
   let data;
   try {
     data = loadInput(filePath);
   } catch (e) {
     console.error('Failed to read input:', e.message);
-    console.error('Usage: node end-poem-verification.mjs [--file result.json]');
+    console.error('Usage: node end-poem-verification.mjs [--file result.json] [--mode short|long]');
     console.error('       bash end-poem-playbook.sh | node end-poem-verification.mjs');
     process.exit(2);
   }
@@ -518,10 +524,12 @@ function main() {
   const passed = checks.filter(c => c.pass).length;
   const total = checks.length;
   const score = `${passed}/${total}`;
+  const threshold = mode === 'long' ? 11 : 10;
+  const meetsThreshold = passed >= threshold;
 
   const lines = [];
-  lines.push(`Distiller Quality Verification — End Poem`);
-  lines.push(`Score: ${score}`);
+  lines.push(`Distiller Quality Verification — End Poem (mode: ${mode})`);
+  lines.push(`Score: ${score} (threshold: ≥${threshold}/${total})`);
   lines.push('');
   for (const c of checks) {
     const icon = c.pass ? 'PASS' : 'FAIL';
@@ -529,7 +537,7 @@ function main() {
     lines.push(`  ${c.detail}`);
   }
   lines.push('');
-  lines.push(`Total: ${score} checks passed`);
+  lines.push(`Total: ${score} checks passed${meetsThreshold ? ' — meets threshold' : ' — BELOW threshold'}`);
 
   const report = {
     playbook: 'end-poem-distiller-verification',
@@ -540,8 +548,10 @@ function main() {
 
   console.log(JSON.stringify(report, null, 2));
 
-  // Exit code 0 if ≥ 8/13, exit code 1 otherwise
-  process.exit(passed >= 8 ? 0 : 1);
+  if (!meetsThreshold) {
+    console.error(`Rubric score ${score} below threshold ${threshold}/${total} for ${mode} mode`);
+  }
+  process.exit(meetsThreshold ? 0 : 1);
 }
 
 main();

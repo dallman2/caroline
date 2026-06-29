@@ -1,6 +1,6 @@
-import { WhiteboardDoc } from '@caroline/shared/schemas/automerge';
+import type { WhiteboardDoc } from '../schemas/automerge';
 import { serializeWhiteboard } from './serializer';
-import { OpenAI } from 'openai';
+import type { OpenAI } from 'openai';
 
 /**
  * Manages the construction of the LLM prompt context.
@@ -12,7 +12,7 @@ export function constructDistillerContext(
   transcripts: Array<{ userId: string; content: string; timestamp: string }>
 ): OpenAI.Chat.ChatCompletionMessageParam[] {
   const serializedState = serializeWhiteboard(doc);
-  
+
   const transcriptText = transcripts
     .map(t => `${t.userId}: "${t.content}"`)
     .join('\n');

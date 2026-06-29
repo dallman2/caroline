@@ -20,7 +20,6 @@ import { vi } from 'vitest';
 
 const LOBBY_ID = 'mutation-auth-lobby';
 const USER_ID = 'user-webmcp';
-const TEST_PSK = 'test-psk-mutation-contract';
 
 describe('Single Mutation Authority (Contract)', () => {
   let redis: Redis;
@@ -37,7 +36,6 @@ describe('Single Mutation Authority (Contract)', () => {
     }
 
     await redis.sadd('distiller:active-lobbies', LOBBY_ID);
-    process.env['DISTILLER_PSK'] = TEST_PSK;
 
     const mockAuth = {
       getTokenPayload: vi.fn().mockResolvedValue({ sub: USER_ID, id: USER_ID }),
@@ -55,7 +53,6 @@ describe('Single Mutation Authority (Contract)', () => {
     await redis.srem('distiller:active-lobbies', LOBBY_ID);
     await redis.del(`lobby:${LOBBY_ID}:stream`);
     await redis.quit();
-    delete process.env['DISTILLER_PSK'];
   });
 
   // ── Core contract: applyDistillation is the single path ──
@@ -141,37 +138,6 @@ describe('Single Mutation Authority (Contract)', () => {
     expect(Object.keys(records)).not.toContain('shape:shape-distiller-contract');
     // The other shape persists
     expect(Object.keys(records)).toContain('shape:shape-webmcp-contract');
-  });
-
-  // ── Distiller PSK endpoint (real HTTP path) ──
-
-  it('distiller PSK endpoint wraps applyDistillation correctly', async () => {
-    if (!services) return;
-
-    const res = await request(services.app)
-      .post(`/api/v1/internal/distiller/lobby/${LOBBY_ID}/distill`)
-      .set('x-distiller-psk', TEST_PSK)
-      .send({
-        toolCalls: [{
-          name: 'create_shape',
-          args: {
-            intent: 'PSK endpoint test',
-            shape: {
-              _type: 'text',
-              shapeId: 'shape-psk-http',
-              text: 'Via PSK endpoint',
-              color: 'violet',
-              fill: 'none',
-              note: '',
-            },
-          },
-        }],
-      });
-
-    expect(res.status).toBe(200);
-
-    const doc = await services.syncService.getSnapshot(LOBBY_ID);
-    expect(Object.keys(doc.whiteboard?.records ?? {})).toContain('shape:shape-psk-http');
   });
 
   // ── Tool-call endpoint exists and enforces auth ──

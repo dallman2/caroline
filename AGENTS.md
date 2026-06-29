@@ -4,7 +4,7 @@
 
 ```bash
 pnpm build            # lint → typecheck → build all packages (deploy safety gate)
-pnpm dev              # all apps in parallel (backend :4050, audio-worker :4060, web :5050, distiller)
+pnpm dev              # all apps in parallel (backend :4050, audio-worker :4060, web :5050)
 pnpm lint             # root-level ESLint covering all packages
 pnpm typecheck        # tsc --noEmit for all packages
 pnpm test             # all packages/apps (vitest in watch mode)
@@ -18,13 +18,12 @@ pnpm --filter @caroline/backend test
 pnpm --filter @caroline/web test
 ```
 
-## Architecture (4 services)
+## Architecture (3 services)
 
 | Service | Dir | Role |
 |---------|-----|------|
-| `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling) |
+| `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling, in-process distiller worker) |
 | `@caroline/web` | `apps/web` | React 19 + React Router 7 SPA with tldraw infinite canvas |
-| `@caroline/distiller` | `apps/distiller` | Background worker (no HTTP): reads Redis streams, invokes LLM, pushes patches to backend |
 | `@caroline/audio-worker` | `apps/audio-worker` | Express API: AssemblyAI transcription via mediasoup RTP |
 
 Shared packages: `@caroline/shared` (types, schemas, logger, Automerge doc schema, distiller tools), `@caroline/testing` (Redis mock, test constants).
@@ -38,7 +37,7 @@ The backend build must copy `automerge_wasm_bg.wasm` into `apps/backend/dist/`. 
 `mediasoup` is marked `external` in the backend's tsup config — it cannot be bundled. It requires native build dependencies (python3, make, g++). The audio-worker also depends on it.
 
 ### Environment loading
-All Node apps (`backend`, `distiller`, `audio-worker`) import `./env` at entrypoint. This walks **up** from `__dirname` looking for `.env`. Copy `.env.example` to `.env` before running anything. Docker Compose also reads `.env`.
+All Node apps (`backend`, `audio-worker`) import `./env` at entrypoint. This walks **up** from `__dirname` looking for `.env`. Copy `.env.example` to `.env` before running anything. Docker Compose also reads `.env`.
 
 ### Port standardization
 - Backend: **4050** (env: `PORT`, Docker: `BACKEND_HOST_PORT`)
@@ -59,8 +58,8 @@ docker compose -f docker-compose.dev.yml up -d
 ### Backend tests use DI
 `createApp()` at `apps/backend/src/index.ts:25` accepts service instances as optional parameters (defaulting to real ones). Tests pass mocks to isolate dependencies.
 
-### Distiller has no HTTP server
-It's a long-running worker loop — not an Express app. It authenticates to the backend internal API via `x-distiller-psk` pre-shared key header.
+### Distiller — in-process background worker within the backend
+The distiller runs as a background worker (`DistillerWorkerService`) in the backend process. It reads Redis consumer groups, invokes the LLM, and calls `syncService.applyDistillation()` directly — no HTTP roundtrip, no PSK.
 
 ### Data dependencies
 - **Postgres**: Dev targets `caroline_dev@localhost:5432`, Docker targets `caroline@localhost:5433`
@@ -126,11 +125,7 @@ It's a long-running worker loop — not an Express app. It authenticates to the 
 - **Testing**: Every new route/service needs a supertest-based integration test for the happy path. Use transaction rollbacks for database isolation. Mock Redis/Automerge unless explicitly testing integration.
 - **Automerge WASM**: Ensure `automerge_wasm_bg.wasm` is in `dist/` (handled by `copy-wasm.js`).
 - **Snapshotting**: Log critical state transitions and version increments for auditability.
-
-### Distiller (apps/distiller)
-- **LLM Safety**: Always sanitize and validate LLM-generated patches before commitment.
-- **Testing**: Use snapshots to verify valid schema patches for known inputs. Verify graceful handling of 429 errors via internal retry logic.
-- **Logging**: Log token consumption and model latency for every distillation job.
+- **Distiller (in-process)**: Always sanitize and validate LLM-generated patches before commitment. Log token consumption and model latency for every distillation job. Use snapshots to verify valid schema patches for known inputs.
 
 ### All Services
 - Use the shared `logger` from `@caroline/shared` for structured JSON logging (mandatory).
@@ -229,7 +224,7 @@ Expose `/metrics` for Mimir scraping where applicable.
 source scripts/ensure-lan-ip.sh   # auto-detects current network; degrades to localhost if mismatched
 docker compose up -d --build
 ```
-Services: Backend, Distiller, Postgres, Redis.
+Services: Backend (+ in-process distiller), Audio Worker, Web, Ascent, MCP Bridge, Postgres, Redis.
 
 > **LAN IP auto-detection**: `scripts/ensure-lan-ip.sh` compares the current primary network interface IP against the canonical `LAN_IP` in `.env`. If they match (you're on your normal network), mediasoup advertises the canonical IP for LAN multi-device support. If they differ (e.g. different Wi-Fi, VPN, travel), `LAN_IP` is overridden to `127.0.0.1` and a warning is printed — the local dev loop still works, but remote devices on the LAN cannot connect. Source this script before any `docker compose` command that starts the backend.
 
@@ -424,7 +419,7 @@ Purpose: Switch from full Docker stack to host-mode development.
 
 ```bash
 # 1. Stop application containers (avoid port conflicts)
-docker stop caroline-app-backend-1 caroline-app-distiller-1 caroline-app-web-1
+docker stop caroline-app-backend-1 caroline-app-web-1
 
 # 2. Start isolated dev infrastructure
 docker compose -f docker-compose.dev.yml up -d

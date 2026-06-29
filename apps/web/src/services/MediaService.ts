@@ -56,6 +56,7 @@ export class MediaService {
 
   private knownProducerIds: Set<string> = new Set();
   private remoteParticipantMap: Map<string, RemoteParticipantState> = new Map();
+  private pendingRemoteProducers: Array<{ producerId: string; kind: string; userId: string }> = [];
 
   private onTranscriptCallbacks: Set<(ev: TranscriptionEvent) => void> = new Set();
   private onStatusCallbacks: Set<(status: string, message: string, progress?: number) => void> = new Set();
@@ -76,10 +77,10 @@ export class MediaService {
   private subscribeSseEvents(syncService: SseEventSource) {
     this.eventUnsubscribers.push(
       syncService.onEvent('history', (data) => {
-        const history = data as Array<{ userId: string; speaker?: string; content: string; timestamp: string; type?: string }>;
+        const history = data as Array<{ userId: string; speaker?: string; content: string; timestamp: string; type?: string; utteranceId?: string }>;
         for (const item of history) {
           if ('type' in item && item.type !== 'transcript') continue;
-          const dedupKey = `${item.content}|${item.timestamp}`;
+          const dedupKey = item.utteranceId || `${item.content}|${item.timestamp}`;
           if (this.seenTranscripts.has(dedupKey)) continue;
           this.seenTranscripts.add(dedupKey);
           const transcriptEvent: TranscriptionEvent = {
@@ -91,6 +92,7 @@ export class MediaService {
             timestamp: item.timestamp,
             tier: 'cloud-provider',
             mode: this.mode,
+            utteranceId: item.utteranceId,
           };
           this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
         }
@@ -102,19 +104,22 @@ export class MediaService {
         const d = data as {
           text: string; isFinal?: boolean; confidence?: number;
           participantId?: string; speaker?: string; timestamp?: string;
+          utteranceId?: string;
         };
-        const dedupKey = `${d.text}|${d.timestamp}|${d.participantId || ''}`;
+        const isFinal = typeof d.isFinal === 'boolean' ? d.isFinal : true;
+        const dedupKey = d.utteranceId || `${d.text}|${d.timestamp}|${d.participantId || ''}`;
         if (this.seenTranscripts.has(dedupKey)) return;
         this.seenTranscripts.add(dedupKey);
         const transcriptEvent: TranscriptionEvent = {
           text: d.text,
-          isFinal: d.isFinal ?? true,
+          isFinal,
           confidence: d.confidence || 1,
           participantId: d.participantId || 'unknown',
           speaker: d.speaker || d.participantId || 'unknown',
           timestamp: d.timestamp || new Date().toISOString(),
           tier: 'cloud-provider',
           mode: this.mode,
+          utteranceId: d.utteranceId,
         };
         this.onTranscriptCallbacks.forEach(cb => cb(transcriptEvent));
       }),
@@ -124,6 +129,10 @@ export class MediaService {
       syncService.onEvent('peer-producer', (data) => {
         const d = data as { producerId: string; kind: string; userId: string };
         logger.info(`[MediaService] peer-producer: kind=${d.kind} userId=${d.userId} producerId=${d.producerId}`);
+        // defense-in-depth: backend excludes originator via excludeUserId, but a
+        // missing or undefined userId on the producer lets self-producer events
+        // leak through — guard here alongside peer-joined/peer-left/presence-snapshot siblings
+        if (d.userId === this.userId) return;
         this.consumeRemoteProducer(d.producerId, d.kind, d.userId);
       }),
     );
@@ -138,6 +147,10 @@ export class MediaService {
     this.eventUnsubscribers.push(
       syncService.onEvent('peer-joined', (data) => {
         const d = data as { userId: string; displayName?: string };
+        // defense-in-depth: backend excludes originator, but this guard
+        // prevents self-inclusion if backend exclusion is missing or
+        // a same-user multi-tab edge case produces a self-referential event
+        if (d.userId === this.userId) return;
         if (!this.remoteParticipantMap.has(d.userId)) {
           this.remoteParticipantMap.set(d.userId, {
             userId: d.userId,
@@ -153,7 +166,33 @@ export class MediaService {
     this.eventUnsubscribers.push(
       syncService.onEvent('peer-left', (data) => {
         const d = data as { userId: string };
+        if (d.userId === this.userId) return;
         this.removeRemoteParticipant(d.userId);
+      }),
+    );
+
+    // Presence-snapshot: seeds remoteParticipantMap on connect for late-joiners.
+    // Idempotent merge — preserves hasAudio/hasVideo from any producer info
+    // that arrived before the snapshot.
+    this.eventUnsubscribers.push(
+      syncService.onEvent('presence-snapshot', (data) => {
+        const d = data as { participants?: Array<{ userId: string; displayName?: string }> };
+        if (!d.participants || d.participants.length === 0) return;
+        for (const p of d.participants) {
+          if (p.userId === this.userId) continue;
+          const existing = this.remoteParticipantMap.get(p.userId);
+          if (!existing) {
+            this.remoteParticipantMap.set(p.userId, {
+              userId: p.userId,
+              displayName: p.displayName,
+              hasAudio: false,
+              hasVideo: false,
+            });
+          } else if (p.displayName && !existing.displayName) {
+            existing.displayName = p.displayName;
+          }
+        }
+        this.notifyRemoteParticipantsChange();
       }),
     );
 
@@ -373,7 +412,7 @@ export class MediaService {
       if (!Array.isArray(producers)) return;
 
       for (const p of producers) {
-        if (p.userId === this.userId) continue;
+        if (!p.userId || p.userId === this.userId) continue;
         await this.consumeRemoteProducer(p.producerId, p.kind, p.userId, headers);
       }
     } catch (err) {
@@ -383,7 +422,8 @@ export class MediaService {
 
   async consumeRemoteProducer(producerId: string, kind: string, userId: string, headers?: Record<string, string>) {
     if (!this.recvTransport) {
-      logger.warn(`[MediaService] consumeRemoteProducer skipped — no recvTransport (kind=${kind}, userId=${userId}, producerId=${producerId})`);
+      logger.info(`[MediaService] consumeRemoteProducer enqueued — recvTransport not ready (kind=${kind}, userId=${userId}, producerId=${producerId})`);
+      this.pendingRemoteProducers.push({ producerId, kind, userId });
       return;
     }
     if (this.knownProducerIds.has(producerId)) return;
@@ -446,7 +486,9 @@ export class MediaService {
         this.remoteConsumers.delete(producerId);
       });
     } catch (err) {
-      logger.warn(`[MediaService] Failed to consume remote producer ${producerId}`, { error: { message: err instanceof Error ? err.message : String(err) } });
+      const message = err instanceof Error ? err.message : String(err);
+      logger.warn(`[MediaService] Failed to consume remote producer ${producerId}`, { error: { message } });
+      this.onStatusCallbacks.forEach(cb => cb('error', `Failed to consume remote ${kind}: ${message}`));
     }
   }
 
@@ -457,6 +499,15 @@ export class MediaService {
       this.remoteConsumers.delete(producerId);
     }
     this.knownProducerIds.delete(producerId);
+  }
+
+  private drainPendingRemoteProducers(): void {
+    if (this.pendingRemoteProducers.length === 0) return;
+    logger.info(`[MediaService] Draining ${this.pendingRemoteProducers.length} pending remote producers`);
+    const pending = this.pendingRemoteProducers.splice(0);
+    for (const p of pending) {
+      this.consumeRemoteProducer(p.producerId, p.kind, p.userId);
+    }
   }
 
   private removeRemoteParticipant(userId: string) {
@@ -543,6 +594,9 @@ export class MediaService {
       );
 
       this.recvTransport = this.device.createRecvTransport(recvTransportInfo);
+
+      // Drain any producers that arrived via SSE before recvTransport was ready
+      this.drainPendingRemoteProducers();
 
       this.recvTransport.on('connectionstatechange', (state: string) => {
         logger.info(`[MediaService] Recv transport ICE state: ${state}`);

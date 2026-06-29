@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="5" data-sprint="0" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="5" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Distiller Consolidation Execution (D4)</h1>
@@ -74,7 +74,7 @@
   <h3>1. Topology Change — Standalone Distiller Removal</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Remove distiller from Docker Compose</strong>
         <data data-files="docker-compose.yml"></data>
@@ -82,7 +82,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Delete standalone distiller entrypoint</strong>
         <data data-files="apps/distiller/src/index.ts"></data>
@@ -90,7 +90,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Delete distiller PSK routes + applyDistillationBatch</strong>
         <data data-files="apps/backend/src/routes/distiller.routes.ts, apps/backend/src/index.ts"></data>
@@ -98,7 +98,7 @@
       </div>
     </li>
     <li data-task-id="1.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.4: Delete orphaned transcript routes</strong>
         <data data-files="apps/backend/src/routes/transcript.routes.ts"></data>
@@ -106,7 +106,7 @@
       </div>
     </li>
     <li data-task-id="1.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.5: Migrate LLM/context utilities to shared</strong>
         <data data-files="apps/distiller/src/context/, apps/distiller/src/llm/, packages/shared/src/"></data>
@@ -118,7 +118,7 @@
   <h3>2. Hard-Enable In-Process Mode</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Remove DISTILLER_IN_PROCESS feature flag</strong>
         <data data-files="apps/backend/src/index.ts"></data>
@@ -126,7 +126,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Strip DISTILLER_PSK from configuration and code</strong>
         <data data-files=".env.example, docker-compose.yml, apps/backend/src/routes/distiller.routes.ts, apps/distiller/src/"></data>
@@ -134,7 +134,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Update AGENTS.md architecture</strong>
         <data data-files="AGENTS.md"></data>
@@ -146,7 +146,7 @@
   <h3>3. Type-Safety Clean-Up in Reshaped Distiller-Worker Code</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Fix/comment escape hatches in distiller-worker.service.ts</strong>
         <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
@@ -164,7 +164,7 @@
   <h3>4. Measurement Debt Closure</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Enable collectDefaultMetrics (RSS instrumentation)</strong>
         <data data-files="apps/backend/src/metrics.ts, apps/backend/src/index.ts"></data>
@@ -172,7 +172,7 @@
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Instrument SSE broadcast latency</strong>
         <data data-files="apps/backend/src/services/sse.service.ts, apps/backend/src/metrics.ts"></data>
@@ -180,7 +180,7 @@
       </div>
     </li>
     <li data-task-id="4.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.3: Run End-Poem stress test (full mode)</strong>
         <data data-files="apps/web/src/test/playbooks/end-poem-stress.playbook.html"></data>
@@ -188,7 +188,7 @@
       </div>
     </li>
     <li data-task-id="4.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.4: Compare against standalone baseline — decision gate</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/findings.html"></data>
@@ -200,7 +200,7 @@
   <h3>5. Documentation Update</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Update SEAMS.md for new topology</strong>
         <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
@@ -208,7 +208,7 @@
       </div>
     </li>
     <li data-task-id="5.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.2: Update epic-overview.html for Phase 5 completion</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
@@ -216,7 +216,7 @@
       </div>
     </li>
     <li data-task-id="5.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.3: Update decision.html status</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-1/sprint-1-distiller-consolidation-prototype/decision.html"></data>
@@ -224,7 +224,7 @@
       </div>
     </li>
     <li data-task-id="5.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.4: Regenerate doc navigation</strong>
         <data data-files="Docs/index.html, Docs/epics/v1.5-architecture-consolidation/index.html, Docs/epics/v1.5-architecture-consolidation/phase-5/index.html"></data>

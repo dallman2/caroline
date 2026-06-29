@@ -44,3 +44,9 @@ export const rtpParseErrors = new Counter({
   help: 'Total number of RTP packets that could not be parsed',
   labelNames: ['reason']
 });
+
+export const noRtpWarning = new Gauge({
+  name: 'audio_worker_no_rtp_warning',
+  help: 'Set to 1 when a producer has received zero RTP packets after 5s',
+  labelNames: ['producerId', 'lobbyId', 'participantId']
+});

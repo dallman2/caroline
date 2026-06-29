@@ -52,7 +52,7 @@
       <li>Update <code>multi-participant.playbook.html</code>: replace <code>play_test_audio</code> steps with <code>capture_audio</code></li>
       <li>Create reusable test helper script <code>apps/web/e2e/test-helpers.sh</code> with functions for all common patterns (<code>launch_chrome</code>, <code>auth_both</code>, <code>create_lobby</code>, <code>capture_audio</code>, <code>poll_transcript</code>, <code>run_two_player_playbook</code>, etc.)</li>
       <li>Rewrite <code>.opencode/skills/playbook-runner/SKILL.md</code> to document the test helpers, <code>capture_audio</code> tool, modern Chrome flags, and single-instance multi-tab protocol</li>
-      <li>Cold-run the full multi-participant playbook via <code>source test-helpers.sh && run_two_player_playbook</code></li>
+      <li>Cold-run the full multi-participant playbook via <code>source test-helpers.sh &amp;&amp; run_two_player_playbook</code></li>
     </ul>
   </section>
 
@@ -161,11 +161,11 @@
       <div>
         <strong>Task 4.5: Cold-run verification</strong>
         <p>Fresh Chrome launch (no fake mic flag), full playbook via:
-          <br><code>source apps/web/e2e/test-helpers.sh && run_two_player_playbook</code>
+          <br><code>source apps/web/e2e/test-helpers.sh &amp;&amp; run_two_player_playbook</code>
           <br>Verified: both participants enter lobby, <code>capture_audio</code> routes audio through WebRTC, transcription returns text, panel shows Participants (2). Task intentionally left unchecked — cold run to be performed by a new session.
         </p>
       </div>
-    </li>
+    <data data-files="apps/web/e2e/test-helpers.sh"></data></li>
   </ol>
 </section>
 

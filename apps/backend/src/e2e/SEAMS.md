@@ -17,27 +17,27 @@
 | **Covering test** | `seam-audio-redis.test.ts` (this sprint, parameterized by `UTTERANCE_STREAM_FIELDS`), `pipeline.integration.test.ts:84-111` |
 | **Status** | ✅ Covered |
 
-### Seam 2: Redis → Distiller
+### Seam 2: Redis → In-Process Distiller
 
 | Property | Value |
 |----------|-------|
 | **Producer** | Redis Stream (`lobby:<id>:stream`) |
-| **Consumer** | `apps/distiller/src/pipeline.ts:17-46` (`fetchLobbyBuffer` via XREADGROUP) |
+| **Consumer** | `apps/backend/src/services/distiller-worker.service.ts` (XREADGROUP via `RedisService.readGroupStream()`) |
 | **Contract** | XREADGROUP with consumer group `distiller`, COUNT + BLOCK, `>` ID for undelivered entries |
 | **Side effects** | XACK on success, XAUTOCLAIM reclaim on failure, DLQ after MAX_DELIVERY_COUNT |
-| **Covering test** | `seam-redis-distiller.test.ts` (this sprint), `apps/distiller/src/e2e/consumer-group.test.ts` |
+| **Covering test** | `seam-redis-distiller.test.ts`, `apps/distiller/src/e2e/consumer-group.test.ts` |
 | **Status** | ✅ Covered |
 
-### Seam 3: Distiller → Backend (HTTP POST)
+### Seam 3: Backend → In-Process Distiller (Closed — now in-process)
 
 | Property | Value |
 |----------|-------|
-| **Producer** | `apps/distiller/src/index.ts:97-128` |
-| **Consumer** | `apps/backend/src/routes/distiller.routes.ts:16-82` |
-| **Contract** | POST `/api/v1/internal/distiller/lobby/:id/distill` with `x-distiller-psk` header; body: `{ toolCalls: DistillerToolCall[] }`. Response: `{ status, count }`. |
-| **Side effects** | `syncService.applyDistillation()` → Automerge doc mutation → SSE broadcast |
-| **Covering test** | `mutation-authority.test.ts:148-175` |
-| **Status** | ✅ Covered |
+| **Producer** | `apps/backend/src/services/distiller-worker.service.ts` |
+| **Consumer** | `syncService.getSnapshot()` / `syncService.applyDistillation()` (in-process, no network boundary) |
+| **Contract** | Direct method calls — no serialization, no HTTP. The distiller worker reads Redis consumer groups and calls `applyDistillation` directly within the backend process. |
+| **Side effects** | Automerge doc mutation → SSE broadcast |
+| **Covering test** | `mutation-authority.test.ts:63-113` (direct `applyDistillation` calls) |
+| **Status** | ✅ Closed (in-process, no network seam) |
 
 ### Seam 4: Backend → SSE
 
@@ -83,6 +83,39 @@
 | **Covering test** | `mutation-authority.test.ts:90-113` (applyDistillation with 'webmcp' source), `mutation-authority.test.ts:179-187` (auth enforcement) |
 | **Status** | ✅ Covered |
 
+### Seam 8: SyncService → PresenceService (in-process)
+
+| Property | Value |
+|----------|-------|
+| **Producer** | `apps/backend/src/services/sync.service.ts` — `registerClient` / `removeClient` call `presenceService.registerClient` / `removeClient` |
+| **Consumer** | `apps/backend/src/services/presence.service.ts` — stores participant entries, broadcasts `peer-joined` (with `excludeUserId`) and `presence-snapshot` on SSE connect |
+| **Contract** | SSE-lifetime hooks: join/leave broadcasting via SSE lifecycle (not WebRTC transport lifecycle). `peer-joined` excludes originator. `presence-snapshot` fired to registering client before transcript history. `snapshotForLobby()` returns participant list. |
+| **Side effects** | SSE broadcast of `peer-joined`, `peer-left`, `presence-snapshot` named events; transport tracking for producer ownership |
+| **Covering test** | `apps/backend/src/services/presence.service.test.ts` (registerClient/removeClient hooks, snapshotForLobby); `apps/web/src/hooks/useTranscription-transcript.test.ts` (web-side self-guard); `apps/web/src/services/MediaService` (presence-snapshot handler) |
+| **Status** | ✅ Covered |
+
+### Seam 9: Web → MediaService Video Consume
+
+| Property | Value |
+|----------|-------|
+| **Producer** | `apps/backend/src/services/presence.service.ts` — SSE `peer-producer` broadcast with `kind: 'video'` |
+| **Consumer** | `apps/web/src/services/MediaService.ts` — `consumeRemoteProducer` via mediasoup-client `Transport.consume` |
+| **Contract** | Pending-producer queue when `recvTransport` is null, drained after creation. `consumer.resume()` if paused. Failed consume surfaces via `onStatus('error')`. |
+| **Side effects** | `onRemoteVideoTrack` callback fires with track+userId; `remoteParticipantMap` updated with `hasVideo: true` |
+| **Covering test** | `apps/backend/src/e2e/seam-web-mediasoup-video.test.ts` (werift-fidelity: real WebRtcTransport DTLS/SRTP handshake + real VP8 producer/consumer through WebRtcService.produce/consume — exercises the actual production video transport path, not a PlainTransport substitute) |
+| **Status** | ✅ Covered |
+
+### Seam 10: mediasoup RTP relay → audio-worker UDP ingestion
+
+| Property | Value |
+|----------|-------|
+| **Producer** | `apps/backend/src/services/transcription.service.ts:136-235` (router→PlainTransport→consumer) |
+| **Consumer** | `apps/audio-worker/src/TranscriptionManager.ts:79-141` (UDP `on('message')`→parse→Opus decode) |
+| **Contract** | PlainTransport consumer forwards producer Opus RTP; `consumer.on('rtp')` fires within 5s; `TranscriptionManager` decodes within 5s of first UDP packet. |
+| **Side effects** | XADD to Redis stream, Pub/Sub utterance publish |
+| **Covering test** | `apps/backend/src/e2e/seam-rtp-relay.test.ts` (single-producer RTP relay), `apps/backend/src/e2e/seam-two-producer-attribution.test.ts` (two-producer attribution: Redis pubsub → SSE with distinct participantIds — verifies distinct speaker attribution) |
+| **Status** | ✅ Covered (Sprint 4, Phase 0, v1.4 — was the one missing seam after Sprint 1; Sprint 7 added multi-speaker attribution companion test) |
+
 ---
 
 ## Legend
@@ -99,3 +132,6 @@
 | `apps/backend/src/transcription-pipeline.test.ts` | Seam 1 (Redis), Seam 4 | Full `vi.mock('ioredis')`, mock `api.client` |
 | `apps/backend/src/e2e/sse-merge.test.ts` | Seam 4 (Automerge/Sync) | Mock `AutomergeService`, mock Response (in-process) |
 | `apps/backend/src/e2e/pipeline.integration.test.ts` | Seam 1 (Redis), Seam 4 | Full `vi.mock('ioredis')`, mock `api.client` |
+| `apps/backend/src/multi-participant.integration.test.ts` | Seam 4 (Presence), Seam 5 (SSE) | `mockWebRtcService.on = vi.fn()` — inert event emitter; PresenceService wiring never exercises |
+| `apps/web/src/hooks/useTranscription.test.ts` | Seam 5 (SSE→Web) | `syncService.onEvent = vi.fn().mockReturnValue(vi.fn())` — utterance handler never invoked; merge logic completely unexercised |
+| `apps/backend/src/e2e/mediasoup-supervision.test.ts` | mediasoup worker lifecycle | vi.mock('mediasoup') at L30-55 — worker restart/renegotiate logic isolated; real worker spawn exercised by seam-rtp-relay.test.ts |

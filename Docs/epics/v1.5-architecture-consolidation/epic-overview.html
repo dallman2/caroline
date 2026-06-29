@@ -21,7 +21,7 @@
 
   <p>The epic is decided — every architectural pattern below has an explicit call recorded in the <a href="#decisions">Decisions</a> section. Sprints execute those calls; they don't relitigate them. Where a call is "prototype then commit" (the distiller→backend consolidation), the prototype sprint carries an explicit decision gate: validate, then migrate or abandon.</p>
 
-  <p>Success looks like: one mutation authority, one SSE stream per client, exactly-once queueing with native Redis primitives, three or four services (decision-gated), a supervised WebRTC worker, one typed tldraw↔Automerge boundary, real-seam contract tests across every boundary, and a codebase free of dead modules. The "data flow keeps breaking" class of failure becomes reproducible in tests and observable in production.</p>
+  <p>Success looks like: one mutation authority, one SSE stream per client, exactly-once queueing with native Redis primitives, three services (backend with in-process distiller, audio-worker, web), a supervised WebRTC worker, one typed tldraw↔Automerge boundary, real-seam contract tests across every boundary, and a codebase free of dead modules. The "data flow keeps breaking" class of failure becomes reproducible in tests and observable in production.</p>
 </section>
 
 <section id="decisions">
@@ -33,7 +33,7 @@
       <tr><td>D1</td><td>Inverted test pyramid; mocked-away seams</td><td>Real seam contract tests per boundary; demote mocked-boundary tests to low-signal</td><td>Phase 3 / Sprint 1</td></tr>
       <tr><td>D2</td><td>AGENTS.md mandates that aren't built</td><td>Build runtime ones in sprint 8.0; strike the embedding novelty pre-filter (unplanned) until backlog</td><td>Sprint 8.0 + Phase 4 / Sprint 0</td></tr>
       <tr><td>D3</td><td>Hand-rolled queueing over Redis primitives</td><td>Adopt Redis consumer groups (XREADGROUP/XACK/XPENDING)</td><td>Phase 1 / Sprint 0</td></tr>
-      <tr><td>D4</td><td>Four services for one feature</td><td>Prototype distiller→backend consolidation (4→3); decision gate before migration</td><td>Phase 1 / Sprint 1</td></tr>
+      <tr><td>D4</td><td>Four services for one feature</td><td>Prototype distiller→backend consolidation (4→3); decision gate before migration; MIGRATED — executed in Phase 5</td><td>Phase 1 / Sprint 1, Phase 5 / Sprint 0</td></tr>
       <tr><td>D5</td><td>mediasoup native C++ + process.exit(1) on worker death</td><td>Keep mediasoup; add worker supervision (restart + router migration + degraded mode)</td><td>Phase 2 / Sprint 0</td></tr>
       <tr><td>D6</td><td>Two parallel agent surfaces mutating one Automerge doc</td><td>Single authority via <code>applyDistillation</code>; WebMCP tools proxy mutations through it</td><td>Phase 0 / Sprint 0</td></tr>
       <tr><td>D7</td><td>Automerge CRDT vs LWW</td><td>Keep Automerge — multi-tab convergence works because of it. No action.</td><td>—</td></tr>
@@ -176,7 +176,7 @@
         <td rowspan="1"><a href="phase-5/">Phase 5 — Distiller Consolidation Execution (D4)</a></td>
         <td><a href="phase-5/sprint-0-distiller-consolidation-execution/">Sprint 0</a></td>
         <td>Distiller Consolidation Execution</td>
-        <td data-status="planned">Planned</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 4 / Sprint 1</td>
       </tr>
     </tbody>
@@ -185,13 +185,12 @@
 
 <section id="architecture">
   <h2>Architecture</h2>
-  <p>Target topology after this epic (subject to Phase 1 / Sprint 1 decision gate):</p>
+  <p>Target topology after this epic:</p>
   <ul>
-    <li><strong>Backend</strong> (Express + Automerge + Redis) — sole mutation authority via <code>applyDistillation</code>; exposes SSE stream carrying CRDT sync + transcripts + peer-presence; emits <code>/metrics</code>; supervised mediasoup worker</li>
-    <li><strong>Distiller</strong> — either a backend background worker (if Phase 1 / Sprint 1 commits) or a standalone worker consuming Redis consumer groups (XREADGROUP/XACK)</li>
+    <li><strong>Backend</strong> (Express + Automerge + Redis) — sole mutation authority via <code>applyDistillation</code>; exposes SSE stream carrying CRDT sync + transcripts + peer-presence; emits <code>/metrics</code>; supervised mediasoup worker; in-process distiller background worker</li>
     <li><strong>Audio Worker</strong> (unchanged) — mediasoup RTP → AssemblyAI; bounded retries on transient failures</li>
     <li><strong>Web</strong> — one SSE connection per client; canvas mutations proxy through <code>applyDistillation</code>; uses the shared <code>toTLRecord</code>/<code>fromTLRecord</code> boundary</li>
-    <li><strong>Shared</strong> — typed tldraw boundary; <code>AppError</code>; logger with <code>correlation_id</code></li>
+    <li><strong>Shared</strong> — typed tldraw boundary; <code>AppError</code>; logger with <code>correlation_id</code>; distiller LLM/context/serializer utilities</li>
   </ul>
 </section>
 

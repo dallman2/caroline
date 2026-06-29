@@ -2,10 +2,9 @@
   "name": "@caroline/distiller",
   "version": "0.1.0",
   "private": true,
-  "main": "src/index.ts",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc --noEmit && tsup",
+    "dev": "echo 'Distiller dev is now in-process within backend — run pnpm dev at root instead'",
+    "build": "tsc --noEmit",
     "test": "vitest"
   },
   "dependencies": {

@@ -4,8 +4,7 @@ import { WHITEBOARD_TOOLS } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
 import { RedisService } from './redis.service';
 import type { SyncService, DistillerToolCall } from './sync.service';
-import { createLLMClient, getDefaultModel, isDeepSeekProvider, type DeepSeekChatCompletionCreateParams } from '@caroline/distiller/llm';
-import { constructDistillerContext } from '@caroline/distiller/context';
+import { createLLMClient, getDefaultModel, isDeepSeekProvider, type DeepSeekChatCompletionCreateParams, constructDistillerContext } from '@caroline/shared/node';
 import type { OpenAI } from 'openai';
 import { Counter, Gauge } from 'prom-client';
 
@@ -55,7 +54,7 @@ const distillerInProcessReclaimedTotal = new Counter({
 export class DistillerWorkerService {
   private workerId: string;
   private groupName = GROUP_NAME;
-  private llmClient: OpenAI;
+  private llmClient: ReturnType<typeof createLLMClient>;
   private running = false;
 
   constructor(
@@ -122,6 +121,7 @@ export class DistillerWorkerService {
     }
 
     const allEntryIds = combined.map(e => e.id);
+    // Redis stream boundary: XREADGROUP returns Record<string, string>
     const transcripts = this.mergeTranscripts(combined.map(e => ({ ...e.fields, id: e.id } as unknown as StreamEntry)));
     if (transcripts.length === 0) {
       await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
@@ -129,6 +129,7 @@ export class DistillerWorkerService {
     }
 
     // Direct snapshot access (no HTTP roundtrip)
+    // Automerge WASM snapshot → typed LobbyDoc boundary
     let doc: LobbyDoc;
     try {
       const automergeDoc = await this.syncService.getSnapshot(lobbyId);
@@ -142,7 +143,7 @@ export class DistillerWorkerService {
     }
 
     const messages = constructDistillerContext(
-      (doc as unknown as { whiteboard: unknown }).whiteboard as never,
+      doc.whiteboard,
       transcripts.map(t => ({ userId: t.userId, content: t.content, timestamp: t.timestamp }))
     );
 

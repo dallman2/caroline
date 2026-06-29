@@ -9,6 +9,7 @@ export type SseEventType =
   | 'peer-left'
   | 'peer-producer'
   | 'peer-producer-closed'
+  | 'presence-snapshot'
   | 'lobby:mute-requested'
   | 'lobby:unmute-requested'
   | 'lobby:consent-update'
@@ -81,6 +82,11 @@ export interface WebrtcRenegotiateData {
   data: { correlation_id: string };
 }
 
+export interface PresenceSnapshotData {
+  type: 'presence-snapshot';
+  data: { participants: Array<{ userId: string; displayName?: string }> };
+}
+
 export interface ErrorData {
   type: 'error';
   data: { code: string; message: string };
@@ -95,6 +101,7 @@ export type SseEvent =
   | PeerLeftData
   | PeerProducerData
   | PeerProducerClosedData
+  | PresenceSnapshotData
   | MuteRequestedData
   | UnmuteRequestedData
   | ConsentUpdateData

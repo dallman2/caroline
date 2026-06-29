@@ -16,6 +16,7 @@
 <section id="decision">
   <h2>Decision: MIGRATE</h2>
   <p><strong>Call:</strong> Commit to folding the distiller into the backend as an in-process background worker. Open a follow-up sprint to remove the standalone distiller service.</p>
+  <p><strong>Status: EXECUTED</strong> — see <a href="../../phase-5/sprint-0-distiller-consolidation-execution/sprint.html">Phase 5 / Sprint 0</a> for the consolidation execution. The standalone distiller service, PSK auth, and HTTP snapshot/distill routes have been removed. The in-process <code>DistillerWorkerService</code> is the only distiller path. Runtime measurement data (End-Poem stress test + RSS/SSE metrics) is captured under the Phase 5 / Sprint 0 folder.</p>
 </section>
 
 <section id="rationale">

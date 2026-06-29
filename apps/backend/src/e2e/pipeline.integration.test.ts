@@ -125,7 +125,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
     );
 
     // Verify the distiller's fetchLobbyBuffer works correctly
-    const { fetchLobbyBuffer, mergeTranscripts, parseToolCalls } = await import('@caroline/distiller');
+    const { fetchLobbyBuffer, mergeTranscripts, parseToolCalls } = await import('@caroline/shared/node');
     const buffer = await fetchLobbyBuffer(redis, LOBBY_ID);
     expect(buffer.length).toBeGreaterThanOrEqual(2);
 

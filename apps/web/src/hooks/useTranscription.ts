@@ -60,12 +60,21 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
     const unsubscribeTranscript = service.onTranscript((event) => {
       setTranscripts((prev) => {
         const lastEntry = prev[prev.length - 1];
-        if (lastEntry && lastEntry.speaker === event.speaker) {
+        // Coalesce ONLY non-final (partial) updates from the same speaker
+        // and participantId — never merge two final entries regardless of
+        // speaker. A final utterance always starts a new transcript entry.
+        if (
+          lastEntry &&
+          !lastEntry.isFinal &&
+          !event.isFinal &&
+          lastEntry.speaker === event.speaker &&
+          lastEntry.participantId === event.participantId
+        ) {
           return [...prev.slice(0, -1), {
             ...lastEntry,
             text: lastEntry.text + ' ' + event.text,
             timestamp: event.timestamp,
-            isFinal: event.isFinal,
+            isFinal: false,
           }];
         }
         return [...prev, event].slice(-50);

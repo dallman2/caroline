@@ -24,16 +24,16 @@ export class MediasoupSupervisor extends EventEmitter {
   private restartResolve: (() => void) | null = null;
   private restartPromise: Promise<void> | null = null;
 
-  async init(): Promise<void> {
+  async init(opts?: { rtcMinPort?: number; rtcMaxPort?: number }): Promise<void> {
     this.initialized = true;
-    await this.createWorker();
+    await this.createWorker(opts);
   }
 
-  private async createWorker(): Promise<void> {
+  private async createWorker(opts?: { rtcMinPort?: number; rtcMaxPort?: number }): Promise<void> {
     this.worker = await mediasoup.createWorker({
       logLevel: 'warn',
-      rtcMinPort: 40000,
-      rtcMaxPort: 40100,
+      rtcMinPort: opts?.rtcMinPort ?? 40000,
+      rtcMaxPort: opts?.rtcMaxPort ?? 40100,
     });
 
     this.alive = true;

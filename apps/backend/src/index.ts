@@ -19,7 +19,6 @@ import { createSyncRouter } from './routes/sync.routes';
 import { createLobbyRouter } from './routes/lobby.routes';
 import { createIngressRouter } from './routes/ingress.routes';
 import { createWebRtcRouter } from './routes/webrtc.routes';
-import { createDistillerRouter } from './routes/distiller.routes';
 import { createMuteRouter } from './routes/mute.routes';
 import { createCanvasRoutes } from './routes/canvas.routes';
 import { createToolCallRoutes } from './routes/tool-call.routes';
@@ -87,6 +86,11 @@ export function createApp(
   // Initialize Presence (tracks connected participants per lobby)
   const presenceService = new PresenceService(sse);
 
+  // Wire SyncService to PresenceService for SSE-lifetime join/leave broadcasting
+  if (typeof sync.setPresenceService === 'function') {
+    sync.setPresenceService(presenceService);
+  }
+
   // Wire WebRtcService events to PresenceService
   webrtc.on('transportcreated', ({ transportId, userId, lobbyId }) => {
     if (userId) presenceService.registerTransport(lobbyId, userId, transportId);
@@ -135,11 +139,11 @@ export function createApp(
 
   // Routes
   app.use('/auth', createAuthRouter(authService));
-  app.use('/api/v1/sync', createSyncRouter(sync, authService, redisService));
+  app.use('/api/v1/sync', createSyncRouter(sync, authService, redisService, undefined, presenceService));
   app.use('/api/v1/ingress', createIngressRouter(redisService, authService));
   app.use('/api/v1/lobby', createLobbyRouter(redisService, autoService, authService, sync));
-  app.use('/api/v1/webrtc', createWebRtcRouter(webrtc, authService));
-  app.use('/api/v1/internal/distiller', createDistillerRouter(sync));
+  app.use('/api/v1/webrtc', createWebRtcRouter(webrtc, authService, undefined, 
+    (lobbyId: string) => transcriptionService.getConsumerStatsForLobby(lobbyId)));
   app.use('/api/v1/canvas', createCanvasRoutes(sync, authService));
   app.use('/api/v1/tool-call', createToolCallRoutes(sync, authService));
   app.use('/', createMuteRouter(mute, authService));
@@ -212,11 +216,9 @@ if (process.env['NODE_ENV'] !== 'test') {
   let server: ReturnType<typeof app.listen> | null = null;
   let distillerWorker: DistillerWorkerService | null = null;
 
-  // In-process distiller — feature-gated prototype (D4 decision gate)
-  if (process.env['DISTILLER_IN_PROCESS'] === '1') {
-    distillerWorker = new DistillerWorkerService(redisService, syncService);
-    distillerWorker.start();
-  }
+  // In-process distiller — always-on (no feature flag; D4 MIGRATE executed)
+  distillerWorker = new DistillerWorkerService(redisService, syncService);
+  distillerWorker.start();
 
   supervisor.init().then(() => {
     server = app.listen(port, () => {

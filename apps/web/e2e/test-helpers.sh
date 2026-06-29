@@ -125,7 +125,8 @@ launch_chrome() {
       --disable-restore-session-state \
       --autoplay-policy=no-user-gesture-required \
       --use-fake-ui-for-media-stream \
-      --no-sandbox \
+      --disable-gpu \
+      --disable-background-networking \
       --user-data-dir=/tmp/chrome-cdp-"${name}"-"$$" \
       "${WEB_URL}" \
       > /dev/null 2>/tmp/chrome-stderr-"${name}".log &
@@ -143,7 +144,8 @@ launch_chrome() {
       --use-file-for-fake-audio-capture="${fake_audio}" \
       --disable-session-crashed-bubble \
       --disable-restore-session-state \
-      --no-sandbox \
+      --disable-gpu \
+      --disable-background-networking \
       --user-data-dir=/tmp/chrome-cdp-"${name}"-"$$" \
       "${WEB_URL}" \
       > /dev/null 2>/tmp/chrome-stderr-"${name}".log &
@@ -231,13 +233,13 @@ auth_both() {
 
   local TOKEN_A
   TOKEN_A=$(generate_token "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "user-a@caroline.dev")
-  auth_tab 0 "$TOKEN_A" "$port_a" 2>/dev/null || echo "{\"warning\":\"auth_tab 0 retrying...\"}" >&2
+  auth_tab 0 "$TOKEN_A" "$port_a" || { echo "ERROR: auth_tab for User A failed (port $port_a)" >&2; return 1; }
 
   sleep 5
 
   local TOKEN_B
   TOKEN_B=$(generate_token "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" "user-b@caroline.dev")
-  auth_tab 0 "$TOKEN_B" "$port_b" 2>/dev/null || echo "{\"warning\":\"auth_tab 1 retrying...\"}" >&2
+  auth_tab 0 "$TOKEN_B" "$port_b" || { echo "ERROR: auth_tab for User B failed (port $port_b)" >&2; return 1; }
 }
 
 # ─── Lobby ──────────────────────────────────────────────────────
@@ -310,16 +312,6 @@ capture_audio() {
   else
     node_cdp execute play_test_audio "{\"url\":\"$url\"}" --port "$port" --page-index "$idx" 2>/dev/null
   fi
-
-  # Also route audio through BlackHole loopback for real mic capture
-  if [ "$BLACKHOLE_AVAILABLE" = true ]; then
-    local wav_file="${REPO_ROOT:-.}/apps/web/public${url}"
-    if [ -f "$wav_file" ]; then
-      echo "Routing audio through BlackHole loopback..."
-      ffplay -nodisp -autoexit -loglevel quiet "$wav_file" 2>/dev/null &
-      echo "Audio playback started (pid $!)"
-    fi
-  fi
 }
 
 play_test_audio() {
@@ -327,16 +319,6 @@ play_test_audio() {
   local idx="${2:-0}"
   local port="${3:-9222}"
   node_cdp execute play_test_audio "{\"url\":\"$url\"}" --port "$port" --page-index "$idx"
-
-  # Also route audio through BlackHole loopback for real mic capture
-  if [ "$BLACKHOLE_AVAILABLE" = true ]; then
-    local wav_file="${REPO_ROOT:-.}/apps/web/public${url}"
-    if [ -f "$wav_file" ]; then
-      echo "Routing audio through BlackHole loopback..."
-      ffplay -nodisp -autoexit -loglevel quiet "$wav_file" 2>/dev/null &
-      echo "Audio playback started (pid $!)"
-    fi
-  fi
 }
 
 # ─── Polling ────────────────────────────────────────────────────

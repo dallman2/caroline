@@ -16,41 +16,57 @@ describe('PresenceService', () => {
       broadcastUtterance: vi.fn(),
       addClient: vi.fn(),
       replayHistory: vi.fn(),
+      broadcastPresenceSnapshot: vi.fn(),
     };
     presence = new PresenceService(mockSse as unknown as SseService);
   });
 
   describe('registerTransport', () => {
-    it('broadcasts peer-joined on first transport for a user in a lobby', () => {
+    it('tracks participants by transport without broadcasting peer-joined (SSE lifecycle handles broadcasting)', () => {
       presence.registerTransport('lobby-1', 'user-a', 'transport-1');
 
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(1);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-1', 'user-a', undefined);
+      expect(presence.getParticipantCount('lobby-1')).toBe(1);
+      expect(presence.getParticipants('lobby-1')).toContain('user-a');
+      // join/leave broadcasting moved to SSE-lifetime hooks (registerClient / removeClient)
+      expect(mockSse.broadcastPeerJoined).not.toHaveBeenCalled();
     });
 
-    it('does NOT broadcast peer-joined on second transport for same user', () => {
+    it('does NOT duplicate participant on second transport for same user', () => {
       presence.registerTransport('lobby-1', 'user-a', 'transport-1');
       presence.registerTransport('lobby-1', 'user-a', 'transport-2');
 
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(1);
+      expect(presence.getParticipantCount('lobby-1')).toBe(1);
     });
 
-    it('broadcasts peer-joined for different users in same lobby', () => {
+    it('tracks different users in same lobby', () => {
       presence.registerTransport('lobby-1', 'user-a', 'transport-1');
       presence.registerTransport('lobby-1', 'user-b', 'transport-2');
 
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(2);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-1', 'user-a', undefined);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-1', 'user-b', undefined);
+      expect(presence.getParticipantCount('lobby-1')).toBe(2);
     });
 
-    it('broadcasts peer-joined for same user in different lobbies', () => {
+    it('tracks same user in different lobbies', () => {
       presence.registerTransport('lobby-1', 'user-a', 'transport-1');
       presence.registerTransport('lobby-2', 'user-a', 'transport-2');
 
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(2);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-1', 'user-a', undefined);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-2', 'user-a', undefined);
+      expect(presence.getParticipantCount('lobby-1')).toBe(1);
+      expect(presence.getParticipantCount('lobby-2')).toBe(1);
+    });
+  });
+
+  describe('registerClient (SSE-lifetime hook)', () => {
+    it('broadcasts peer-joined with excludeUserId on first SSE connect', () => {
+      presence.registerClient('user-a', 'lobby-1');
+
+      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(1);
+      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledWith('lobby-1', 'user-a', undefined, 'user-a');
+    });
+
+    it('does NOT re-broadcast peer-joined on second SSE connect for same user', () => {
+      presence.registerClient('user-a', 'lobby-1');
+      presence.registerClient('user-a', 'lobby-1');
+
+      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -61,10 +77,11 @@ describe('PresenceService', () => {
 
       presence.removeTransport('transport-1');
 
+      expect(presence.getParticipantCount('lobby-1')).toBe(1);
       expect(mockSse.broadcastPeerLeft).not.toHaveBeenCalled();
     });
 
-    it('broadcasts peer-left when last transport is removed', () => {
+    it('broadcasts peer-left with excludeUserId when last transport is removed', () => {
       presence.registerTransport('lobby-1', 'user-a', 'transport-1');
       presence.registerTransport('lobby-1', 'user-a', 'transport-2');
 
@@ -72,7 +89,7 @@ describe('PresenceService', () => {
       presence.removeTransport('transport-2');
 
       expect(mockSse.broadcastPeerLeft).toHaveBeenCalledTimes(1);
-      expect(mockSse.broadcastPeerLeft).toHaveBeenCalledWith('lobby-1', 'user-a');
+      expect(mockSse.broadcastPeerLeft).toHaveBeenCalledWith('lobby-1', 'user-a', 'user-a');
     });
 
     it('does nothing for unknown transportId', () => {
@@ -174,28 +191,47 @@ describe('PresenceService', () => {
     });
   });
 
+  describe('snapshotForLobby', () => {
+    it('returns empty array for unknown lobby', () => {
+      expect(presence.snapshotForLobby('lobby-1')).toEqual([]);
+    });
+
+    it('returns participant entries with userId and displayName', () => {
+      presence.registerTransport('lobby-1', 'user-a', 't1', 'Alice');
+      presence.registerTransport('lobby-1', 'user-b', 't2');
+
+      const snapshot = presence.snapshotForLobby('lobby-1');
+      expect(snapshot).toHaveLength(2);
+      expect(snapshot).toContainEqual({ userId: 'user-a', displayName: 'Alice' });
+      expect(snapshot).toContainEqual({ userId: 'user-b', displayName: undefined });
+    });
+
+    it('returns empty after all participants removed', () => {
+      presence.registerTransport('lobby-1', 'user-a', 't1');
+      presence.removeTransport('t1');
+
+      expect(presence.snapshotForLobby('lobby-1')).toEqual([]);
+    });
+  });
+
   describe('stress: rapid join/leave cycles', () => {
-    it('handles rapid join/leave cycles without state drift', () => {
+    it('handles rapid transport join/leave cycles without state drift', () => {
       for (let i = 1; i <= 5; i++) {
         presence.registerTransport('lobby-1', 'user-a', `t-${i}`);
         presence.removeTransport(`t-${i}`);
       }
 
       expect(presence.getParticipantCount('lobby-1')).toBe(0);
-      // peer-joined should fire exactly 5 times (once per first transport)
-      // peer-left should fire exactly 5 times (once per last transport removed)
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(5);
+      // peer-left fires once per last transport removal (5 times)
       expect(mockSse.broadcastPeerLeft).toHaveBeenCalledTimes(5);
     });
 
     it('handles overlapping multi-transport join/leave correctly', () => {
-      // User creates 3 transports, then closes them one by one
       presence.registerTransport('lobby-1', 'user-a', 't1');
       presence.registerTransport('lobby-1', 'user-a', 't2');
       presence.registerTransport('lobby-1', 'user-a', 't3');
 
       expect(presence.getParticipantCount('lobby-1')).toBe(1);
-      expect(mockSse.broadcastPeerJoined).toHaveBeenCalledTimes(1);
 
       presence.removeTransport('t1');
       expect(presence.getParticipantCount('lobby-1')).toBe(1);

@@ -7,12 +7,52 @@ interface ParticipantEntry {
   transportIds: Set<string>;
 }
 
+interface ProducerOwner {
+  userId: string;
+  lobbyId: string;
+  kind: string;
+}
+
 export class PresenceService {
-  private lobbyParticipants: Map<string, Map<string, ParticipantEntry>> = new Map(); // lobbyId -> userId -> entry
-  private transportUsers: Map<string, { userId: string; lobbyId: string }> = new Map(); // transportId -> user info
-  private producerOwners: Map<string, { userId: string; lobbyId: string; kind: string }> = new Map(); // producerId -> owner
+  private lobbyParticipants: Map<string, Map<string, ParticipantEntry>> = new Map();
+  private transportUsers: Map<string, { userId: string; lobbyId: string }> = new Map();
+  private producerOwners: Map<string, ProducerOwner> = new Map();
 
   constructor(private sseService: SseService) {}
+
+  // ─── SSE-lifetime hooks (single source of truth for join/leave broadcasting) ───
+
+  registerClient(userId: string, lobbyId: string, displayName?: string): void {
+    if (!this.lobbyParticipants.has(lobbyId)) {
+      this.lobbyParticipants.set(lobbyId, new Map());
+    }
+    const lobby = this.lobbyParticipants.get(lobbyId)!;
+
+    let entry = lobby.get(userId);
+    if (!entry) {
+      entry = { userId, displayName, transportIds: new Set() };
+      lobby.set(userId, entry);
+      logger.info('Participant joined lobby (SSE connect)', { extra: { lobbyId, userId, displayName } });
+      this.sseService.broadcastPeerJoined(lobbyId, userId, displayName, userId);
+    }
+  }
+
+  removeClient(userId: string, lobbyId: string): void {
+    const lobby = this.lobbyParticipants.get(lobbyId);
+    if (!lobby) return;
+
+    const entry = lobby.get(userId);
+    if (!entry) return;
+
+    // Remove only if SSE disconnected AND no transports remain
+    if (entry.transportIds.size === 0) {
+      lobby.delete(userId);
+      logger.info('Participant left lobby (SSE disconnect)', { extra: { lobbyId, userId } });
+      this.sseService.broadcastPeerLeft(lobbyId, userId, userId);
+    }
+  }
+
+  // ─── Transport lifecycle hooks (tracking only — no join/leave broadcasts) ───
 
   registerTransport(lobbyId: string, userId: string, transportId: string, displayName?: string): void {
     if (!this.lobbyParticipants.has(lobbyId)) {
@@ -24,9 +64,6 @@ export class PresenceService {
     if (!entry) {
       entry = { userId, displayName, transportIds: new Set() };
       lobby.set(userId, entry);
-      // First transport for this user in this lobby — they just joined
-      logger.info('Participant joined lobby', { extra: { lobbyId, userId, displayName } });
-      this.sseService.broadcastPeerJoined(lobbyId, userId, displayName);
     }
     entry.transportIds.add(transportId);
     this.transportUsers.set(transportId, { userId, lobbyId });
@@ -46,11 +83,10 @@ export class PresenceService {
 
     entry.transportIds.delete(transportId);
 
-    // If participant has no more transports in this lobby, they've disconnected
     if (entry.transportIds.size === 0) {
       lobby.delete(info.userId);
-      logger.info('Participant left lobby', { extra: { lobbyId: info.lobbyId, userId: info.userId } });
-      this.sseService.broadcastPeerLeft(info.lobbyId, info.userId);
+      logger.info('Participant left lobby (last transport closed)', { extra: { lobbyId: info.lobbyId, userId: info.userId } });
+      this.sseService.broadcastPeerLeft(info.lobbyId, info.userId, info.userId);
     }
   }
 
@@ -77,5 +113,11 @@ export class PresenceService {
   getParticipants(lobbyId: string): string[] {
     const lobby = this.lobbyParticipants.get(lobbyId);
     return lobby ? Array.from(lobby.keys()) : [];
+  }
+
+  snapshotForLobby(lobbyId: string): Array<{ userId: string; displayName?: string }> {
+    const lobby = this.lobbyParticipants.get(lobbyId);
+    if (!lobby) return [];
+    return Array.from(lobby.values()).map(e => ({ userId: e.userId, displayName: e.displayName }));
   }
 }

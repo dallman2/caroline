@@ -5,7 +5,9 @@ import { applyToolCall } from '@caroline/shared/node';
 import type { ToolCallArgs } from '@caroline/shared/node';
 import type { LobbyDoc } from '@caroline/shared';
 import { AutomergeService } from './automerge.service';
+import type { PresenceService } from './presence.service';
 import { validateBridgeState } from '@caroline/shared';
+import { sseBroadcastLatencyMs } from '../metrics';
 
 interface SSEClient {
   res: Response;
@@ -30,9 +32,15 @@ export class SyncService {
   // Per-lobby async lock to serialize concurrent doc mutations (distiller + client sync)
   private lobbyLocks: Map<string, Promise<void>> = new Map();
 
+  private presenceService?: PresenceService;
+
   constructor(private automergeService: AutomergeService) {
     // Periodically persist dirty docs to PostgreSQL
     this.persistInterval = setInterval(() => this.persistDirtyDocs(), 30000);
+  }
+
+  setPresenceService(ps: PresenceService) {
+    this.presenceService = ps;
   }
 
   /**
@@ -86,15 +94,24 @@ export class SyncService {
     this.clients.add(client);
     logger.info('SSE client connected', { userId, lobbyId });
 
+    // SSE-lifetime presence registration — fires peer-joined to other clients
+    // excluding the originator (defense in depth: paired with web-side self-guard)
+    if (this.presenceService) {
+      this.presenceService.registerClient(userId, lobbyId);
+    }
+
     return client;
   }
 
   removeClient(client: SSEClient) {
     this.clients.delete(client);
-    logger.info('SSE client disconnected', { 
-      userId: client.userId, 
-      lobbyId: client.lobbyId 
+    logger.info('SSE client disconnected', {
+      userId: client.userId,
+      lobbyId: client.lobbyId
     });
+    if (this.presenceService) {
+      this.presenceService.removeClient(client.userId, client.lobbyId);
+    }
   }
 
   /**
@@ -287,6 +304,7 @@ export class SyncService {
   }
 
   broadcastEvent(lobbyId: string, event: string, data: unknown, excludeUserId?: string) {
+    const startTime = Date.now();
     let sent = 0;
     let failed = 0;
     for (const client of this.clients) {
@@ -307,8 +325,10 @@ export class SyncService {
         this.removeClient(client);
       }
     }
+    const latency = Date.now() - startTime;
+    sseBroadcastLatencyMs.observe({ event }, latency);
     if (sent > 0 || failed > 0) {
-      logger.debug('Named event broadcast complete', { lobbyId, event, sent, failed });
+      logger.debug('Named event broadcast complete', { lobbyId, event, sent, failed, latencyMs: latency });
     }
   }
 
@@ -316,12 +336,12 @@ export class SyncService {
     this.broadcastEvent(lobbyId, 'utterance', utterance);
   }
 
-  broadcastPeerJoined(lobbyId: string, userId: string, displayName?: string) {
-    this.broadcastEvent(lobbyId, 'peer-joined', { userId, displayName });
+  broadcastPeerJoined(lobbyId: string, userId: string, displayName?: string, excludeUserId?: string) {
+    this.broadcastEvent(lobbyId, 'peer-joined', { userId, displayName }, excludeUserId);
   }
 
-  broadcastPeerLeft(lobbyId: string, userId: string) {
-    this.broadcastEvent(lobbyId, 'peer-left', { userId });
+  broadcastPeerLeft(lobbyId: string, userId: string, excludeUserId?: string) {
+    this.broadcastEvent(lobbyId, 'peer-left', { userId }, excludeUserId);
   }
 
   broadcastPeerProducer(lobbyId: string, producerId: string, kind: string, userId: string, excludeUserId?: string) {
@@ -330,6 +350,10 @@ export class SyncService {
 
   broadcastPeerProducerClosed(lobbyId: string, producerId: string, userId: string) {
     this.broadcastEvent(lobbyId, 'peer-producer-closed', { producerId, userId });
+  }
+
+  broadcastPresenceSnapshot(lobbyId: string, participants: Array<{ userId: string; displayName?: string }>) {
+    this.broadcastEvent(lobbyId, 'presence-snapshot', { participants });
   }
 
   broadcastWebrtcRenegotiate(lobbyId: string, correlation_id: string) {

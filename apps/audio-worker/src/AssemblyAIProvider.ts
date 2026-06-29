@@ -13,6 +13,7 @@ export interface TranscriptionUtterance {
   lobbyId: string;
   timestamp: number;
   isFinal: boolean;
+  utteranceId?: string;
   error?: string;
 }
 
@@ -83,7 +84,8 @@ export class AssemblyAIProvider {
           speaker: participantId,
           lobbyId,
           timestamp: Date.now(),
-          isFinal: true
+          isFinal: true,
+          utteranceId: `${participantId}:${Date.now()}`,
         }];
       } catch (error) {
         transcriptionErrors.inc({ type: 'batch_transcribe' });
@@ -115,6 +117,7 @@ export class AssemblyAIProvider {
           timestamp: Date.now(),
           isFinal: false,
           error: message,
+          utteranceId: `${participantId}:${Date.now()}`,
         }];
       }
     }

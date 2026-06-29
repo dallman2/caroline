@@ -25,12 +25,12 @@ export class SseService {
     this.syncService.broadcastUtterance(lobbyId, utterance);
   }
 
-  broadcastPeerJoined(lobbyId: string, userId: string, displayName?: string) {
-    this.syncService.broadcastPeerJoined(lobbyId, userId, displayName);
+  broadcastPeerJoined(lobbyId: string, userId: string, displayName?: string, excludeUserId?: string) {
+    this.syncService.broadcastPeerJoined(lobbyId, userId, displayName, excludeUserId);
   }
 
-  broadcastPeerLeft(lobbyId: string, userId: string) {
-    this.syncService.broadcastPeerLeft(lobbyId, userId);
+  broadcastPeerLeft(lobbyId: string, userId: string, excludeUserId?: string) {
+    this.syncService.broadcastPeerLeft(lobbyId, userId, excludeUserId);
   }
 
   broadcastPeerProducer(lobbyId: string, producerId: string, kind: string, userId: string, excludeUserId?: string) {
@@ -43,5 +43,9 @@ export class SseService {
 
   broadcastWebrtcRenegotiate(lobbyId: string, correlation_id: string) {
     this.syncService.broadcastWebrtcRenegotiate(lobbyId, correlation_id);
+  }
+
+  broadcastPresenceSnapshot(lobbyId: string, participants: Array<{ userId: string; displayName?: string }>) {
+    this.syncService.broadcastPresenceSnapshot(lobbyId, participants);
   }
 }

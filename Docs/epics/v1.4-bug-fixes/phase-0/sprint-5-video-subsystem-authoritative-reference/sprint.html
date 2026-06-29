@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 5: Video Subsystem Authoritative Reference & Real-Seam Uplift — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="5" data-status="completed">
+
+<header>
+  <h1>Sprint 5: Video Subsystem Authoritative Reference &amp; Real-Seam Uplift</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 5</span>
+    <span>Depends on: Sprint 4 (End-Poem Stress Test Brittle-Fix)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Stop the video subsystem from being a recurring source of trust-destroying breakage by (1) closing three verified infra/test defects discovered during a four-way plan synthesis, (2) uplifting the highest-signal video seam test from a mocked mediasoup shim to a real mediasoup worker + <code>werift</code>-driven DTLS/SRTP path, and (3) publishing one authoritative reference document under <code>Docs/references/</code> that maps every service boundary, network boundary, compute step, and application-level sync concern in the video subsystem — grounded in concrete file:line references. After this sprint, "is the video subsystem tested?" is a question answered by reading one page, not by archaeology.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <h3>Origin — four-way differential plan synthesis</h3>
+  <p>This sprint is the output of a differential plan refinement workflow: four planning agents (DeepSeek V4 Pro, Kimi K2.7, Nemotron 3 Ultra, GLM 5.2) independently investigated the Caroline video subsystem and produced independent plans. A synthesis agent then reconciled them against actual source. Three real defects surfaced — each verified by reading source, not assumed. The user — "tired of this thing being broken" — locked four decisions that define the sprint scope.</p>
+
+  <h3>Verified defect #1 — Docker RTC port range under-published</h3>
+  <p><code>apps/backend/src/services/mediasoup-supervisor.ts:35-36</code> allocates the mediasoup worker RTC port range <code>40000-40100</code> (hardcoded, <strong>not</strong> env-driven — that hardness is intentional and stays). But <code>docker-compose.yml:37-38</code> publishes only <code>40000-40050</code> UDP+TCP. The supervisor can allocate any port in 40051-40100 — and when it does under load (more than ~25 transports), mediasoup returns a binding error silently. <strong>This is a verified silent failure mode in containerized deployment.</strong> Fix: widen the Docker <code>ports:</code> block to <code>40000-40100</code> to match the supervisor. <strong>Confirmed decision:</strong> do NOT add <code>MEDIASOUP_RTC_MIN_PORT</code>/<code>MAX</code> env vars — adding config surface for a one-line mismatch is anti-utilitarian.</p>
+
+  <h3>Verified defect #2 — <code>webrtc.service.test.ts</code> mocks mediasoup but lacks the <code>@low-signal</code> marker</h3>
+  <p><code>apps/backend/src/services/webrtc.service.test.ts:6-13</code> calls <code>vi.mock('mediasoup', ...)</code>, replacing <code>createWorker</code> with a <code>vi.fn()</code> that returns a mock router with a mock <code>createWebRtcTransport</code>. The test then asserts state-management behavior of <code>WebRtcService</code> against these stubs. <strong>This is low-signal by definition</strong> — the AGENTS.md mandate (Low-Signal Marker section) requires every mocked-boundary test to carry <code>// @low-signal: mocks &lt;boundary&gt;</code> as its first line and to be listed in <code>apps/backend/src/e2e/SEAMS.md</code>'s low-signal registry table. <strong>This file has neither.</strong> Worse, it gives false confidence: the <code>kind:'video'</code> producer path at <code>webrtc.service.test.ts:106-110</code> "passes" without ever exercising a real mediasoup Router's VP8 codec negotiation, a real <code>WebRtcTransport</code>'s lifecycle, or a real <code>Producer</code>'s event emission. <strong>Confirmed decision:</strong> <em>uplift</em> this test to real mediasoup (Q3 answer). The uplift is cheap — <code>WebRtcTransport.produce()</code> works <em>pre-DTLS</em> in mediasoup (the <code>Producer</code> object exists, has <code>.id</code> / <code>.appData</code> / <code>.kind</code> / <code>.close()</code> / <code>on(...)</code>, and fires its lifecycle events, all without a real DTLS handshake). No new dependency required.</p>
+
+  <h3>Verified defect #3 — SEAMS.md Seam 9 (<em>Web → MediaService Video Consume</em>) status is overstated</h3>
+  <p><code>apps/backend/src/e2e/SEAMS.md:97-106</code> marks Seam 9 as <strong>✅ Covered</strong>, citing <code>apps/web/src/hooks/useTranscription-transcript.test.ts</code> as the covering test. But <strong>SEAMS.md's own low-signal registry table at L136 lists that exact test as low-signal</strong> ("utterance handler never invoked; merge logic completely unexercised"). The SEAMS.md entry itself hedges: "video consume path exercised in real-deployment integration." There is <strong>no real-seam contract test anywhere in the repo that exercises a video producer → backend consumer → mediasoup-client consume path end-to-end</strong>. The only real-seam mediasoup test is <code>seam-rtp-relay.test.ts</code>, and it is audio-only (Opus over <code>PlainTransport</code> — which is also what production audio uses via <code>transcription.service.ts</code>). <strong>Confirmed decision (Q2):</strong> write the new real-seam video test at <strong>werift fidelity</strong> — werift is a pure-JS WebRTC implementation that performs a real DTLS/SRTP handshake against mediasoup <code>WebRtcTransport</code>s, exactly matching the production video transport path. <strong>The user explicitly chose werift over the cheaper VP8-on-PlainTransport option</strong> because PlainTransport-only would repeat the same false-confidence pattern that made Seam 9's ✅ overstated in the first place. <strong>Confirmed decision (Q2b):</strong> SEAMS.md Seam 9's <code>covering test</code> field post-uplift will explicitly mention werift fidelity so future auditors understand the media plane was actually exercised.</p>
+
+  <h3>Verified — what is NOT broken (do not touch)</h3>
+  <ul>
+    <li><strong>Distiller never touches video</strong> — grep on <code>apps/backend/src/services/distiller-worker.service.ts</code> for <code>video</code> / <code>VP8</code> returns zero hits. No code change.</li>
+    <li><strong>No <code>getDisplayMedia</code> / screen-share</strong> — grep across <code>apps/</code>, <code>packages/</code> returns zero hits. Out of scope, document as "not implemented." Do not add.</li>
+    <li><strong>No STUN/TURN configured anywhere</strong> — grep for <code>iceServers</code> / <code>stun:</code> / <code>turn:</code> across <code>apps/</code>, <code>packages/</code>, <code>.env.example</code>, <code>docker-compose*.yml</code> returns zero hits. The bundle artifact <code>apps/web/dist/assets/index-CX2YDiSF.js</code> shows mediasoup-client initialized with <code>iceServers: []</code> at runtime — corroborating. <strong>Confirmed decision (Q4): LAN-only is a known limitation. STUN/TURN introduction is deferred to the v2.0-multimodal-agents epic.</strong> The reference doc must state this explicitly as a known limitation with a forward link to <code>v2.0-multimodal-agents/</code>.</li>
+    <li><strong>Audio path is fully distinct from video transport</strong> — production audio uses <code>PlainTransport</code> + UDP relay to audio-worker (<code>transcription.service.ts</code>); production video uses <code>WebRtcTransport</code> + mediasoup-client in the browser. They share <em>mediasoup Worker infrastructure</em> but not transport code paths. The diagram must show these as two distinct arrows.</li>
+    <li><strong><code>AudioDeviceContext</code> covers video despite its name</strong> — <code>apps/web/src/contexts/AudioDeviceContext.tsx:24-68</code> enumerates <code>videoinput</code> devices and persists <code>selectedVideoDeviceId</code>. Cosmetic rename is scope creep — the doc clarifies the misleading name in one line; no code change.</li>
+    <li><strong>Bitrate asymmetry is not a bug</strong> — router declares <code>x-google-start-bitrate:1000</code> at <code>webrtc.service.ts:82-85</code> (router capability hint); producer sets <code>videoGoogleStartBitrate:300</code> at <code>MediaService.ts:706</code> (libwebrtc encoder start). These are different control planes. Document, do not "fix."</li>
+  </ul>
+
+  <h3>K8s drift (verified, explicitly out of scope for code edits this sprint)</h3>
+  <p><code>k8s/backend/deployment.yaml:18-19,34-36</code> exposes <code>containerPort: 3000</code> and <code>NodePort: 30000</code> — stale vs AGENTS.md port standard of <strong>4050</strong>. <strong>Zero RTC ports are published</strong> in the k8s manifest. K8s is not on the active deploy path today. <strong>Confirmed decision: spawn a separate k8s-infra-sync agent task to audit full parity (ports, env, service exposure) and report — do NOT edit <code>k8s/</code> manifests in this sprint.</strong> The audit report is pasted into the reference doc's Network Boundaries section as a "k8s drift callout," and triage items are opened in <code>Docs/epics/v1.5-architecture-consolidation/.../epic-backlog.html</code> per the AGENTS.md maintenance convention.</p>
+
+  <h3>Known design issue — five-derivation participant/video state divergence (explicitly deferred)</h3>
+  <p>The synthesis surfaced that participant/video state is derived in <strong>five</strong> places, not three:</p>
+  <ol>
+    <li><code>PresenceService.producerOwners</code> — backend authoritative for SSE broadcast (<code>apps/backend/src/services/presence.service.ts:19</code>).</li>
+    <li><code>MediaService.remoteParticipantMap</code> — web service layer (<code>apps/web/src/services/MediaService.ts:58,154,402,456,521,814,854</code>).</li>
+    <li><code>useTranscription</code> hook state <code>remoteParticipants</code> (<code>apps/web/src/hooks/useTranscription.ts:28</code>).</li>
+    <li><code>LobbyView.participants[]</code> array re-derived from the hook state (<code>apps/web/src/views/LobbyView.tsx:107-143</code>).</li>
+    <li><code>videoState</code> WebMCP callback re-iterates <code>remoteParticipants</code> yet again (<code>apps/web/src/views/LobbyView.tsx:191-197</code>).</li>
+  </ol>
+  <p>Today this is mitigated by self-guards (<code>MediaService.ts:135</code>, <code>webrtc.routes.ts:133-150</code>) and the <code>LobbyView-dedup.test.tsx</code> regression test. <strong>Per the user's principle — "this application's value and novelty is the UX, not the way we build it; think 'how do I make this easy for myself in the future' rather than 'how do I solve this as lazily as possible right now'" — the utilitarian fix is a contained refactor: <code>MediaService</code> emits a single typed <code>ParticipantView[]</code> and owns all self-filtering; <code>useTranscription</code> just holds that array as state; <code>LobbyView</code> renders it without re-deriving; <code>videoState</code> becomes a MediaService selector.</strong> <strong>Confirmed decision (Q7 sequencing): publish the reference doc FIRST describing the current divergent state + the divergence as a documented known design issue with a follow-up sprint scheduled; THEN run the consolidation sprint separately.</strong> The follow-up consolidation sprint is opened as a brief at the end of this sprint (Task 5.4) but executed separately — <strong>NOT in this sprint</strong>.</p>
+
+  <h3>Locked user decisions (verbatim from plan-mode conversation)</h3>
+  <ol>
+    <li><strong>Q1 docker ports:</strong> widen <code>docker-compose.yml</code> to <code>40000-40100</code>. Do NOT add env config surface to <code>mediasoup-supervisor.ts</code> or <code>.env.example</code>.</li>
+    <li><strong>Q2 new video test fidelity:</strong> werift tier. Exercises the actual production <code>WebRtcTransport</code> DTLS/SRTP seam with real VP8.</li>
+    <li><strong>Q3 uplift <code>webrtc.service.test.ts</code>:</strong> yes, to real mediasoup worker. Drop <code>vi.mock('mediasoup')</code>. Real <code>Producer</code> events work pre-DTLS so no new deps.</li>
+    <li><strong>Q4 STUN/TURN:</strong> LAN-only is a known limitation; deferred to the <strong>v2.0-multimodal-agents</strong> epic. Document explicitly.</li>
+    <li><strong>Q7 presence divergence:</strong> doc first (this sprint), consolidation sprint second (follow-up, NOT this sprint).</li>
+    <li><strong>k8s:</strong> dispatch k8s-infra-sync agent (audit only, no k8s edits this sprint).</li>
+    <li><strong>SEAMS.md Seam 9 characterization:</strong> post-D3 the <code>covering test</code> field must explicitly mention werift fidelity.</li>
+  </ol>
+
+  <h3>Dubious assumptions rejected (do not act on)</h3>
+  <ul>
+    <li>"Router <code>x-google-start-bitrate:1000</code> conflicts with producer <code>videoGoogleStartBitrate:300</code>" — <strong>FALSE.</strong> Different control planes (router media-codec capability vs libwebrtc encoder start bitrate). The router parameter may even be ignored by mediasoup for VP8. Document as an asymmetry, not a bug. Plan synthesis flagged this; verified at <code>webrtc.service.ts:83</code> and <code>MediaService.ts:706</code>.</li>
+    <li>"<code>mediasoup-supervision.test.ts</code> is real-seam because it lives in <code>e2e/</code>" — <strong>FALSE.</strong> Verified: <code>vi.mock('mediasoup', ...)</code> at L30-55. It is mocked. One synthesis plan incorrectly called it real-seam; rejected.</li>
+    <li>"Docker publishes <code>40000-40100</code>" — <strong>FALSE.</strong> Verified at <code>docker-compose.yml:37-38</code>: only <code>40000-40050</code> is published. One synthesis plan got this wrong; rejected.</li>
+    <li>"The audio-worker shares video transport infra" — <strong>MISLEADING.</strong> They share the mediasoup <em>Worker</em> process but the audio path uses <code>PlainTransport</code>+UDP and the video path uses <code>WebRtcTransport</code>. Distinct arrows on the diagram.</li>
+    <li>"<code>validator.ts</code> includes a <code>'video'</code> shape type so canvas-embedded video is supported" — <strong>MISLEADING.</strong> Verified at <code>packages/shared/src/canvas/validator.ts:17-20</code>: the <code>'video'</code> slot exists in <code>VALID_TYPES</code> but <strong>no production code creates a video shape</strong>. Document as "permitted by validator, not yet produced." Do not implement.</li>
+  </ul>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Widen <code>docker-compose.yml</code> RTC ports from <code>40000-40050</code> to <code>40000-40100</code> (UDP+TCP) — one-line edit per side.</li>
+      <li>Uplift <code>apps/backend/src/services/webrtc.service.test.ts</code> from mocked mediasoup to real mediasoup worker (pre-DTLS producer lifecycle); add <code>// @low-signal: mocks mediasoup</code> marker as the file's first line ONLY if any mocked-must-stay portion remains after uplift — otherwise no marker (test becomes real-seam).</li>
+      <li>Add <code>// @low-signal: mocks mediasoup</code> as the first line of <code>apps/backend/src/e2e/mediasoup-supervision.test.ts</code> (compliance fix — it really does mock despite living in <code>e2e/</code>).</li>
+      <li>Add a new row to the SEAMS.md low-signal registry table for <code>mediasoup-supervision.test.ts</code>.</li>
+      <li>Add <code>werift</code> as a backend devDependency in <code>apps/backend/package.json</code>.</li>
+      <li>Create <code>apps/backend/src/e2e/seam-web-mediasoup-video.test.ts</code> — real-seam contract test exercising the actual <code>WebRtcService.createTransport</code> → real <code>WebRtcTransport</code> → werift DTLS/SRTP handshake → <code>WebRtcService.produce</code> → <code>WebRtcService.consume</code> → real VP8 RTP decoded by werift receiver path.</li>
+      <li>Update <code>apps/backend/src/e2e/SEAMS.md</code> Seam 9 entry: flip <code>covering test</code> citation to <code>seam-web-mediasoup-video.test.ts</code> with an explicit werift-fidelity note. Drop the "exercised in real-deployment integration" hedge.</li>
+      <li>Dispatch the <code>k8s-infra-sync</code> agent (per AGENTS.md agent registry) to audit parity between <code>k8s/backend/deployment.yaml</code>, <code>docker-compose.yml</code>, <code>.env.example</code>, and AGENTS.md port standard. Report-only — no k8s edits this sprint.</li>
+      <li>Paste the k8s-infra-sync agent's report into the reference doc's Network Boundaries section as a "k8s drift callout."</li>
+      <li>Author <code>Docs/references/video-subsystem.html</code> as a standalone reference doc using <code>Docs/templates/reference.html</code>; includes four diagram panels (Service Boundaries, Network Boundaries, Compute Steps, Application-Level Sync) and five prose sections including the authoritative Testing Coverage Matrix.</li>
+      <li>Populate the doc's <code>data-files</code> attributes via <code>Docs/scripts/populate-data-files.mjs</code>; validate via <code>Docs/scripts/validate-docs.mjs</code>; regenerate navigation via <code>Docs/scripts/generate-index.mjs</code>; verify zero drift via <code>Docs/scripts/check-doc-drift.mjs</code>.</li>
+      <li>Open a follow-up sprint brief (<strong>not executed this sprint</strong>) for the MediaService participant-view consolidation (closes the 5-derivation divergence): scheduled under <code>v1.4-bug-fixes/phase-0/sprint-6-...</code> per the docs-manager scaffolding convention.</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>No env config surface for mediasoup RTC port range</strong> — <code>mediasoup-supervisor.ts:35-36</code> stays hardcoded. Adding <code>MEDIASOUP_RTC_MIN_PORT</code>/<code>MAX</code> env vars is anti-utilitarian for a one-line mismatch.</li>
+      <li><strong>No STUN/TURN introduction</strong> — deferred to <code>v2.0-multimodal-agents</code> epic. LAN-only limitation is documented, not fixed.</li>
+      <li><strong>No k8s manifest edits</strong> — audit only this sprint. K8s deployment is not on the active deploy path; touching it now is scope creep.</li>
+      <li><strong>No MediaService/useTranscription/LobbyView refactor</strong> — the participant-view consolidation is opened as a follow-up sprint brief at the end of this sprint; NOT executed here. The reference doc describes the current divergent state with the divergence flagged as a known design issue pointing at the follow-up sprint.</li>
+      <li><strong>No screen-share / <code>getDisplayMedia</code> implementation</strong> — absent today, out of scope. Documented as "not implemented."</li>
+      <li><strong>No change to the distiller</strong> — verified to never touch video. No code change.</li>
+      <li><strong>No <code>AudioDeviceContext</code> rename</strong> — works correctly despite the misleading name; cosmetic rename is scope creep. Doc clarifies in one line.</li>
+      <li><strong>No Playwright/headless-browser E2E suite for video</strong> — werift tier is sufficient for the seam contract; a browser-level E2E is a separate suite decision deferred to a future sprint if the werift tier proves insufficient.</li>
+      <li><strong>No <code>'video'</code> tldraw shape implementation</strong> — validator permits it, no production code creates it. Documented as "permitted by validator, not yet produced."</li>
+      <li><strong>No bitrate normalization</strong> — router <code>x-google-start-bitrate:1000</code> vs producer <code>videoGoogleStartBitrate:300</code> asymmetry is documented as intentional, not "fixed."</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Infrastructure Port Parity</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Widen docker-compose.yml RTC port range to 40000-40100 UDP+TCP</strong>
+        <data data-files="docker-compose.yml"></data>
+        <p>Edit <code>docker-compose.yml</code> lines 37-38 in the <code>backend</code> service's <code>ports:</code> block. Change from:</p>
+        <pre>- "40000-40050:40000-40050/udp"
+- "40000-40050:40000-40050/tcp"</pre>
+        <p>to:</p>
+        <pre>- "40000-40100:40000-40100/udp"
+- "40000-40100:40000-40100/tcp"</pre>
+        <p><strong>Do NOT touch <code>apps/backend/src/services/mediasoup-supervisor.ts:35-36</code></strong> — the supervisor's <code>rtcMinPort: 40000, rtcMaxPort: 40100</code> are the source of truth and stay hardcoded. The Docker config now matches.</p>
+        <p><strong>Do NOT add <code>MEDIASOUP_RTC_MIN_PORT</code> or <code>MEDIASOUP_RTC_MAX_PORT</code> env vars</strong> anywhere — confirmed user decision. Adding config surface for a one-line mismatch is anti-utilitarian ("how do I make this easy for myself in the future" does not mean "add a knob for every constant").</p>
+        <p><strong>Optional one-line comment</strong> in <code>.env.example</code> near the existing <code>MEDIASOUP_LISTEN_IP</code> / <code>MEDIASOUP_ANNOUNCED_IP</code> block: <code># Note: mediasoup RTC port range is hardcoded 40000-40100 in mediasoup-supervisor.ts; docker-compose.yml publishes the full range.</code> — this prevents future drift. Apply judgment; if it adds noise, skip.</p>
+        <p><strong>Verification:</strong> <code>docker compose -f docker-compose.yml config</code> parses cleanly and the <code>backend</code> service's port list includes <code>40000-40100</code> for both protocols. No format/whitespace errors.</p>
+        <p><strong>Why:</strong> The supervisor currently allocates any port in <code>40051-40100</code> silently — when containerized, those ports are unreachable and mediasoup returns a binding error that surfaces only as remote video failing to connect. Widening Docker to match the supervisor closes a verified silent failure mode that has likely caused real "video broken" incidents under multi-participant load.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Test Uplift — webrtc.service.test.ts to real mediasoup</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Rewrite webrtc.service.test.ts against a real mediasoup worker</strong>
+        <data data-files="apps/backend/src/services/webrtc.service.test.ts"></data>
+        <p><strong>Current state (verified by read):</strong> <code>apps/backend/src/services/webrtc.service.test.ts:6-13</code> calls <code>vi.mock('mediasoup', () =&gt; ({ createWorker, types: {} }))</code> with a mock <code>createWorker</code> returning a mock worker with a mock <code>createRouter</code> returning a mock <code>router</code> with a mock <code>createWebRtcTransport</code>. <code>createMockTransport</code> (L17-37) and <code>createMockProducer</code> (L39-52) build stubs. The tests cover <code>getProducersForLobby</code>, <code>getProducer</code>, <code>createTransport</code> appData + <code>transportcreated</code> event, <code>transportclosed</code> event, <code>newproducer</code>/<code>producerclosed</code> events, and <code>consume</code> not-found errors — including the <code>kind:'video'</code> producer path at L106-110 — all against stubs. No <code>vi.mock('mediasoup')</code> low-signal marker at the file head; the file is also absent from the SEAMS.md low-signal registry table. False confidence.</p>
+        <p><strong>Rewrite plan:</strong></p>
+        <ol type="I">
+          <li><strong>Delete</strong> L6-13 (<code>vi.mock('mediasoup', ...)</code>) and L15 (<code>const mockMediasoup = ...</code> indirection). Delete <code>createMockTransport</code> and <code>createMockProducer</code> in full — they will not be needed.</li>
+          <li><strong>Adopt the skip-if-unavailable pattern</strong> verbatim from <code>apps/backend/src/e2e/seam-rtp-relay.test.ts:30-44</code>: a <code>beforeAll</code> that attempts <code>mediasoup.createWorker(...)</code>, sets <code>mediasoupAvailable = true</code> on success, logs a skip warning on failure. Every test begins with <code>if (!mediasoupAvailable) return;</code>. This keeps the suite green in CI environments where mediasoup native build deps (python3/make/g++) are missing, per AGENTS.md.</li>
+          <li><strong>Worker port range</strong>: use <code>rtcMinPort: 40220, rtcMaxPort: 40222</code> — deliberately non-conflicting with <code>seam-rtp-relay.test.ts</code>'s 40200-40210 and the new Task 3.1 video test's 40300-40310. Two usable ports per worker is enough for the router + two transports.</li>
+          <li><strong>Rewrite <code>beforeEach</code> (current L58-85)</strong>: replace the mock worker + mock router construction with a real <code>mediasoup.createWorker({ logLevel: 'warn', rtcMinPort: 40220, rtcMaxPort: 40222 })</code>; build a real router via <code>worker.createRouter({ mediaCodecs: [{ kind:'audio', mimeType:'audio/opus', clockRate:48000, channels:2 }, { kind:'video', mimeType:'video/VP8', clockRate:90000, parameters: { 'x-google-start-bitrate': 1000 } }] })</code> — mirroring <code>webrtc.service.ts:78-86</code>. Pass the real worker to <code>new MediasoupSupervisor()</code> via the existing <code>supervisor.init()</code> pattern (current L82-84) — verify the supervisor accepts an externally-init'd worker or expose the worker via its API; if not, adopt the production-aligned <code>supervisor.init()</code> path and let it create the worker. <strong>Either path is acceptable</strong>; pick whichever requires fewer changes to <code>MediasoupSupervisor</code> (do not refactor the supervisor — out of scope).</li>
+          <li><strong>For each test</strong>: the real <code>WebRtcTransport</code> returned by <code>service.createTransport(...)</code> exposes <code>.id</code>, <code>.appData</code> (with <code>userId</code>/<code>lobbyId</code> set by <code>webrtc.service.ts</code>), <code>.close()</code>, <code>.on(...)</code>, <code>.produce(...)</code>, <code>.consume(...)</code>, <code>.connect(...)</code>. <strong>Real <code>transport.produce({ kind, rtpParameters, appData })</code> works pre-DTLS</strong> — mediasoup creates the <code>Producer</code> object and queues it; the <code>Producer</code> has <code>.id</code>, <code>.kind</code>, <code>.appData</code>, <code>.paused</code>, <code>.rtpParameters.codecs[].mimeType</code>, <code>.close()</code>, <code>.on(...)</code>, <code>.resume()</code>, <code>.pause()</code>. Construct <code>rtpParameters</code> for the producer call: for <code>kind:'audio'</code> use an Opus codec ({ mimeType:'audio/opus', clockRate:48000, channels:2, payloadType:111 }); for <code>kind:'video'</code> use VP8 ({ mimeType:'video/VP8', clockRate:90000, payloadType:101 }) with <code>encodings: [{ ssrc: &lt;random&gt; }]</code>. <strong>Do NOT call <code>transport.connect({ dtlsParameters })</code></strong> — connecting requires real DTLS parameters from a peer; we are exercising service-layer state management, not the media plane. mediasoup tolerates <code>produce()</code>/<code>consume()</code> pre-<code>connect()</code>.</li>
+          <li><strong>Rewrite the produce-kind-video test at current L106-110</strong>: after <code>await service.produce('lobby-2', t2.id, 'video', &lt;VP8 rtpParameters&gt;, { userId:'user-b' })</code>, assert that <code>service.getProducersForLobby('lobby-2')[0].kind === 'video'</code> <em>and</em> that the real producer's <code>.rtpParameters.codecs[0].mimeType === 'video/VP8'</code> — this proves router-to-producer codec negotiation end-to-end (the prior mock test could only assert <code>.kind</code>).</li>
+          <li><strong>Rewrite the producerclosed test at L204-231</strong>: drop the awkward <code>@close</code> sentinel pattern (L27-34 in the mock transport). With a real <code>Producer</code>, <code>.close()</code> mediasoup emits its actual <code>producerclosed</code> event. Call <code>produced.close()</code> directly and assert <code>producerclosed</code> fires with <code>{ producerId, lobbyId, kind }</code>.</li>
+          <li><strong>Rewrite the consume tests at L234-264</strong>: real <code>transport.consume({ producerId, rtpCapabilities })</code> with a real router can consume a real producer — assert <code>consumer.id</code>, <code>consumer.kind</code>, <code>consumer.producerId</code>. For "transport not found" / "producer not found" error paths, real mediasoup throws real errors — assert via the natural error message strings (mediasoup's messages are stable; if a message format drifts, prefer matching on a substring or use <code>toThrow()</code> with no argument).</li>
+          <li><strong>Cleanup</strong>: in a <code>afterEach</code> (or per-test <code>finally</code>), close all transports, producers, consumers created, then <code>await worker.close()</code>. Match the <code>try { ... } finally { await worker.close() }</code> structure at <code>seam-rtp-relay.test.ts:55-185</code>.</li>
+        </ol>
+        <p><strong>Tag the file as <code>@low-signal</code> ONLY IF any mocked-must-stay portion remains.</strong> Goal: zero mocks, file becomes REAL-SEAM. If <code>WebRtcService</code>'s <code>SseService</code>/presence wiring still needs a mock to avoid pulling the whole SSE stack, the test stays at the service unit-test level (real mediasoup alone is the upgrade) — in that case add <code>// @low-signal: mocks SseService presence wiring</code> as line 1 with the precise boundary named. <strong>Do NOT</strong> add <code>mocks mediasoup</code> — that boundary is no longer mocked after this task.</p>
+        <p><strong>Verification:</strong> <code>pnpm --filter @caroline/backend test --run webrtc.service.test.ts</code> passes locally with mediasoup available; CI environments without mediasoup native deps skip cleanly. <code>pnpm typecheck</code> green (real mediasoup types may be stricter than the mocks — adapt signatures, do not <code>as any</code>).</p>
+        <p><strong>Why:</strong> Removes false confidence — today the test "covers" the <code>kind:'video'</code> path without ever touching a real mediasoup Router. After uplift, the same test exercises real codec negotiation, real event emission, real close semantics. The rerun-the-test-with-real-mediasoup signal is the entire reason the user is tired of breakage.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add @low-signal marker + SEAMS.md registry row for mediasoup-supervision.test.ts</strong>
+        <data data-files="apps/backend/src/e2e/mediasoup-supervision.test.ts, apps/backend/src/e2e/SEAMS.md"></data>
+        <p><strong>Compliance fix only — no logic change.</strong> <code>apps/backend/src/e2e/mediasoup-supervision.test.ts</code> calls <code>vi.mock('mediasoup', ...)</code> at L30-55 (verified) — it tests supervisor restart/renegotiate logic against a mocked mediasoup worker. This is a legitimate low-signal choice (the worker lifecycle is exercised by <code>seam-rtp-relay.test.ts</code>'s real worker spawn; the supervisor logic is independent enough to unit-test). <strong>But it lives in <code>e2e/</code> and has zero low-signal marker and zero SEAMS.md registry row</strong> — that violates AGENTS.md.</p>
+        <ol type="I">
+          <li><strong>Add line 1</strong> to <code>apps/backend/src/e2e/mediasoup-supervision.test.ts: <code>// @low-signal: mocks mediasoup (worker lifecycle logic only; real worker exercised in seam-rtp-relay.test.ts)</code>. Do not modify any other line in the file.</code></li>
+          <li><strong>Add a new row to <code>apps/backend/src/e2e/SEAMS.md</code>'s low-signal registry table</strong> (the table starting at L125-136). New row: <code>| apps/backend/src/e2e/mediasoup-supervision.test.ts | mediasoup worker lifecycle | vi.mock('mediasoup') at L30-55 — worker restart/renegotiate logic isolated; real worker spawn exercised by seam-rtp-relay.test.ts |</code>. Match the table column order exactly (File | Seam Mocked | Reason).</li>
+          <li><strong>Do NOT touch the rest of SEAMS.md</strong> in this task — the Seam 9 update happens in Task 3.3.</li>
+        </ol>
+        <p><strong>Verification:</strong> <code>head -1 apps/backend/src/e2e/mediasoup-supervision.test.ts</code> shows the marker; <code>grep mediasoup-supervision.test.ts apps/backend/src/e2e/SEAMS.md</code> returns one match. <code>pnpm --filter @caroline/backend test --run mediasoup-supervision.test.ts</code> still passes (a comment line cannot break anything).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. New Real-Seam Video Contract Test (werift tier)</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Add werift as backend devDependency</strong>
+        <data data-files="apps/backend/package.json"></data>
+        <p>Add <code>"werift": "&lt;latest stable at execution time&gt;"</code> to <code>apps/backend/package.json</code>'s <code>devDependencies</code> object. Run <code>pnpm install</code> to update the lockfile. <strong>werift is dev-only</strong> — the test is a seam contract test, not a runtime dependency. Do NOT add it to <code>dependencies</code> (it would bloat the production bundle). Confirm <code>apps/backend/tsup.config.ts</code>'s externals list does not need an entry — devDeps are not bundled. <strong>Verify</strong> werift is pure-JS (no native build deps) — if a transitive dep requires native compilation (it does NOT today, but re-verify), document it in the sprint retro notes.</p>
+        <p><strong>Why werift:</strong> pure-JavaScript WebRTC implementation that performs a real DTLS/SRTP handshake against a mediasoup <code>WebRtcTransport</code>. The user explicitly chose this over the cheaper VP8-on-PlainTransport tier because PlainTransport does <em>not</em> exercise the production video path (production video uses <code>WebRtcTransport</code>, not <code>PlainTransport</code>). A PlainTransport-only test would be the same false-confidence pattern that made Seam 9's ✅ overstated in the first place. werift is the lowest-cost path to actually exercising the production seam.</p>
+        <p><strong>Verification:</strong> <code>pnpm install</code> completes; <code>pnpm --filter @caroline/backend test:ci</code> still passes (werift's presence in devDeps doesn't affect existing tests); <code>pnpm lint</code> clean. No new transitive native build deps (per <code>pnpm why &lt;suspect&gt;</code> if a build error surfaces). If the lockfile diff is unreasonable (e.g., &gt;50 MB of transitive deps), surface the question in retro notes and proceed if the team prefers green tests over minimal install size.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Create seam-web-mediasoup-video.test.ts — real-seam web→Mediasoup video contract (Seam 9)</strong>
+        <data data-files="apps/backend/src/e2e/seam-web-mediasoup-video.test.ts, apps/backend/src/services/webrtc.service.ts, apps/backend/src/services/webrtc.routes.ts"></data>
+        <p><strong>Create new file</strong> <code>apps/backend/src/e2e/seam-web-mediasoup-video.test.ts</code>. Naming follows AGENTS.md convention <code>seam-&lt;producer&gt;-&lt;consumer&gt;.test.ts</code>. This is Seam 9 (Web → MediaService Video Consume). The "web" side is werift standing in for the browser (no Chrome dependency).</p>
+
+        <p><strong>Header (file prologue):</strong></p>
+        <pre>/**
+ * Real-Seam Contract Test: Web → MediaService Video Consume (Seam 9)
+ *
+ * Closes SEAMS.md Seam 9 HONESTLY: exercises the actual production video transport
+ * path (mediasoup WebRtcTransport + DTLS/SRTP + VP8) end-to-end via werift, the
+ * pure-JS WebRTC implementation standing in for the browser. This is the test the
+ * prior SEAMS.md ✅ status claimed existed but did not — the prior covering test
+ * (useTranscription-transcript.test.ts) was itself logged in SEAMS.md's own
+ * low-signal table.
+ *
+ * Werift tier fidelity (explicit, per user decision): real WebRtcTransport
+ * DTLS/SRTP handshake + real VP8 RTP decoded by the werift receiver. This
+ * exercises the exact production path that mediasoup-client uses in the browser,
+ * which a PlainTransport-only test would NOT.
+ *
+ * Uses REAL mediasoup worker + REAL WebRtcTransport + REAL WebRtcService methods
+ * (createTransport, produce, consume) + werift RTCPeerConnection for the browser
+ * side. Skips if mediasoup native deps are unavailable.
+ */</pre>
+
+        <p><strong>Test contract — what it proves:</strong></p>
+        <ol type="I">
+          <li><strong>Fixture:</strong> create a real mediasoup worker via <code>mediasoup.createWorker({ logLevel:'warn', rtcMinPort: 40300, rtcMaxPort: 40310 })</code> — non-conflicting with the uplifted <code>webrtc.service.test.ts</code> (40220-40222) and <code>seam-rtp-relay.test.ts</code> (40200-40210). Use the same skip-if-unavailable pattern.</li>
+          <li><strong>Service instantiation:</strong> construct the real <code>WebRtcService</code> against a real <code>MediasoupSupervisor</code> (or pass the worker in directly if the supervisor's API supports it; otherwise <code>supervisor.init()</code> then keep the worker under test). The test must invoke <strong>the actual <code>WebRtcService.createTransport</code>, <code>WebRtcService.produce</code>, and <code>WebRtcService.consume</code></strong> methods — NOT call mediasoup's <code>router.createWebRtcTransport</code> directly — so the test exercises the actual production service.</li>
+          <li><strong>Codec negotiation:</strong> create the router with <code>mediaCodecs</code> matching <code>webrtc.service.ts:78-86</code>: <code>{ kind:'video', mimeType:'video/VP8', clockRate:90000, parameters: { 'x-google-start-bitrate': 1000 } }</code> plus optionally opus for completeness (mirror production). Assert the router's <code>rtpCapabilities.codecs</code> contains VP8.</li>
+          <li><strong>Two WebRtcTransports via the service:</strong> <code>const sendT = await service.createTransport('lobby-x','user-a')</code> and <code>const recvT = await service.createTransport('lobby-x','user-b')</code>. Assert both are real objects with <code>id</code> and <code>iceParameters</code>/<code>iceCandidates</code>/<code>dtlsParameters</code>.</li>
+          <li><strong>werift producer side (browser stand-in for user-a):</strong> instantiate <code>new werift.RTCPeerConnection({ iceServers: [] })</code>. Add a VP8 video track — werift supports <code>RTCRtpSender</code> with a synthetic MediaStreamTrack-like object; consult the werift version's API exact shape (invoke <code>peer.addTrack(track)</code> or <code>peer.addTransceiver(track, { direction: 'sendonly' })</code>). Generate a tiny synthetic frame sequence (a constant-color YUV plane readable as VP8 — werift encodes to VP8 internally if VP8 is in the negotiated codecs). <strong>WERIFT-SPECIFIC NOTE:</strong> if werift's VP8 encoder is not available in the installed version, fall back to a pre-encoded VP8 RTP packet sequence injected directly into the werift sender's transport (mirroring the synthetic-Opus pattern in <code>seam-rtp-relay.test.ts:127-142</code>); document which path was used in a comment in the test file.</li>
+          <li><strong>Signaling bridge (test-scope glue):</strong> exchange SDP between werift's <code>RTCPeerConnection</code> and mediasoup's send transport: <code>const offer = await weriftPc.createOffer(); await weriftPc.setLocalDescription(offer);</code> → translate werift's offer SDP to mediasoup's <code>dtlsParameters</code> + <code>iceParameters</code> + <code>iceCandidates</code> shape (werift exposes <code>pc.localDescription</code> with full SDP; parse or use werift's typed <code>IceParameters</code> / <code>DtlsParameters</code> getters if exposed). Pass to <code>sendT.connect({ dtlsParameters })</code> and feed mediasoup's <code>sendT.tuple</code> back into werift via <code>weriftPc.addIceCandidate(...)</code> or by setting the remote description from a synthesized SDP containing mediasoup's ICE/DTLS — pattern matches mediasoup-client's browser flow <code>apps/web/src/services/MediaService.ts:547-590</code>. <strong>Do NOT use the production <code>MediaService</code> browser-side code</strong> — the test is a backend seam contract; the werift PC IS the browser stand-in.</li>
+          <li><strong>Produce via the real service:</strong> once werift's sender is connected, invoke <code>await service.produce('lobby-x', sendT.id, 'video', &lt;rtpParameters derived from werift's sender.getParameters() or hand-built matching VP8&gt;, { userId:'user-a', lobbyId:'lobby-x' })</code>. Assert <code>service.getProducersForLobby('lobby-x')</code> returns one entry with <code>kind:'video'</code> and <code>userId:'user-a'</code>; that proves <code>WebRtcService</code>'s in-router producer registration worked end-to-end against real DTLS.</li>
+          <li><strong>werift consumer side (browser stand-in for user-b):</strong> a second <code>new werift.RTCPeerConnection({ iceServers: [] })</code> with an empty <code>RTCRtpReceiver</code>; SDP exchange with <code>recvT</code>. <strong>Invoke <code>await service.consume(recvT.id, producerId, weriftConsumerRtpCapabilities)</code></strong> — the real <code>WebRtcService.consume</code> creates the in-router consumer; the returned <code>{ id, producerId, kind, rtpParameters }</code> is fed into werift's receiver via <code>weriftRecvPc.addTransceiver</code> or werift's lower-level consume API.</li>
+          <li><strong>Self-consume guard assert:</strong> construct a third transport for <code>user-a</code> and attempt <code>service.consume(thatT.id, producerId, rtpCaps)</code> — assert this throws (or the HTTP route returns 409 — depending on whether the test invokes the service or the route; if testing service-only, an exception is expected; if testing the route via supertest, a 409 is expected). <strong>Pick one layer</strong> (service or route) and document which. Prefer the service layer — route-level self-consume is already covered by an existing route test.</li>
+          <li><strong>RTP flow assert:</strong> produce synthetic frames on the werift sender side; assert within 5 seconds the werift receiver's track receives at least one decoded frame event (use <code>weriftRecvTransceiver.receiver.track.onmessage</code> or werift's equivalent). This proves the full WebRtcTransport producer→mediasoup-in-router-consumer→peer WebRtcTransport→werift decode pipeline is intact — the actual production video path.</li>
+          <li><strong>Cleanup:</strong> close producers, consumers, transports, werift PCs, router, worker. Use the <code>try { ... } finally { await worker.close() }</code> pattern.</li>
+        </ol>
+
+        <p><strong>Do NOT</strong> attempt to also exercise the SSE presence broadcast in this test — that's a different seam (Seam 8 is in-process). Keep this test focused on the media plane. The presence broadcast is exercised by <code>presence.service.test.ts</code> (already passing).</p>
+        <p><strong>Do NOT</strong> mock AssemblyAI, Redis, or any audio path — audio is not involved; do not import anything audio-related.</p>
+        <p><strong>Werift API caveats (re-verify at execution):</strong> werift's exact API for adding tracks, ICE candidate exchange, and receiver event access has shifted across versions. If the installed werift version differs from the documented API, prefer the lowest-friction equivalent that performs a real DTLS/SRTP handshake — that property is the whole point. If werift's API is too unstable to write a clean test, fall back to spawning two mediasoup <code>WebRtcTransport</code>s + hand-wired DTLS via the <code>node-dtls</code> pattern underlying werift — but escalate to the user before going that deep.</p>
+
+        <p><strong>Verification:</strong></p>
+        <ul>
+          <li><code>pnpm --filter @caroline/backend test --run seam-web-mediasoup-video.test.ts</code> passes locally with mediasoup available.</li>
+          <li>The test exercises <strong>real <code>WebRtcService.createTransport</code> / <code>produce</code> / <code>consume</code></strong> (not mediasoup directly) — grep the test file for <code>service.produce</code>, <code>service.consume</code>, <code>service.createTransport</code>.</li>
+          <li>A real DTLS handshake occurs — assert by checking <code>sendT.tuple</code> / <code>recvT.tuple</code> is populated post-connect.</li>
+          <li>A real VP8 RTP frame arrives at the werift receiver within 5 seconds — the test would fail if mediasoup's WebRtcTransport path were broken.</li>
+          <li>In CI environments without mediasoup native deps, the test skips cleanly (no failure).</li>
+        </ul>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Update SEAMS.md Seam 9 entry — cite the new test with explicit werift fidelity note</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Edit <code>apps/backend/src/e2e/SEAMS.md</code> Seam 9 (lines 97-106). <strong>Post-D3 status remains ✅ Covered — but honestly.</strong></p>
+        <p><strong>Current covering-test field (L105):</strong> <code>apps/web/src/hooks/useTranscription-transcript.test.ts (MediaService instantiation + SSE event wiring); video consume path exercised in real-deployment integration</code></p>
+        <p><strong>New covering-test field:</strong> <code>apps/backend/src/e2e/seam-web-mediasoup-video.test.ts (werift-fidelity: real WebRtcTransport DTLS/SRTP handshake + real VP8 producer/consumer through WebRtcService.produce/consume — exercises the actual production video transport path, not a PlainTransport substitute)</code></p>
+        <p><strong>New Status:</strong> keep <strong>✅ Covered</strong> (it is now true).</p>
+        <p><strong>Why explicit werift fidelity note:</strong> future auditors reading SEAMS.md need to understand that the media plane (DTLS/SRTP/VP8) was actually exercised — not just the application glue. Without the note, the same "looks covered, actually mocked" pattern that made Seam 9 dishonest the first time could recur. The user explicitly confirmed this characterization requirement.</p>
+        <p><strong>Also update the Legend section</strong> at the bottom of SEAMS.md if needed to mention that real-seam tests with a synthetic peer (werift for WebRTC, dgram for audio-worker) still count as real-seam — they replace a browser/external peer with a peer-equivalent but exercise the actual production transit code. If the legend already implies this, skip.</p>
+        <p><strong>Do NOT</strong> touch any other Seam entry.</p>
+        <p><strong>Verification:</strong> <code>grep -A 1 'Seam 9' apps/backend/src/e2e/SEAMS.md</code> shows the new test path; <code>grep 'werift' apps/backend/src/e2e/SEAMS.md</code> returns one match (the new line). The doc validate step in Task 5.2 will catch any HTML/format issues if SEAMS.md is parsed as structured doc — but SEAMS.md is a README-style markdown, so just use any markdown linter the repo already has.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. k8s Drift Audit (parallel, report-only)</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Dispatch the k8s-infra-sync agent to audit k8s/backend against docker-compose + .env + AGENTS.md port standard</strong>
+        <data data-files="k8s/backend/deployment.yaml, k8s/backend/env-configs.yaml, docker-compose.yml, .env.example"></data>
+        <p>Dispatch a single sub-agent (Task tool, <code>subagent_type=k8s-infra-sync</code> per the AGENTS.md agent registry) with this prompt:</p>
+        <pre>You are auditing k8s/Docker/.env port-parity and service-exposure parity for Project Caroline.
+
+Scope: report-only. Do NOT edit any k8s/ or docker-compose.yml file.
+
+Inputs to compare:
+1. `k8s/backend/deployment.yaml` — especially containerPort (verified stale at L19: containerPort: 3000) and Service NodePort (L36: nodePort: 30000). Zero RTC ports published.
+2. `k8s/backend/env-configs.yaml` — list every env var declared; compare against `docker-compose.yml:43-55` backend environment block.
+3. `docker-compose.yml` — post-Task-1.1 state (RTC ports 40000-40100 UDP+TCP). Use the in-repo state at audit time.
+4. `.env.example` — all mediasoup/WebRTC env vars: MEDIASOUP_LISTEN_IP, MEDIASOUP_ANNOUNCED_IP, LAN_IP, CORS_ORIGINS.
+5. AGENTS.md port standard: Backend 4050, Audio-worker 4060, Web 5050, Postgres 5432/5433, Redis 6379/6380, mediasoup RTC 40000-40100.
+
+Produce a single report message with these sections:
+A) Port mismatches — table of {service, k8s port, docker-compose port, AGENTS.md canonical, drift severity}
+B) Env var mismatches — table of {env var name, k8s value, docker-compose value, .env.example value, drift severity}
+C) RTC port exposure in k8s — confirm no NodePort/Service port publishes 40000-40100; recommend what to add if k8s becomes active.
+D) Service-exposure drift — does k8s expose the backend via NodePort, LoadBalancer, or Ingress? Is TLS/cert-manager configured? Is audio-worker exposed? Compare to docker-compose's `networks:` composition.
+E) Migration readiness — if the team wanted to activate k8s as the canonical deploy path, list the top 5 ordered changes required to reach port-and-env parity with docker-compose + AGENTS.md.
+
+Cite file:line references throughout. Do not propose code edits inline — output a report only.</pre>
+        <p><strong>Capture the agent's report verbatim</strong> for pasting into the reference doc in Task 5.1.</p>
+        <p><strong>Do NOT spawn any k8s edit task</strong> — k8s edits are explicitly out of scope this sprint; the report is pasted into the doc as a "k8s drift callout" and follow-up items go into the v1.5 epic-backlog at Task 5.3.</p>
+        <p><strong>Verification:</strong> the agent returns a single message containing sections A-E; capture it for Task 5.1.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Authoritative Reference Document</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.1: Scaffold Docs/references/video-subsystem.html from Docs/templates/reference.html</strong>
+        <data data-files="Docs/references/video-subsystem.html, Docs/templates/reference.html"></data>
+        <p><strong>Confirmed:</strong> <code>Docs/references/</code> exists (sibling examples <code>gastown-setup.html</code>, <code>pnpm-shared-workspace-lockfile.html</code>), and AGENTS.md authorizes <code>data-doc-type="reference"</code> for standalone reference docs. <strong>This file does NOT need a sprint folder</strong> — it lives directly under <code>Docs/references/</code>.</p>
+        <p>Scaffold:</p>
+        <ol type="I">
+          <li>Copy <code>Docs/templates/reference.html</code> to <code>Docs/references/video-subsystem.html</code>.</li>
+          <li>Set <code>data-doc-type="reference"</code> (already in template at L17).</li>
+          <li>Set <code>data-epic="v1.4-bug-fixes"</code> (the sprint that produces it; not a cross-epic — the artifact arises from specific bug-fix work).</li>
+          <li>Set <code>&lt;title&gt;Caroline Video Subsystem — Architecture Reference&lt;/title&gt;</code>.</li>
+          <li>Set breadcrumb (in the <code>&lt;nav class="breadcrumb"&gt;</code> block, template L43-47): <code>&lt;a href="../index.html"&gt;Docs Home&lt;/a&gt; / &lt;span aria-current="page"&gt;video-subsystem&lt;/span&gt;</code>. Path from <code>Docs/references/video-subsystem.html</code> up to <code>Docs/index.html</code> is <code>../index.html</code>.</li>
+          <li>Update the CSS path (template L7: <code>href="../css/docs-base.css"</code>) — it is already correct for <code>Docs/references/</code>. No change needed.</li>
+        </ol>
+        <p><strong>Content structure</strong> (replace the template's Overview/Details/References sections):</p>
+        <ul>
+          <li><strong>Section: Overview</strong> — one paragraph: what this document is, what it covers, what is out of scope (LAN-only, no STUN/TURN — see v2.0 epic; screen-share not implemented; canvas-embedded video shapes permitted by validator but not yet produced).</li>
+          <li><strong>Section: Service Boundaries</strong> — table or prose enumerating each video-pipeline stage (Capture / Encode / Send Transport / Signaling / Routing / Receive Transport / Decode / Render) mapped to its owning service and concrete file:line evidence. Note three co-ownership boundaries: Encode is co-owned browser + backend (router negotiates VP8 at <code>webrtc.service.ts:78-86</code>; browser encoder is libwebrtc via mediasoup-client). Send Transport and Recv Transport are each co-owned (browser creates <code>mediasoup-client</code> Transport; backend creates matching mediasoup <code>WebRtcTransport</code>). Audio path is fully separate — PlainTransport+UDP via <code>transcription.service.ts</code>; video never crosses that path. Distiller never touches video (verified grep zero).</li>
+          <li><strong>Section: Network Boundaries &amp; Port Map</strong> — enumerate the four boundaries (REST :4050; SSE :4050; WebRTC 40000-40100 UDP+TCP; Audio-worker HTTP :4060 + UDP RTP relay). Include the LAN-only callout: <code>MEDIASOUP_ANNOUNCED_IP</code> from <code>.env</code>/<code>docker-compose.yml:55</code>; <code>scripts/ensure-lan-ip.sh</code> auto-detect; off-LAN (VPN, NAT, different Wi-Fi) degrades to <code>127.0.0.1</code> and remote browsers cannot connect. <strong>Include the k8s drift callout:</strong> paste the Task 4.1 agent's report verbatim into a callout box. <strong>Include the bitrate asymmetry callout:</strong> router <code>x-google-start-bitrate:1000</code> vs producer <code>videoGoogleStartBitrate:300</code> — different control planes, not a conflict. <strong>Include the STUN/TURN absence callout:</strong> known limitation, deferred to v2.0 epic — link <code>Docs/epics/v2.0-multimodal-agents/</code>.</li>
+          <li><strong>Section: Compute Steps</strong> — ordered sequence: <code>getUserMedia({video:{ideal:480x270,30fps,deviceId}})</code> @ <code>MediaService.ts:681-717</code> → <code>Device.load(routerRtpCapabilities)</code> via <code>GET /api/v1/webrtc/:lobbyId/capabilities</code> → <code>createSendTransport</code> via <code>POST /:lobbyId/transport</code> → <code>transport.on('connect')</code> → <code>POST /transport/:id/connect</code> → <code>transport.produce({track, codecOptions:{videoGoogleStartBitrate:300}})</code> → <code>transport.on('produce')</code> → <code>POST /transport/:id/produce</code> with <code>appData:{userId, lobbyId}</code> → <code>WebRtcService.produce</code> creates Producer, emits <code>newproducer</code> → <code>PresenceService.registerProducer</code> → SSE <code>peer-producer</code> (excludeUserId) → remote browser <code>consumeRemoteProducer</code> @ <code>MediaService.ts:423-493</code> (pending-producer queue at L424-428 if recv-transport null) → <code>POST /transport/:id/consume</code> (self-consume guard L133-150) → <code>recvTransport.consume</code> → <code>consumer.track</code> → <code>onRemoteVideoTrack</code> → <code>new MediaStream([track])</code> @ <code>useTranscription.ts:102</code> → <code>ParticipantTile</code> <code>&lt;video autoPlay muted playsInline&gt;</code> @ <code>ParticipantsSidebar.tsx:34-70</code>. Include the <strong>worker-restart recovery sub-flow</strong>: <code>worker.died</code> → <code>MediasoupSupervisor.tryRestart</code> (storm guard max 3/60s @ <code>mediasoup-supervisor.ts:76-119</code>) → <code>restarted</code> event → <code>WebRtcService.handleWorkerRestart</code> @ <code>webrtc.service.ts:21-66</code> clears state + recreates routers → <code>renegotiate</code> SSE @ <code>MediaService.ts:199-205</code> → <code>handleWebrtcRenegotiate</code> @ <code>MediaService.ts:794-841</code> preserves client video track, tears down transports, re-creates against the new router. Include the <strong>silent <code>captureVideo</code> failure note</strong>: <code>MediaService.ts:714-716</code> catches <code>getUserMedia</code> errors, logs WARN, returns — user sees no UI surfacing. Documented as a known UX gap.</li>
+          <li><strong>Section: Application-Level Sync</strong> — video is <strong>not</strong> in the Automerge CRDT. <code>VALID_TYPES</code> includes <code>'video'</code> at <code>packages/shared/src/canvas/validator.ts:17-20</code> but <strong>no production code creates a video shape</strong> — verified by grep. Distiller never touches video (verified grep zero on <code>distiller-worker.service.ts</code>). The only video↔sync touchpoints are out-of-band SSE events: <code>peer-producer</code>, <code>peer-producer-closed</code>, <code>webrtc:renegotiate</code>, <code>presence-snapshot</code>, <code>peer-joined/left</code>. WebMCP tools <code>toggle_video</code>, <code>get_video_state</code> defined @ <code>packages/shared/src/agent/tools.ts:455-532</code>, registered @ <code>apps/web/src/hooks/useWebMCPTools.ts:236-247,628-643</code> — mutate client-side state, not the CRDT. <strong>Known design issue — five-derivation participant/video state divergence:</strong> enumerate the five derivations (PresenceService.producerOwners / MediaService.remoteParticipantMap / useTranscription.remoteParticipants state / LobbyView.participants[] array / videoState WebMCP callback) with file:line references; note the current mitigations (self-guards, dedup test); flag the fix as scheduled in the follow-up sprint brief (Task 5.4) — <strong>not executed in this sprint</strong>.</li>
+          <li><strong>Section: Testing Coverage Matrix</strong> — produce the authoritative table per the AGENTS.md mandate. Columns: Capability | Test file (verified path) | Real-seam or Low-signal | Notes. Rows (post-uplift state): (a) WebRtcService produce/consume/events incl kind:'video' — <code>webrtc.service.test.ts</code> (uplifted) — real-seam — covers router codec negotiation, transport lifecycle, events. (b) mediasoup RTP relay → audio-worker UDP ingestion (Seam 10) — <code>seam-rtp-relay.test.ts</code> — real-seam but audio-only. (c) <strong>Web → MediaService Video Consume (Seam 9)</strong> — <strong><code>seam-web-mediasoup-video.test.ts</code> (NEW, werift)</strong> — real-seam, VP8 over WebRtcTransport. (d) MediasoupSupervisor restart + renegotiate — <code>mediasoup-supervision.test.ts</code> — <code>@low-signal: mocks mediasoup</code> (after Task 2.2 fix); real worker exercised by seam-rtp-relay. (e) PresenceService <code>peer-producer</code> broadcast (incl kind:'video') — <code>presence.service.test.ts:116-122</code> — real service logic (mocked SSE sink). (f) MediaService capture/start/stop — <code>MediaService.test.ts</code> — <code>@low-signal: mocks MediaStreamTrack / navigator.mediaDevices</code> (already registered). (g) MediaService peer-producer self-guard — <code>MediaService-peer-producer-guard.test.ts</code> — <code>@low-signal: mocks SseEventSource</code> (already registered). (h) VideoControls / ParticipantsSidebar render — <code>VideoControls.test.tsx</code>, <code>ParticipantsSidebar.test.tsx</code> — component smoke (jsdom). (i) <code>toggle_video</code> / <code>get_video_state</code> WebMCP executors — playbook-level — verify via the playbook-runner skill before claiming coverage. <strong>End the matrix with the "Critical gaps closed by this sprint" + residual gaps sublist.</strong></li>
+          <li><strong>Section: External References</strong> — link to: AGENTS.md (caroline architecture overview), <code>Docs/epics/v1.5-architecture-consolidation/phase-2/sprint-0-mediasoup-supervision/sprint.html</code> (single supervised worker decision D5), <code>Docs/epics/v2.0-multimodal-agents/</code> (STUN/TURN / network-traversal deferral), <code>apps/backend/src/e2e/SEAMS.md</code> (the authoritative seam matrix), <code>Docs/references/gastown-setup.html</code> (Gas Town refinery gates — running tests). Do NOT fabricate any other links.</li>
+        </ul>
+        <p><strong>Diagram panels:</strong> the four conceptual panels (Service Boundaries / Network Boundaries / Compute Steps / App-Level Sync) can be implemented as inline SVG or as HTML/CSS box-and-arrow schematics. <strong>Prefer hand-authored SVG or HTML/CSS</strong> — Mermaid would require a runtime JS dep that violates the docs-portability convention. Keep diagrams static and copy-pasteable into a PDF/print export. Each box must name a concrete module (e.g., <code>MediasoupSupervisor</code>, <code>WebRtcService.produce</code>, <code>MediaService.consumeRemoteProducer</code>); every edge must name a concrete boundry-crossing (e.g., <code>POST /api/v1/webrtc/transport/:id/produce</code>, SSE event <code>peer-producer</code>, WebRTC RTP @ 40000-40100). Edge color legend: REST = solid blue, SSE = dashed green, WebRTC = thick red, Redis = dashed orange, in-process event = dotted black, potential/not-implemented = dotted grey with question mark.</p>
+        <p><strong>Convention compliance checklist for the doc:</strong> no hand-edited checkboxes (a reference doc has no tasks to flip), breadcrumb present, <code>data-doc-type="reference"</code> set, file paths in <code>data-files</code> attributes are relative to the repo root (populated by Task 5.2). No emojis anywhere.</p>
+        <p><strong>Why:</strong> the user is "tired of this thing being broken." The primary remediation is not more code — it is a single authoritative page that makes the video subsystem legible. Every future bug-hunt starts here instead of with archaeology.</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 5.2: Populate data-files, validate, regenerate indexes, check drift</strong>
+        <data data-files="Docs/references/video-subsystem.html"></data>
+        <p>Run the docs toolchain in sequence per the docs-manager skill workflow:</p>
+        <pre>node Docs/scripts/populate-data-files.mjs
+node Docs/scripts/validate-docs.mjs
+node Docs/scripts/generate-index.mjs
+node Docs/scripts/check-doc-drift.mjs</pre>
+        <ol type="I">
+          <li><strong>populate-data-files.mjs</strong>: extracts file paths mentioned in the doc prose into <code>data-files</code> attributes on enclosing elements. After running this, inspect the generated <code>data-files</code> values and ensure every file:line cited in the prose is captured — add missing entries manually if the script's heuristics miss some (the script parses prose for path-like tokens; complex paths may need manual addition).</li>
+          <li><strong>validate-docs.mjs</strong>: confirms HTML structure, schema conformance, link integrity. Fix every error it reports before proceeding — common issues: missing breadcrumb, broken internal links (especially the v2.0 epic link — verify <code>Docs/epics/v2.0-multimodal-agents/</code> exists; if only an <code>index.html</code> or <code>epic-overview.html</code> exists, link to that), missing <code>data-doc-type</code>.</li>
+          <li><strong>generate-index.mjs</strong>: regenerates <code>Docs/references/index.html</code> (if it exists) and root <code>Docs/index.html</code> so the new reference page appears in navigation. <strong>If <code>Docs/references/index.html</code> does not exist</strong>, the script may create it; verify post-run that the new page is linked from somewhere navigable.</li>
+          <li><strong>check-doc-drift.mjs</strong>: cross-references every <code>data-files</code> path against the filesystem. Fix every "stale reference" warning — common cause: typos in file paths in the prose / data-files. Use <code>--audit-output &lt;path&gt;</code> for an HTML report if any drift is non-trivial.</li>
+        </ol>
+        <p><strong>If the toolchain emits warnings about Sprint 3's pre-existing unchecked tasks (Sprint 3 has <code>data-status="planned"</code> with unchecked checkboxes — that's intentional, separate sprint)</strong> — do NOT mark Sprint 3 tasks complete. The toolchain's <code>validate-docs.mjs</code> may flag Sprint 3 as in an incomplete state; that is expected and NOT this sprint's concern.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Follow-up Sprint Brief (opened, not executed)</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 6.1: Scaffold Sprint 6 brief — MediaService participant-view consolidation</strong>
+        <data data-files="Docs/epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html"></data>
+        <p><strong>Open a follow-up sprint brief (NOT executed in this sprint).</strong> Scaffold <code>Docs/epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html</code> from <code>Docs/templates/sprint-plan.html</code>. Set <code>data-status="planned"</code>. The brief's objective is to collapse the five-derivation participant/video state divergence into a single typed <code>ParticipantView[]</code> source owned by <code>MediaService</code>.</p>
+        <p><strong>In-scope bullets the brief MUST contain</strong> (write these into the brief's In-Scope section verbatim, expanded with file:line evidence):</p>
+        <ul>
+          <li><code>MediaService</code> emits a single typed <code>ParticipantView[]</code> array (new shared type in <code>packages/shared</code>; fields: <code>userId</code>, <code>displayName</code>, <code>videoStream: MediaStream | null</code>, <code>isLocal: boolean</code>, <code>hasAudio: boolean</code>, <code>hasVideo: boolean</code>, <code>isAudioMuted: boolean</code>). <code>MediaService</code> owns all self-filtering against its local <code>userId</code> — drop the duplicated self-guard at <code>MediaService.ts:135</code> in favor of the single filter at the producer-of-truth.</li>
+          <li><code>useTranscription</code> <code>remoteParticipants</code> state at <code>apps/web/src/hooks/useTranscription.ts:28</code> becomes a thin holder of the <code>ParticipantView[]</code> emitted by <code>MediaService.onParticipantsChanged</code> (new callback) — no Map, no re-derivation, no second self-guard.</li>
+          <li><code>LobbyView.participants[]</code> derivation at <code>apps/web/src/views/LobbyView.tsx:107-143</code> is removed entirely — <code>LobbyView</code> renders the <code>ParticipantView[]</code> from <code>useTranscription</code> directly. The dedup comment at L127-130 and the existing <code>if (user &amp;&amp; uid === user.id) continue</code> at L132 are deleted — root cause removed.</li>
+          <li><code>videoState</code> WebMCP callback at <code>apps/web/src/views/LobbyView.tsx:191-197</code> becomes a single selector on the <code>ParticipantView[]</code> — <code>{ localCameraActive: views.find(v =&gt; v.isLocal)?.videoStream != null, remotePeers: views.filter(v =&gt; !v.isLocal).map(v =&gt; ({ userId: v.userId, hasVideoTrack: v.videoStream != null })) }</code> — no separate <code>remoteParticipants</code> iteration.</li>
+          <li><code>LobbyView-dedup.test.tsx</code> moves to assert at the <code>MediaService</code> boundary (the root cause is no longer at the view layer). Tests rewritten as MediaService unit tests asserting the emitted <code>ParticipantView[]</code> never contains a duplicate userId and never contains the local user as a remote entry.</li>
+          <li>Update <code>Docs/references/video-subsystem.html</code> Section: Application-Level Sync to flip "Known design issue — five-derivation divergence" → "Resolved in Sprint 6" and update the diagram's App-Level Sync panel accordingly.</li>
+          <li>Run <code>pnpm test:ci</code>, <code>pnpm lint</code>, <code>pnpm typecheck</code>; manual 2-tab verification; update SEAMS.md Seam 8 entry if the consolidation changes presence wiring. <strong>Out-of-scope: any refactor of the audio path, the distiller, or the mediasoup transport layer.</strong></li>
+        </ul>
+        <p><strong>Reference this sprint</strong> in the brief's "Depends on" header: <code>Sprint 5 (Video Subsystem Authoritative Reference &amp; Real-Seam Uplift)</code>.</p>
+        <p><strong>Why a brief, not full plan:</strong> this sprint's primary artifact is the authoritative doc; Sprint 6's full execution plan is the next planning round's job — the brief here only ensures the follow-up is captured so it is not lost. <strong>Do NOT execute Sprint 6 tasks in this sprint.</strong> The reference doc's Section 4 already states the scheduled follow-up sprint and links to its brief path; once the brief is scaffolded, the link resolves.</p>
+        <p><strong>Verification:</strong> <code>ls Docs/epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html</code> returns a path; <code>node Docs/scripts/validate-docs.mjs</code> parses the new brief; <code>node Docs/scripts/generate-index.mjs</code> adds it to navigation. The phase-0 index will then show 5 sprints (Sprints 1,2,4,5 completed/planned, Sprint 3 still planned, Sprint 6 planned) — the autogenerated counts reflect accurately.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Backend tests</td><td>Vitest, real mediasoup worker, werift (pure-JS WebRTC, new devDep), skip-if-unavailable pattern from <code>seam-rtp-relay.test.ts</code></td></tr>
+      <tr><td>Backend service</td><td>Express, mediasoup (Router/WebRtcTransport/Producer/Consumer), in-process MediasoupSupervisor</td></tr>
+      <tr><td>Frontend (documented only)</td><td>React 19, mediasoup-client, <code>MediaService</code>, <code>useTranscription</code> hook</td></tr>
+      <tr><td>Shared types</td><td><code>packages/shared/src/types/sse-event.ts</code> (<code>PeerProducerData</code>, <code>PeerProducerClosedData</code>, <code>WebrtcRenegotiateData</code>), <code>packages/shared/src/agent/tools.ts</code> (<code>toggle_video</code>, <code>get_video_state</code>)</td></tr>
+      <tr><td>Docs toolchain</td><td><code>Docs/scripts/validate-docs.mjs</code>, <code>populate-data-files.mjs</code>, <code>generate-index.mjs</code>, <code>check-doc-drift.mjs</code>, <code>Docs/templates/reference.html</code></td></tr>
+      <tr><td>Infra</td><td>Docker Compose (port-width edit), k8s (audit-only this sprint)</td></tr>
+      <tr><td>k8s audit</td><td><code>k8s-infra-sync</code> subagent dispatched via Task tool per AGENTS.md agent registry</td></tr>
+      <tr><td>Verification gates</td><td>Gas Town refinery: <code>pnpm lint</code> → <code>pnpm typecheck</code> → <code>pnpm test:ci</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>docker-compose.yml</code> backend service publishes <code>40000-40100</code> for both UDP and TCP</span><code>grep -A 4 'backend:' docker-compose.yml | grep '40000-40100'</code></li>
+    <li><input type="checkbox"><span><code>mediasoup-supervisor.ts</code> RTC port range untouched (still 40000-40100, still hardcoded — no env vars added)</span><code>grep -E 'rtcMinPort|rtcMaxPort' apps/backend/src/services/mediasoup-supervisor.ts</code></li>
+    <li><input type="checkbox"><span><code>webrtc.service.test.ts</code> no longer mocks mediasoup (zero <code>vi.mock('mediasoup')</code> occurrences); test passes against a real mediasoup worker; skips cleanly when mediasoup native deps are absent</span><code>pnpm --filter @caroline/backend test --run webrtc.service.test.ts</code></li>
+    <li><input type="checkbox"><span>Uplifted <code>webrtc.service.test.ts</code> asserts real <code>video/VP8</code> mimeType from a Producer returned by <code>WebRtcService.produce</code> with <code>kind:'video'</code> (proves real router codec negotiation)</span></li>
+    <li><input type="checkbox"><span><code>mediasoup-supervision.test.ts</code> has <code>// @low-signal: mocks mediasoup</code> as its first line; SEAMS.md low-signal registry table has a new row for it</span><code>head -1 apps/backend/src/e2e/mediasoup-supervision.test.ts &amp;&amp; grep mediasoup-supervision.test.ts apps/backend/src/e2e/SEAMS.md</code></li>
+    <li><input type="checkbox"><span><code>werift</code> is in <code>apps/backend/package.json</code> devDependencies; <code>pnpm install</code> completes; no production bundle change</span><code>grep werift apps/backend/package.json</code></li>
+    <li><input type="checkbox"><span><code>seam-web-mediasoup-video.test.ts</code> exists, invokes real <code>WebRtcService.createTransport</code>/<code>produce</code>/<code>consume</code>, performs a real DTLS/SRTP handshake via werift, asserts at least one VP8 frame arrives at the werift receiver within 5 seconds</span><code>pnpm --filter @caroline/backend test --run seam-web-mediasoup-video.test.ts</code></li>
+    <li><input type="checkbox"><span><code>seam-web-mediasoup-video.test.ts</code> exercises the self-consume guard (service throws / route 409 when requestor userId === producer owner userId)</span></li>
+    <li><input type="checkbox"><span>SEAMS.md Seam 9 <code>covering test</code> field cites <code>seam-web-mediasoup-video.test.ts</code> with an explicit werift-fidelity note (real WebRtcTransport DTLS/SRTP + VP8). The "real-deployment integration" hedge is removed.</span><code>grep -A 1 'Seam 9' apps/backend/src/e2e/SEAMS.md | grep werift</code></li>
+    <li><input type="checkbox"><span>k8s-infra-sync agent's report is captured and pasted verbatim into the reference doc's Network Boundaries "k8s drift callout" box</span></li>
+    <li><input type="checkbox"><span><code>Docs/references/video-subsystem.html</code> exists, uses <code>data-doc-type="reference"</code>, has breadcrumb, contains all four diagram panels + five prose sections + the Testing Coverage Matrix, cites real file:line references throughout</span><code>ls Docs/references/video-subsystem.html &amp;&amp; node Docs/scripts/validate-docs.mjs</code></li>
+    <li><input type="checkbox"><span>Doc toolchain is clean: populate-data-files, validate-docs, generate-index, check-doc-drift all succeed</span><code>node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span>The reference doc explicitly documents the known LAN-only limitation with a forward link to <code>Docs/epics/v2.0-multimodal-agents/</code> (deferred STUN/TURN)</span></li>
+    <li><input type="checkbox"><span>The reference doc explicitly documents the 5-derivation participant/video state divergence as a known design issue with a link to the Sprint 6 brief (Task 6.1 outcome)</span></li>
+    <li><input type="checkbox"><span>Sprint 6 brief scaffolds at <code>Docs/epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html</code> with <code>data-status="planned"</code>, In-Scope listing the consolidation work; <strong>NOT executed in this sprint</strong></span><code>ls Docs/epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html</code></li>
+    <li><input type="checkbox"><span>Refinery gates green: <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all pass with zero errors</span><code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code></li>
+    <li><input type="checkbox"><span>No source code in <code>apps/backend/src/services/</code>/<code>apps/web/src/services/</code> outside the test files is touched (this is a docs + tests + one-line-infra sprint, not a refactor sprint)</span><code>git diff --name-only | grep -v -E 'Docs/|apps/backend/src/services/webrtc.service.test.ts|apps/backend/src/e2e/|apps/backend/package.json|docker-compose.yml|.env.example|pnpm-lock.yaml'</code> returns empty or only the k8s audit-report file if any</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 5: Video Subsystem Authoritative Reference &amp; Real-Seam Uplift</span>
+</nav>
+
+</article>
+
+</body>
+</html>

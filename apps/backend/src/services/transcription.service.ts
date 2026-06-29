@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import * as mediasoup from 'mediasoup';
 import { createInternalClient } from './api.client';
 import * as dns from 'node:dns/promises';
+import { transcriptionPipelineSetupFailures } from '../metrics';
 
 interface RedisUtterance {
   text: string;
@@ -14,12 +15,21 @@ interface RedisUtterance {
   lobbyId: string;
   timestamp: number;
   isFinal: boolean;
+  utteranceId?: string;
 }
 
 export class TranscriptionService {
   private redis: Redis;
   private workerClient: ReturnType<typeof createInternalClient>;
   private activePipelines: Map<string, string> = new Map();
+  private consumerStates: Map<string, {
+    consumerId: string;
+    producerId: string;
+    rtpFlowing: boolean;
+    rtpBytesReceived: number;
+    rtpPacketsReceived: number;
+    createdAt: number;
+  }> = new Map();
 
   constructor(
     private webrtcService: WebRtcService,
@@ -49,6 +59,7 @@ export class TranscriptionService {
             timestamp: String(u.timestamp),
             tier: 'cloud-provider',
             mode: 'per-mic',
+            utteranceId: u.utteranceId,
           });
         } catch (e) {
           logger.error('Failed to process utterance from Redis', { error: e as Error, message });
@@ -60,6 +71,10 @@ export class TranscriptionService {
       if (producer.kind === 'audio') {
         this.handleAudioProducer(producer, lobbyId).catch(err => {
             const error = err as Error;
+            const reason = error.message.includes('participantId') ? 'missing_user_id'
+              : error.message.includes('worker') ? 'worker_post'
+              : 'unknown';
+            transcriptionPipelineSetupFailures.inc({ reason });
             logger.error('Error in handleAudioProducer delegation', { error: { message: error.message }, lobbyId, producerId: producer.id });
         });
       }
@@ -70,34 +85,15 @@ export class TranscriptionService {
     try {
       const appData = producer.appData as Record<string, unknown>;
       const rawUserId = appData['userId'];
-      const participantId: string = (typeof rawUserId === 'string' && rawUserId.length > 0)
-        ? rawUserId
-        : producer.id;
       if (typeof rawUserId !== 'string' || rawUserId.length === 0) {
-        logger.warn('participantId fallback to producer.id — appData[\'userId\'] missing or invalid', {
-          extra: { producerId: producer.id, lobbyId, rawUserId },
+        logger.error('participantId missing from producer appData — rejecting pipeline', {
+          extra: { producerId: producer.id, lobbyId, rawUserId, appDataKeys: Object.keys(appData) },
         });
+        return;
       }
+      const participantId = rawUserId;
 
-      const pipelineKey = `${lobbyId}:${participantId}`;
-      const existingProducerId = this.activePipelines.get(pipelineKey);
-      if (existingProducerId && existingProducerId !== producer.id) {
-        logger.info('Replacing existing transcription pipeline for user', {
-          extra: { participantId, lobbyId, oldProducerId: existingProducerId, newProducerId: producer.id },
-        });
-        void this.workerClient('/transcribe/stop', {
-          method: 'POST',
-          params: {},
-          body: { producerId: existingProducerId },
-        }).catch(err => {
-          logger.error('Failed to stop old transcription pipeline during replacement', {
-            error: { message: err instanceof Error ? err.message : String(err) },
-            extra: { oldProducerId: existingProducerId },
-          });
-        });
-        this.activePipelines.delete(pipelineKey);
-      }
-
+      const pipelineKey = `${lobbyId}:${producer.id}`;
       this.activePipelines.set(pipelineKey, producer.id);
       
       logger.info(`Notifying Audio Worker to start transcription`, { 
@@ -119,16 +115,7 @@ export class TranscriptionService {
       const { ip, port } = response;
       logger.debug('Audio worker responded with transport info', { workerIp: ip, workerPort: port, producerId: producer.id });
 
-      // Force-resume the producer in case the frontend paused it immediately after creation.
-      // The consumer must be created while the producer is active so mediasoup properly
-      // establishes the producer→consumer RTP pipeline. If the producer is paused at
-      // consumer creation time, mediasoup may never deliver the resume event to the consumer.
-      if (producer.paused) {
-        logger.info('Resuming paused producer before creating consumer', {
-          extra: { producerId: producer.id }
-        });
-        await producer.resume();
-      }
+      await producer.resume();
 
       // Create a PlainTransport on OUR side to pipe the media to the worker
       const router = await this.webrtcService.getOrCreateRouter(lobbyId);
@@ -155,6 +142,16 @@ export class TranscriptionService {
       await transport.connect({
         ip: resolvedIp,
         port,
+      });
+
+      logger.info('Producer state before consume', {
+        extra: {
+          producerId: producer.id,
+          score: producer.score,
+          paused: producer.paused,
+          trackReadyState: (producer as unknown as { track?: { readyState?: string } }).track?.readyState,
+          trackEnabled: (producer as unknown as { track?: { enabled?: boolean } }).track?.enabled,
+        }
       });
 
       // Consume the producer and pipe it to the PlainTransport
@@ -197,6 +194,8 @@ export class TranscriptionService {
 
       // Detect when RTP data starts flowing through the PlainTransport
       let rtpFlowing = false;
+      let rtpBytesReceived = 0;
+      let rtpPacketsReceived = 0;
       const flowCheck = setTimeout(() => {
         if (!rtpFlowing) {
           logger.warn('No RTP data flowing through PlainTransport consumer after 5s', {
@@ -204,7 +203,9 @@ export class TranscriptionService {
           });
         }
       }, 5000);
-      consumer.on('rtp', () => {
+      consumer.on('rtp', (payload?: Buffer) => {
+        rtpPacketsReceived++;
+        if (payload) rtpBytesReceived += payload.length;
         if (!rtpFlowing) {
           rtpFlowing = true;
           clearTimeout(flowCheck);
@@ -212,10 +213,19 @@ export class TranscriptionService {
             extra: { consumerId: consumer.id, producerId: producer.id }
           });
         }
+        this.consumerStates.set(producer.id, {
+          consumerId: consumer.id,
+          producerId: producer.id,
+          rtpFlowing,
+          rtpBytesReceived,
+          rtpPacketsReceived,
+          createdAt: Date.now(),
+        });
       });
 
       producer.on('@close', () => {
         logger.info('Producer closed, notifying audio worker', { producerId: producer.id });
+        this.consumerStates.delete(producer.id);
         void this.workerClient('/transcribe/stop', {
           method: 'POST',
           params: {},
@@ -236,6 +246,12 @@ export class TranscriptionService {
 
     } catch (err) {
       const error = err as Error;
+      const reason = error.message.includes('PlainTransport') ? 'plain_transport_creation'
+        : error.message.includes('consume') ? 'consumer_creation'
+        : error.message.includes('connect') ? 'udp_relay_connect'
+        : error.message.includes('worker') ? 'worker_post'
+        : 'unknown';
+      transcriptionPipelineSetupFailures.inc({ reason });
       logger.error('Error handling audio producer for transcription delegation', {
         error: { message: error.message },
         extra: { producerId: producer.id, lobbyId }
@@ -252,6 +268,40 @@ export class TranscriptionService {
         });
       });
     }
+  }
+
+  /**
+   * Returns consumer state for a given lobby's audio producers.
+   * Used by webrtc stats endpoint (Task 2.2).
+   */
+  getConsumerStatsForLobby(lobbyId: string): Array<{
+    consumerId: string;
+    producerId: string;
+    rtpFlowing: boolean;
+    rtpBytesReceived: number;
+    rtpPacketsReceived: number;
+  }> {
+    const stats: Array<{
+      consumerId: string;
+      producerId: string;
+      rtpFlowing: boolean;
+      rtpBytesReceived: number;
+      rtpPacketsReceived: number;
+    }> = [];
+    for (const [producerId, state] of this.consumerStates) {
+      const pipelineKey = [...this.activePipelines.entries()]
+        .find(([, pid]) => pid === producerId)?.[0];
+      if (pipelineKey?.startsWith(`${lobbyId}:`)) {
+        stats.push({
+          consumerId: state.consumerId,
+          producerId: state.producerId,
+          rtpFlowing: state.rtpFlowing,
+          rtpBytesReceived: state.rtpBytesReceived,
+          rtpPacketsReceived: state.rtpPacketsReceived,
+        });
+      }
+    }
+    return stats;
   }
 
   /**

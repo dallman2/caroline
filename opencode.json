@@ -14,7 +14,7 @@
         },
         "moonshotai/Kimi-K2.7-Code": {
           "name": "Kimi K2.7 Code",
-          "tool_call": true
+          "tool_call": false
         },
         "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": {
           "name": "Nemotron 3 Ultra 550B",
