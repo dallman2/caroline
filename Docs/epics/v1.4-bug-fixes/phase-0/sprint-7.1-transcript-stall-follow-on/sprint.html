@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 7.1: Transcript Stall Follow-On — Phase 0 — v1.4-bug-fixes</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="7.1" data-status="planned">
+
+<header>
+  <h1>Sprint 7.1: Transcript Stall Follow-On — Latent Bugs from MIDRUN_TRANSCRIPT_STALL RCA</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 7.1</span>
+    <span>Depends on: Sprint 7 (Transcription Speaker-Attribution Authoritative Fix)</span>
+    <span>Triggered by: MIDRUN_TRANSCRIPT_STALL root cause analysis (differential plan refinement, 2026-06-28)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix three latent production code bugs surfaced by the MIDRUN_TRANSCRIPT_STALL RCA: (1) history/live SSE dedup-key asymmetry that silently duplicates transcript entries on EventSource reconnect, (2) producer <code>@close</code> mid-run teardown without user-facing signal, and (3) Redis pubsub subscription error without re-subscribe recovery. Also persist <code>utteranceId</code> in the Redis stream to eliminate the fallback-dedup collision risk permanently. These are real production bugs — currently masked by the 50-cap harness defect (fixed in Sprint 7 primary), but would cause observable issues once the test gate accurately reflects production health.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <h3>Origin — differential plan refinement RCA</h3>
+  <p>The MIDRUN_TRANSCRIPT_STALL root cause analysis (four-model differential plan refinement on 2026-06-28) identified the primary cause as a test-harness measurement defect (50-entry React state cap + strict <code>&gt;</code> comparator). The primary fix (backend monotonic Redis XLEN counter, route <code>GET /api/v1/lobby/:id/transcript-count</code>, and playbook gate change) is applied in Sprint 7. This sprint captures the secondary production-code bugs that the RCA surfaced — real latent issues, not red herrings.</p>
+
+  <h3>S-1: History/live dedup-key asymmetry (HIGH — real bug, contributes to buffer churn on reconnect)</h3>
+  <p><code>apps/web/src/services/MediaService.ts:83</code> — history handler dedup fallback: <code>${item.content}|${item.timestamp}</code> (no <code>participantId</code>). <code>MediaService.ts:110</code> — live utterance handler: <code>${d.text}|${d.timestamp}|${d.participantId || ''}</code>. On EventSource auto-reconnect, <code>replayHistory</code> (<code>sync.routes.ts:66</code>) replays the Redis stream as <code>history</code> events. The missing-<code>participantId</code> history key means previously-seen entries get re-added as duplicates (different key format → dedup miss), churning the 50-cap ring buffer. Additionally, if two speakers produce identical text at the same millisecond timestamp (rare but possible), the history handler would drop the second entry. The <code>utteranceId</code> field exists on <code>TranscriptionEvent</code> (<code>packages/shared/src/types/transcription.ts:24</code>) but is NOT persisted in the Redis stream (<code>audio-worker/src/TranscriptionManager.ts:278-291</code> writes only <code>userId/speaker/type/content/timestamp</code>).</p>
+
+  <h3>S-2: Silent producer @close mid-run teardown (MEDIUM — resilience gap)</h3>
+  <p><code>apps/backend/src/services/transcription.service.ts:226-243</code> — <code>producer.on('@close')</code> deletes <code>consumerStates</code>, calls <code>/transcribe/stop</code>, deletes <code>activePipelines[pipelineKey]</code>, and closes the transport. Logged at <code>logger.info</code> only — no SSE user-facing event, no Prometheus counter. If a producer closes mid-run (transient mediasoup error, renegotiation), the transcription pipeline tears down silently. The e2e harness has no <code>producer_closed</code> signal to detect this.</p>
+
+  <h3>S-3: Redis pubsub subscription drop without recovery (LOW — cheap defense-in-depth)</h3>
+  <p><code>apps/backend/src/services/transcription.service.ts:44-48</code> — <code>sub.on('error')</code> logs the error but does NOT re-subscribe. If the subscription drops (network blip), the backend stops receiving transcription utterances from Redis, and SSE broadcasts silently cease. Audio worker continues publishing, but backend never sees them.</p>
+
+  <h3>Refuted hypotheses (NOT in scope)</h3>
+  <p>The RCA definitively refuted: "AssemblyAI streaming session exhaustion" (batch API, not streaming — <code>AssemblyAIProvider.ts:59-63</code>), Sprint 7 reverse-lookup regression (<code>getConsumerStatsForLobby</code> iterates by value, agnostic to Sprint 7 key change, and is unreachable mid-run by the e2e harness), and empty-text utterances polluting the buffer (empty-chunk path returns <code>[]</code> at <code>AssemblyAIProvider.ts:65-68</code>).</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li><code>apps/web/src/services/MediaService.ts:83</code> — fix history dedup fallback to include <code>participantId</code>: <code>${item.content}|${item.timestamp}|${item.userId || ''}</code>. This matches the live-utterance key format and prevents duplicate-churn on SSE reconnect.</li>
+      <li><code>apps/audio-worker/src/TranscriptionManager.ts:286-291</code> and <code>packages/shared/src/audio/utterance-fields.ts</code> — add <code>utteranceId</code> to the Redis stream fields (<code>UTTERANCE_STREAM_FIELDS</code>) and the <code>xadd</code> field set, so history replay can use the stable <code>utteranceId</code> key for dedup (canonical fix, eliminates fallback collision risk entirely).</li>
+      <li><code>apps/web/src/services/MediaService.ts:83</code> — use <code>utteranceId</code> as primary history dedup key once persisted in Redis stream (line 83 already tries <code>item.utteranceId</code> first).</li>
+      <li><code>apps/backend/src/services/transcription.service.ts:226-243</code> — promote <code>producer.on('@close')</code> log from <code>logger.info</code> to <code>logger.warn</code> with <code>lobbyId</code>/<code>producerId</code>/<code>participantId</code> context. Add Prometheus counter <code>transcription_producer_closed_midrun_total</code> (label: <code>lobby_id</code>). Emit <code>producer_closed</code> SSE event via <code>sseService</code> so the UI and e2e harness can surface mid-run producer death.</li>
+      <li><code>apps/backend/src/services/transcription.service.ts:44-48</code> — add <code>sub.subscribe('transcription:utterance')</code> in the <code>sub.on('error')</code> callback for auto-recovery.</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>No refactor of the 50-cap in <code>useTranscription.ts</code></strong> — the 50-cap is a UI design choice (prevent unbounded React state growth). The primary fix (Sprint 7) makes the e2e harness poll a backend monotonic counter instead. Production UI transcript rendering is unaffected.</li>
+      <li><strong>No circuit-breaker for sustained AssemblyAI 5xx</strong> — the batch API already has 3-retry backoff (<code>AssemblyAIProvider.ts:23-32, 95-103</code>). A circuit-breaker would be a follow-up observability sprint; errors already surface via <code>transcriptionErrors</code>/<code>transcriptionFailures</code> counters.</li>
+      <li><strong>No change to <code>getConsumerStatsForLobby</code> reverse-lookup</strong> — verified correct (iterates by value) and unreachable mid-run by the e2e harness. Defensive type-safety pass is optional and lower priority.</li>
+      <li><strong>No RTP-flow health-check additions in TranscriptionManager</strong> — the <code>rtpBytesReceived</code> and <code>rtpPacketsReceived</code> metrics already track this. A periodic liveness check is deferred to a resilience sprint.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Fix History/Live Dedup-Key Asymmetry</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Add participantId to history dedup fallback in MediaService.ts</strong>
+        <data data-files="apps/web/src/services/MediaService.ts"></data>
+        <p>At <code>MediaService.ts:83</code>, change <code>const dedupKey = item.utteranceId || \`${item.content}|${item.timestamp}\`;</code> to <code>const dedupKey = item.utteranceId || \`${item.content}|${item.timestamp}|${item.userId || ''}\`;</code>. This matches the live-utterance handler's three-part key format (<code>:110</code>) and prevents duplicate-churn on EventSource reconnect. The <code>userId</code> field is available in the history payload (<code>:80</code>) and maps from the Redis stream's <code>userId</code> field (<code>TranscriptionManager.ts:279</code>).</p>
+        <p><strong>Verification:</strong> <code>pnpm --filter @caroline/web test --run MediaService.test.ts</code> passes. Typecheck green.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Persist utteranceId in Redis stream</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts, packages/shared/src/audio/utterance-fields.ts"></data>
+        <p>Add <code>'utteranceId'</code> to <code>UTTERANCE_STREAM_FIELDS</code> in <code>packages/shared/src/audio/utterance-fields.ts</code>. In <code>TranscriptionManager.ts:278-291</code>, add <code>utteranceId: utterance.utteranceId</code> to <code>fieldValues</code> so the Redis stream persists the stable utterance identifier. After this, history replay will use <code>item.utteranceId</code> (already the first choice at <code>MediaService.ts:83</code>), eliminating the fallback-collision risk entirely.</p>
+        <p><strong>Verification:</strong> <code>pnpm --filter @caroline/audio-worker test --run TranscriptionManager.test.ts</code> passes (extend the existing two-session test from Sprint 7 to assert <code>utteranceId</code> in <code>xadd</code> fields). <code>pnpm typecheck</code> green across all packages.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Producer @close Observability</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Promote producer @close log + add metric + emit SSE event</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts, apps/backend/src/metrics.ts, apps/backend/src/services/sse.service.ts"></data>
+        <p>In <code>transcription.service.ts:226-243</code>: (a) change <code>logger.info</code> to <code>logger.warn</code> and add <code>lobbyId</code> and <code>participantId</code> context. (b) increment a new Prometheus counter <code>transcriptionProducerClosedMidrun</code> (add to <code>metrics.ts</code> with label <code>lobby_id</code>). (c) before closing the transport (<code>:242</code>), emit an SSE event: <code>this.sseService.broadcastEvent(lobbyId, 'producer_closed', { producerId: producer.id, participantId })</code>. The <code>lobbyId</code> for the event can be derived by finding the pipeline key in <code>activePipelines</code> (the pipeline key format is <code>\`${lobbyId}:${producer.id}\`</code> — parse the lobbyId prefix).</p>
+        <p><strong>Verification:</strong> grep confirms <code>logger.warn</code> at the @close handler; <code>/metrics</code> exports <code>transcription_producer_closed_midrun_total</code>; the SSE <code>producer_closed</code> event is emitted with correct payload.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Redis PubSub Recovery</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Re-subscribe on Redis subscription error</strong>
+        <data data-files="apps/backend/src/services/transcription.service.ts"></data>
+        <p>In <code>transcription.service.ts:45</code>, change the <code>sub.on('error', ...)</code> handler to call <code>void sub.subscribe('transcription:utterance');</code> after logging. This auto-recovers the subscription if Redis drops and reconnects. Use <code>sub.status</code> check to avoid double-subscription if the error is transient.</p>
+        <p><strong>Verification:</strong> grep confirms <code>sub.subscribe('transcription:utterance')</code> in the error handler. Manual test: restart Redis mid-run and verify transcription resumes without restarting the backend.</p>
+      </div>
+    </li>
+  </ol>
+
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Web service (dedup)</td><td>TypeScript, React state (<code>Set&lt;string&gt;</code>)</td></tr>
+      <tr><td>Audio worker</td><td>TypeScript, ioredis xadd, AssemblyAI batch</td></tr>
+      <tr><td>Backend observability</td><td><code>prom-client</code> counters, SSE broadcast, <code>logger</code> from <code>@caroline/shared</code></td></tr>
+      <tr><td>Shared types</td><td><code>@caroline/shared</code> — <code>UTTERANCE_STREAM_FIELDS</code> in <code>utterance-fields.ts</code></td></tr>
+      <tr><td>Tests</td><td>Vitest (audio-worker), Vitest + React Testing Library (web)</td></tr>
+      <tr><td>Verification gates</td><td>Gas Town refinery: <code>pnpm lint</code> → <code>pnpm typecheck</code> → <code>pnpm test:ci</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>MediaService.ts:83</code> history dedup fallback includes <code>participantId</code> — grep confirms <code>${item.content}|${item.timestamp}|${item.userId || ''}</code></span></li>
+    <li><input type="checkbox"><span><code>UTTERANCE_STREAM_FIELDS</code> includes <code>'utteranceId'</code>; <code>TranscriptionManager.ts</code> <code>xadd</code> writes it</span></li>
+    <li><input type="checkbox"><span><code>TranscriptionManager.test.ts</code> extended to assert <code>utteranceId</code> in xadd fields</span><code>pnpm --filter @caroline/audio-worker test --run TranscriptionManager.test.ts</code></li>
+    <li><input type="checkbox"><span><code>producer.on('@close')</code> handler uses <code>logger.warn</code> with <code>lobbyId</code>/<code>producerId</code>/<code>participantId</code> context</span></li>
+    <li><input type="checkbox"><span>Prometheus counter <code>transcription_producer_closed_midrun_total</code> exported on <code>/metrics</code>; increments on producer close</span></li>
+    <li><input type="checkbox"><span>SSE <code>producer_closed</code> event emitted on @close with <code>{ producerId, participantId }</code> payload</span></li>
+    <li><input type="checkbox"><span>Redis <code>sub.on('error')</code> handler calls <code>sub.subscribe('transcription:utterance')</code> for auto-recovery</span></li>
+    <li><input type="checkbox"><span>Refinery gates green: <code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code> all pass with zero errors</span></li>
+    <li><input type="checkbox"><span>End-Poem stress test: with Sprint 7 primary fix (backend counter) + Sprint 7.1 secondary fixes applied, replay on SSE reconnect does not produce duplicate transcript entries (verify by checking <code>get_transcript</code> entries for repeated <code>text</code>/<code>participantId</code> pairs)</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.4-bug-fixes</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 7.1: Transcript Stall Follow-On</span>
+</nav>
+
+</article>
+
+</body>
+</html>

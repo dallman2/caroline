@@ -69,3 +69,9 @@ export const transcriptionPipelineSetupFailures = new Counter({
   help: 'Total number of handleAudioProducer failures, by reason',
   labelNames: ['reason'],
 });
+
+export const transcriptEntriesProduced = new Counter({
+  name: 'transcript_entries_produced_total',
+  help: 'Total number of transcript entries produced (SSE-broadcast utterances), by lobby_id',
+  labelNames: ['lobby_id'],
+});

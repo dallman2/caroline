@@ -5,7 +5,7 @@ import Redis from 'ioredis';
 import * as mediasoup from 'mediasoup';
 import { createInternalClient } from './api.client';
 import * as dns from 'node:dns/promises';
-import { transcriptionPipelineSetupFailures } from '../metrics';
+import { transcriptionPipelineSetupFailures, transcriptEntriesProduced } from '../metrics';
 
 interface RedisUtterance {
   text: string;
@@ -50,6 +50,7 @@ export class TranscriptionService {
         try {
           const u = JSON.parse(message) as RedisUtterance;
           logger.debug('Received utterance from Redis', { lobbyId: u.lobbyId, textLength: u.text.length });
+          transcriptEntriesProduced.inc({ lobby_id: u.lobbyId });
           this.sseService.broadcastUtterance(u.lobbyId, {
             text: u.text,
             isFinal: u.isFinal,
@@ -302,6 +303,14 @@ export class TranscriptionService {
       }
     }
     return stats;
+  }
+
+  /**
+   * Returns the monotonic transcript entry count for a lobby (Redis XLEN).
+   * Used by the e2e stress test harness as a durable production-health signal.
+   */
+  async getTranscriptCount(lobbyId: string): Promise<number> {
+    return this.redis.xlen(`lobby:${lobbyId}:stream`);
   }
 
   /**

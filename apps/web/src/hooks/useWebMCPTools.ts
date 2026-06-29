@@ -22,6 +22,8 @@ interface WebMCPToolsOptions {
     isFinal: boolean;
     speaker?: string;
     timestamp?: string | number;
+    participantId?: string;
+    utteranceId?: string;
   }>;
   onToggleMute: () => void;
   onInitiateGlobalMute: () => Promise<unknown>;
@@ -411,6 +413,8 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
             speaker: t.speaker || 'unknown',
             timestamp: typeof t.timestamp === 'string' ? new Date(t.timestamp).getTime() : (t.timestamp || Date.now()),
             isFinal: t.isFinal,
+            participantId: t.participantId,
+            utteranceId: t.utteranceId,
           }));
           return { entries };
         },

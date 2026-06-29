@@ -382,7 +382,38 @@ done
 
 if [ "$GATE_PASSED" = true ]; then
   log "=== AUDIO PIPELINE VERIFIED ==="
-  progress_write event=info message="AUDIO_PIPELINE_VERIFIED" phase=diagnostics
+  
+  # Sprint 7: verify TWO distinct speaker participantIds appear in transcript.
+  # Both tabs share the same lobby SSE stream, so check Tab 0's transcript only.
+  GATE_ATTRIB_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$PORT_A" 2>/dev/null || echo '{"entries":[]}')
+  GATE_SPEAKERS=$(echo "$GATE_ATTRIB_TRANSCRIPT" | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+entries = data.get('entries', data.get('content', []))
+if isinstance(entries, list) and len(entries) > 0:
+    # prefer participantId, fall back to speaker
+    ids = {e.get('participantId') or e.get('speaker') or '' for e in entries if isinstance(e, dict)}
+    print(','.join(sorted(ids)))
+" 2>/dev/null || echo "")
+  GATE_SPEAKER_MATCH=$(echo "$GATE_SPEAKERS" | python3 -c "
+import sys
+speakers = sys.stdin.read().strip()
+has_a = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' in speakers
+has_b = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' in speakers
+print('true' if has_a and has_b else 'false')
+" 2>/dev/null || echo "false")
+  
+  if [ "$GATE_SPEAKER_MATCH" = "true" ]; then
+    log "Gate — Speaker attribution: both speaker UUIDs present ($GATE_SPEAKERS)"
+    progress_write event=info message="AUDIO_PIPELINE_VERIFIED" phase=diagnostics
+  else
+    log "Gate — SPEAKER ATTRIBUTION BROKEN: only found speakers=[$GATE_SPEAKERS]"
+    GATE_PASSED=false
+  fi
+fi
+
+if [ "$GATE_PASSED" = true ]; then
+  true  # gate passed including speaker check
 else
   log "=== AUDIO PIPELINE BROKEN — aborting ==="
   progress_write event=error message="AUDIO_PIPELINE_BROKEN" phase=diagnostics
@@ -425,7 +456,8 @@ START_TIME=$(date +%s)
 SNAPSHOTS=()
 TURN_ERRORS=0
 NO_NEW_TRANSCRIPT_STREAK=0
-LAST_TRANSCRIPT_COUNT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>>"${ERR_DIR}/transcript.log" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "0")
+LAST_TRANSCRIPT_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcript-count" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('count',0))" 2>/dev/null || echo "0")
+log "  Initial backend transcript count: $LAST_TRANSCRIPT_COUNT"
 
 for i in $(seq 0 $((TURN_COUNT - 1))); do
   # Read pre-computed turn data from temp file (single Python call instead of 3-4)
@@ -469,8 +501,8 @@ print(f\"{t['voice']}|{t['file']}|{t['durationMs']}\")
   WAIT_TIME=$(python3 -c "import math; print(max(0.5, math.ceil($DURATION_MS / 1000) + $GAP_SECONDS))")
   sleep "$WAIT_TIME"
 
-  # Mid-run transcript stall check (Task 2.3)
-  CURRENT_TRANSCRIPT_COUNT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>>"${ERR_DIR}/transcript.log" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "$LAST_TRANSCRIPT_COUNT")
+  # Mid-run transcript stall check — uses durable backend Redis XLEN counter
+  CURRENT_TRANSCRIPT_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcript-count" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('count',0))" 2>/dev/null || echo "$LAST_TRANSCRIPT_COUNT")
   if [ "$CURRENT_TRANSCRIPT_COUNT" -gt "$LAST_TRANSCRIPT_COUNT" ]; then
     NO_NEW_TRANSCRIPT_STREAK=0
     LAST_TRANSCRIPT_COUNT="$CURRENT_TRANSCRIPT_COUNT"
@@ -537,6 +569,34 @@ ACTIONS=$(execute get_caroline_actions '{"limit":200}' 0 "$PORT_A" 2>/dev/null |
 TRANSCRIPT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>/dev/null || echo '{"entries":[]}')
 DEBUG=$(execute get_debug_state '{}' 0 "$PORT_A" 2>/dev/null || echo '{}')
 AUTOMERGE=$(execute get_automerge_state '{}' 0 "$PORT_A" 2>/dev/null || echo '{}')
+
+# Sprint 7: final speaker attribution verification.
+# Must have two distinct speaker participantIds matching the two test users.
+ATTRIB_SPEAKERS=$(echo "$TRANSCRIPT" | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+entries = data.get('entries', data.get('content', []))
+if isinstance(entries, list) and len(entries) > 0:
+    ids = {e.get('participantId') or e.get('speaker') or '' for e in entries if isinstance(e, dict)}
+    print(','.join(sorted(ids)))
+" 2>/dev/null || echo "")
+ATTRIB_OK=$(echo "$ATTRIB_SPEAKERS" | python3 -c "
+import sys
+s = sys.stdin.read().strip()
+has_a = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' in s
+has_b = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' in s
+print('true' if has_a and has_b else 'false')
+" 2>/dev/null || echo "false")
+if [ "$ATTRIB_OK" != "true" ]; then
+  log "=== SPEAKER ATTRIBUTION BROKEN — aborting ==="
+  log "  Expected speakers: aaaaaaaa-aaaa-... AND bbbbbbbb-bbbb-..."
+  log "  Actual speakers found: $ATTRIB_SPEAKERS"
+  progress_write event=error message="SPEAKER_ATTRIBUTION_BROKEN" speakers_found="$ATTRIB_SPEAKERS"
+  restore_audio_device 2>/dev/null || true
+  exit 1
+fi
+log "Speaker attribution verified: speakers=[$ATTRIB_SPEAKERS]"
+ATTRIB_SPEAKER_COUNT=$(echo "$ATTRIB_SPEAKERS" | tr ',' '\n' | grep -c . || echo "0")
 
 # ─── Assemble Result Bundle ─────────────────────────────────────
 log "Assembling result bundle..."
@@ -658,8 +718,9 @@ log "  Final shapes (Tab 0): $SHAPE_COUNT_0"
 log "  Final shapes (Tab 1): $SHAPE_COUNT_1"
 log "  Distiller actions: $ACTION_COUNT"
 log "  Transcript entries: $ENTRY_COUNT"
+log "  Distinct speakers: $ATTRIB_SPEAKER_COUNT ($ATTRIB_SPEAKERS)"
 
-progress_write event=complete shapes_tab0="$SHAPE_COUNT_0" shapes_tab1="$SHAPE_COUNT_1" actions="$ACTION_COUNT" transcript_entries="$ENTRY_COUNT" snapshots="$SNAPSHOT_COUNT" turn_errors="$TURN_ERRORS" playback_duration_s="$PLAYBACK_DURATION"
+progress_write event=complete shapes_tab0="$SHAPE_COUNT_0" shapes_tab1="$SHAPE_COUNT_1" actions="$ACTION_COUNT" transcript_entries="$ENTRY_COUNT" snapshots="$SNAPSHOT_COUNT" turn_errors="$TURN_ERRORS" playback_duration_s="$PLAYBACK_DURATION" speaker_count="$ATTRIB_SPEAKER_COUNT" speakers="$ATTRIB_SPEAKERS"
 
 # Restore audio
 restore_audio_device 2>/dev/null || true
