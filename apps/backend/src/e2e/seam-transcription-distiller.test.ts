@@ -64,6 +64,7 @@ describe('Transcription → Distiller (Contract)', () => {
         type: 'transcript',
         content: u.content,
         timestamp: u.ts.toString(),
+        utteranceId: `${u.userId}:${u.ts}`,
       };
       const id = await redis.xadd(
         STREAM_KEY, 'MAXLEN', '~', '10000', '*',
@@ -130,6 +131,7 @@ describe('Transcription → Distiller (Contract)', () => {
         type: 'transcript',
         content: `Turn ${i + 1} from ${speakers[i]}`,
         timestamp: (Date.now() + i * 100).toString(),
+        utteranceId: `${speakers[i]!}:${Date.now() + i}`,
       };
       await redis.xadd(
         testKey, 'MAXLEN', '~', '10000', '*',

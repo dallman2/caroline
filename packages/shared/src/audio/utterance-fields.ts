@@ -9,6 +9,7 @@ export const UTTERANCE_STREAM_FIELDS = [
   'type',
   'content',
   'timestamp',
+  'utteranceId',
 ] as const;
 
 export type UtteranceStreamField = (typeof UTTERANCE_STREAM_FIELDS)[number];

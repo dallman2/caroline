@@ -281,6 +281,7 @@ export class TranscriptionManager {
         type: 'transcript',
         content: utterance.text,
         timestamp: utterance.timestamp.toString(),
+        utteranceId: utterance.utteranceId || '',
       };
 
       this.redis.xadd(
