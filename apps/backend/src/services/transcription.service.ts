@@ -5,7 +5,7 @@ import Redis from 'ioredis';
 import * as mediasoup from 'mediasoup';
 import { createInternalClient } from './api.client';
 import * as dns from 'node:dns/promises';
-import { transcriptionPipelineSetupFailures, transcriptEntriesProduced } from '../metrics';
+import { transcriptionPipelineSetupFailures, transcriptEntriesProduced, transcriptionProducerClosedMidrun } from '../metrics';
 
 interface RedisUtterance {
   text: string;
@@ -42,7 +42,10 @@ export class TranscriptionService {
 
     // Subscribe to transcription utterances from the audio worker
     const sub = new Redis(process.env['REDIS_URL'] || 'redis://localhost:6379');
-    sub.on('error', (err) => logger.error('Redis subscription error in TranscriptionService', { error: err }));
+    sub.on('error', (err) => {
+      logger.error('Redis subscription error in TranscriptionService', { error: err });
+      void sub.subscribe('transcription:utterance');
+    });
     
     void sub.subscribe('transcription:utterance');
     sub.on('message', (channel, message) => {
@@ -225,7 +228,9 @@ export class TranscriptionService {
       });
 
       producer.on('@close', () => {
-        logger.info('Producer closed, notifying audio worker', { producerId: producer.id });
+        logger.warn('Producer closed, notifying audio worker', { producerId: producer.id, lobbyId, participantId });
+        transcriptionProducerClosedMidrun.inc({ lobby_id: lobbyId });
+        this.sseService.broadcast(lobbyId, 'producer_closed', { producerId: producer.id, participantId });
         this.consumerStates.delete(producer.id);
         void this.workerClient('/transcribe/stop', {
           method: 'POST',

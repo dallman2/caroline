@@ -45,6 +45,7 @@ describe('Audio Worker → Redis (Contract)', () => {
       type: 'transcript',
       content: 'Testing audio→Redis seam contract',
       timestamp: Date.now().toString(),
+      utteranceId: `${USER_ID}:${Date.now()}`,
     };
 
     const entryId = await redis.xadd(
@@ -91,6 +92,7 @@ describe('Audio Worker → Redis (Contract)', () => {
         type: 'transcript',
         content,
         timestamp: Date.now().toString(),
+        utteranceId: `${USER_ID}:${Date.now() + i}`,
       };
       const id = await redis.xadd(
         STREAM_KEY, 'MAXLEN', '~', '10000', '*',
@@ -166,6 +168,7 @@ describe('Audio Worker → Redis (Contract)', () => {
         type: 'transcript',
         content: `Fill entry ${i}`,
         timestamp: Date.now().toString(),
+        utteranceId: `${USER_ID}:${Date.now() + i}`,
       };
       await redis.xadd(
         STREAM_KEY, 'MAXLEN', '~', '20', '*',

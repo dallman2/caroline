@@ -135,6 +135,7 @@ describe('TranscriptionManager — speaker field in Redis', () => {
       'type', 'transcript',
       'content', 'hello world',
       'timestamp', expect.any(String),
+      'utteranceId', expect.any(String),
     );
   });
 

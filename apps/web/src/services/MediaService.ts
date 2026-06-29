@@ -80,7 +80,7 @@ export class MediaService {
         const history = data as Array<{ userId: string; speaker?: string; content: string; timestamp: string; type?: string; utteranceId?: string }>;
         for (const item of history) {
           if ('type' in item && item.type !== 'transcript') continue;
-          const dedupKey = item.utteranceId || `${item.content}|${item.timestamp}`;
+          const dedupKey = item.utteranceId || `${item.content}|${item.timestamp}|${item.userId || ''}`;
           if (this.seenTranscripts.has(dedupKey)) continue;
           this.seenTranscripts.add(dedupKey);
           const transcriptEvent: TranscriptionEvent = {

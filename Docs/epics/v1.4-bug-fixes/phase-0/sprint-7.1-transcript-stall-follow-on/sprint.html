@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="7.1" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="7.1" data-status="completed">
 
 <header>
   <h1>Sprint 7.1: Transcript Stall Follow-On — Latent Bugs from MIDRUN_TRANSCRIPT_STALL RCA</h1>
@@ -75,7 +75,7 @@
   <h3>1. Fix History/Live Dedup-Key Asymmetry</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Add participantId to history dedup fallback in MediaService.ts</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -84,7 +84,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Persist utteranceId in Redis stream</strong>
         <data data-files="apps/audio-worker/src/TranscriptionManager.ts, packages/shared/src/audio/utterance-fields.ts"></data>
@@ -97,7 +97,7 @@
   <h3>2. Producer @close Observability</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Promote producer @close log + add metric + emit SSE event</strong>
         <data data-files="apps/backend/src/services/transcription.service.ts, apps/backend/src/metrics.ts, apps/backend/src/services/sse.service.ts"></data>
@@ -110,7 +110,7 @@
   <h3>3. Redis PubSub Recovery</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Re-subscribe on Redis subscription error</strong>
         <data data-files="apps/backend/src/services/transcription.service.ts"></data>

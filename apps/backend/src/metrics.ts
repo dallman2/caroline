@@ -75,3 +75,9 @@ export const transcriptEntriesProduced = new Counter({
   help: 'Total number of transcript entries produced (SSE-broadcast utterances), by lobby_id',
   labelNames: ['lobby_id'],
 });
+
+export const transcriptionProducerClosedMidrun = new Counter({
+  name: 'transcription_producer_closed_midrun_total',
+  help: 'Total number of mid-run producer closes (pipe teardown), by lobby_id',
+  labelNames: ['lobby_id'],
+});
