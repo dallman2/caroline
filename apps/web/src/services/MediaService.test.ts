@@ -1,6 +1,6 @@
 // @low-signal: mocks WebRTC boundary (MediaStreamTrack, MediaStream, navigator.mediaDevices)
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MediaService } from './MediaService';
+import { MediaService, type RemoteParticipantState } from './MediaService';
 import type { TranscriptionEvent, ParticipantView } from '@caroline/shared';
 
 function mockSyncService() {
@@ -395,5 +395,100 @@ describe('emitParticipants — ParticipantView[] emission (Sprint 6)', () => {
 
     const after = capturedParticipants[capturedParticipants.length - 1];
     expect(after!.find(p => p.userId === 'user-b')).toBeUndefined();
+  });
+});
+
+// ── V1: videoStream clobber-resistance tests ──────────────────────────
+
+describe('emitParticipants — videoStream preservation (V1)', () => {
+  let service: MediaService;
+  let syncMock: ReturnType<typeof createEventCapturingSyncService>;
+  let capturedParticipants: ParticipantView[][] = [];
+
+  beforeEach(() => {
+    syncMock = createEventCapturingSyncService();
+    service = new MediaService('test-lobby', syncMock as unknown as { onEvent: (eventName: string, handler: (data: unknown) => void) => () => void });
+    capturedParticipants = [];
+    service.setUserId('local-user-1');
+    service.onParticipantsChanged((pvs) => {
+      capturedParticipants.push(pvs);
+    });
+  });
+
+  function setRemoteVideo(userId: string, stream: MediaStream) {
+    const mapAccess = service as unknown as { remoteParticipantMap: Map<string, RemoteParticipantState> };
+    mapAccess.remoteParticipantMap.set(userId, {
+      userId,
+      hasAudio: true,
+      hasVideo: true,
+      videoStream: stream,
+    });
+    (service as unknown as { knownProducerIds: Set<string> }).knownProducerIds.add('prod-' + userId);
+  }
+
+  // T1: clobber-resistance lock-in — emitParticipants preserves videoStream from remoteParticipantMap
+  it('includes remote videoStream in ParticipantView when set on remoteParticipantMap (T1 — clobber-resistance lock-in)', () => {
+    const mockStream = createMockStream([createMockTrack()]);
+    setRemoteVideo('user-a', mockStream);
+
+    // Simulate _doStart trailing emit (or any other emit site)
+    (service as unknown as { emitParticipants(): void }).emitParticipants();
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    const remote = last!.find(p => p.userId === 'user-a');
+    expect(remote).toBeDefined();
+    expect(remote!.videoStream).toBe(mockStream);
+    expect(remote!.hasVideo).toBe(true);
+  });
+
+  // T2: late-joiner invariant — first joiner's video survives setup
+  it('preserves first-joiner video for late-joiner after setup (T2 — late-joiner asymmetry)', () => {
+    const mockStream = createMockStream([createMockTrack()]);
+
+    // Simulate state after _doStart consumed A's producers:
+    // A's audio and video are in the map (hasAudio + hasVideo both true, videoStream set by consumeRemoteProducer)
+    setRemoteVideo('user-a', mockStream);
+
+    // Simulate peer-joined for user-b — this also calls emitParticipants
+    const joinHandler = syncMock._handlers['peer-joined'];
+    if (joinHandler) joinHandler({ userId: 'user-b', displayName: 'User B' });
+
+    // After peer-joined, emit must still have A's videoStream
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    const remoteA = last!.find(p => p.userId === 'user-a');
+    expect(remoteA).toBeDefined();
+    expect(remoteA!.videoStream).toBe(mockStream);
+  });
+
+  // T3: mute-toggle re-clobber regression — remote videoStream survives any subsequent emitParticipants call
+  it('preserves remote videoStream after mute toggle (T3 — re-clobber regression)', () => {
+    const mockStream = createMockStream([createMockTrack()]);
+    setRemoteVideo('user-a', mockStream);
+
+    // Inject audioTrack so toggleMute works without throwing
+    (service as unknown as Record<string, unknown>).audioTrack = {
+      readyState: 'live',
+      enabled: true,
+      stop: vi.fn(),
+    } as unknown as MediaStreamTrack;
+
+    // toggleMute calls emitParticipants internally
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    service.toggleMute();
+
+    const afterMute = capturedParticipants[capturedParticipants.length - 1];
+    expect(afterMute).toBeDefined();
+    const remoteAfterMute = afterMute!.find(p => p.userId === 'user-a');
+    expect(remoteAfterMute).toBeDefined();
+    expect(remoteAfterMute!.videoStream).toBe(mockStream);
+
+    // Toggle back — videoStream must still be present
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    service.toggleMute();
+    const afterUnmute = capturedParticipants[capturedParticipants.length - 1];
+    const remoteAfterUnmute = afterUnmute!.find(p => p.userId === 'user-a');
+    expect(remoteAfterUnmute!.videoStream).toBe(mockStream);
   });
 });

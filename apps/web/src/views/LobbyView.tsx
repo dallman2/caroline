@@ -229,7 +229,7 @@ export const LobbyView: React.FC = () => {
       </FloatingPanel>
       <FloatingPanel
         title="Transcript"
-        defaultDockSide="right"
+        defaultDockSide="left"
       >
         <TranscriptSidebar
           transcripts={transcripts}

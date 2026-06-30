@@ -50,3 +50,18 @@ describe('useTranscription — participants (Sprint 6)', () => {
     expect(result.current.remoteParticipants.size).toBe(0);
   });
 });
+
+// V1: videoStream ownership moved to MediaService.emitParticipants → onParticipantsChanged.
+// onRemoteVideoTrack is now a no-op; state flows exclusively through ParticipantView[].
+describe('useTranscription — videoStream via onParticipantsChanged (V1)', () => {
+  it('participants state is initially empty (onRemoteVideoTrack no longer constructs MediaStreams)', () => {
+    const { result } = renderHook(() => useTranscription('test-lobby', mockSyncService(), 'user-1'), { wrapper });
+    expect(result.current.participants).toEqual([]);
+    expect(result.current.videoStream).toBeNull();
+  });
+
+  it('remoteParticipants Map is initially empty (ownership in MediaService)', () => {
+    const { result } = renderHook(() => useTranscription('test-lobby', mockSyncService(), 'user-1'), { wrapper });
+    expect(result.current.remoteParticipants.size).toBe(0);
+  });
+});

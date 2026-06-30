@@ -198,6 +198,10 @@ export class WebRtcService extends EventEmitter {
 
     const consumer = await transport.consume({ producerId, rtpCapabilities });
 
+    if (consumer.paused) {
+      await consumer.resume();
+    }
+
     consumer.on('transportclose', () => {
       consumer.close();
     });

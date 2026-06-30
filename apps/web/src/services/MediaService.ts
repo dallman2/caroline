@@ -27,6 +27,7 @@ export interface RemoteParticipantState {
   displayName?: string;
   hasAudio: boolean;
   hasVideo: boolean;
+  videoStream: MediaStream | null;
 }
 
 export class MediaService {
@@ -159,6 +160,7 @@ export class MediaService {
             displayName: d.displayName,
             hasAudio: false,
             hasVideo: false,
+            videoStream: null,
           });
           this.notifyRemoteParticipantsChange();
         }
@@ -193,6 +195,7 @@ export class MediaService {
                 displayName: p.displayName,
                 hasAudio: false,
                 hasVideo: false,
+                videoStream: null,
               });
             } else if (p.displayName && !existing.displayName) {
               existing.displayName = p.displayName;
@@ -447,12 +450,12 @@ export class MediaService {
       isAudioMuted: this.perUserMuted || this.globalMuted || !localAudioEnabled,
     });
 
-    // Remote participants
+    // Remote participants — videoStream now owned by MediaService via remoteParticipantMap
     for (const [, rp] of this.remoteParticipantMap) {
       participants.push({
         userId: rp.userId,
         displayName: rp.displayName || rp.userId.slice(0, 8),
-        videoStream: null, // MediaService does not create streams; tracks handled via onRemoteVideoTrack
+        videoStream: rp.videoStream ?? null,
         isLocal: false,
         hasAudio: rp.hasAudio,
         hasVideo: rp.hasVideo,
@@ -524,42 +527,56 @@ export class MediaService {
       this.knownProducerIds.add(producerId);
       this.remoteConsumers.set(producerId, consumer);
 
-      // Update participant state
-      const existing = this.remoteParticipantMap.get(userId) || { userId, hasAudio: false, hasVideo: false };
-      if (kind === 'video') {
-        existing.hasVideo = true;
-        logger.info(`[MediaService] Remote video consumed: userId=${userId} producerId=${producerId}`);
-      } else if (kind === 'audio') {
-        existing.hasAudio = true;
-      }
-      this.remoteParticipantMap.set(userId, existing);
-      this.notifyRemoteParticipantsChange();
-
-      // Forward the track to callbacks
+      // Extract the track — available synchronously in mediasoup-client 3.20.0
       const track = consumer.track;
       if (!track) {
         logger.warn(`[MediaService] consumeRemoteProducer: consumer.track is null for kind=${kind} userId=${userId} producerId=${producerId} — cannot forward`);
         return;
       }
+
+      // Update participant state (after track confirmed, before emit so stream is included)
+      const existing = this.remoteParticipantMap.get(userId) || { userId, hasAudio: false, hasVideo: false, videoStream: null };
       if (kind === 'video') {
-        logger.info(`[MediaService] Firing remote video track callback: userId=${userId} track=${track.id} kind=${track.kind}`);
+        existing.hasVideo = true;
+        existing.videoStream = new MediaStream([track]);
+        logger.info(`[MediaService] Remote video consumed: userId=${userId} producerId=${producerId} track=${track.id}`);
         this.onRemoteVideoTrackCallbacks.forEach(cb => cb(track, userId));
       } else if (kind === 'audio') {
+        existing.hasAudio = true;
         this.onRemoteAudioTrackCallbacks.forEach(cb => cb(track, userId));
       }
+      this.remoteParticipantMap.set(userId, existing);
+      this.notifyRemoteParticipantsChange();
 
       consumer.on('trackended', () => {
         this.knownProducerIds.delete(producerId);
         this.remoteConsumers.delete(producerId);
+        const rp = this.remoteParticipantMap.get(userId);
+        if (rp) rp.videoStream = null;
       });
 
       consumer.on('transportclose', () => {
         this.knownProducerIds.delete(producerId);
         this.remoteConsumers.delete(producerId);
+        const rp = this.remoteParticipantMap.get(userId);
+        if (rp) rp.videoStream = null;
       });
+
+      // mediasoup-client Consumer does not emit 'producerclose';
+      // the server-side producer-close propagates via SSE peer-left or
+      // the stopVideo → removeRemoteProducer path on the owner's client.
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      logger.warn(`[MediaService] Failed to consume remote producer ${producerId}`, { error: { message } });
+      const axiosStatus = (err as { response?: { status: number } })?.response?.status;
+      logger.warn(`[MediaService] Failed to consume remote ${kind} producer ${producerId}`, {
+        error: { message },
+        axiosStatus,
+        kind,
+        userId,
+        producerId,
+        hasRecvTransport: this.recvTransport !== null,
+        hasDevice: this.device !== null,
+      });
       this.onStatusCallbacks.forEach(cb => cb('error', `Failed to consume remote ${kind}: ${message}`));
     }
   }
@@ -573,12 +590,12 @@ export class MediaService {
     this.knownProducerIds.delete(producerId);
   }
 
-  private drainPendingRemoteProducers(): void {
+  private async drainPendingRemoteProducers(headers?: Record<string, string>): Promise<void> {
     if (this.pendingRemoteProducers.length === 0) return;
     logger.info(`[MediaService] Draining ${this.pendingRemoteProducers.length} pending remote producers`);
     const pending = this.pendingRemoteProducers.splice(0);
     for (const p of pending) {
-      this.consumeRemoteProducer(p.producerId, p.kind, p.userId);
+      await this.consumeRemoteProducer(p.producerId, p.kind, p.userId, headers);
     }
   }
 
@@ -668,7 +685,7 @@ export class MediaService {
       this.recvTransport = this.device.createRecvTransport(recvTransportInfo);
 
       // Drain any producers that arrived via SSE before recvTransport was ready
-      this.drainPendingRemoteProducers();
+      await this.drainPendingRemoteProducers(headers);
 
       this.recvTransport.on('connectionstatechange', (state: string) => {
         logger.info(`[MediaService] Recv transport ICE state: ${state}`);
@@ -692,7 +709,6 @@ export class MediaService {
       // Consume existing producers in the lobby (late-joiner case)
       await this.consumeExistingProducers(headers);
 
-      this.emitParticipants();
       this.onStatusCallbacks.forEach(cb => cb('ready', 'Connected'));
     } catch (err) {
       const error = err as Error;
@@ -783,7 +799,6 @@ export class MediaService {
 
       if (this.videoStream) {
         this.onVideoStreamCallbacks.forEach(cb => cb(this.videoStream));
-        this.emitParticipants();
       }
     } catch (err) {
       logger.warn('[MediaService] Video capture failed (non-fatal)', { error: { message: err instanceof Error ? err.message : String(err) } });
