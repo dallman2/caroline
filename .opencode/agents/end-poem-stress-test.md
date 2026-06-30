@@ -211,7 +211,7 @@ If the abort was `EARLY_INFRA_FAILURE`, run these diagnostics before suggesting 
 curl -s http://localhost:4050/health
 
 # Check distiller logs for API errors
-docker compose -p caroline-app logs distiller --tail 20
+docker compose -p caroline-app logs backend --tail 20
 
 # Check if Chrome and CDP are still reachable
 node apps/web/e2e/cdp-bridge.mjs get-url --port 9222 --page-index 0 2>/dev/null || echo "CDP unreachable"

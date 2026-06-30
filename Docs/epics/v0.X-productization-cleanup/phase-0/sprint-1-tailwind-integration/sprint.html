@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="1" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="1" data-status="completed">
 
 <header>
   <h1>Sprint 1: Tailwind CSS Integration</h1>
@@ -79,7 +79,7 @@
   <h3>1. Install &amp; Configure Tailwind</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Install packages and configure Vite plugin</strong>
         <data data-files="apps/web/package.json apps/web/vite.config.ts"></data>
@@ -87,7 +87,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Create Tailwind entrypoint CSS with design token mapping</strong>
         <data data-files="apps/web/src/tailwind.css apps/web/src/index.css"></data>
@@ -103,7 +103,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Wire Tailwind into the app entrypoint</strong>
         <data data-files="apps/web/src/main.tsx"></data>
@@ -115,7 +115,7 @@
   <h3>2. Convert Header.tsx — Eliminate the Last Global CSS</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Replace Header.css classNames with Tailwind utilities</strong>
         <data data-files="apps/web/src/components/Header.tsx apps/web/src/components/Header.css"></data>
@@ -136,7 +136,7 @@
   <h3>3. Convert Layout/Sizing/Typography Across All Components</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Convert remaining CSS Modules to hybrid Tailwind + CSS Modules</strong>
         <data data-files="apps/web/src/components/ui/Button.module.css apps/web/src/components/ui/Dialog.module.css apps/web/src/components/ui/ThemeToggle.module.css apps/web/src/components/ui/StatusDot.module.css apps/web/src/components/lobby/TranscriptSidebar.module.css apps/web/src/components/lobby/ParticipantsSidebar.module.css apps/web/src/components/lobby/GlobalMuteBanner.module.css apps/web/src/components/lobby/CanvasArea.module.css apps/web/src/components/lobby/SnippingTool.module.css apps/web/src/components/dashboard/LobbyCard.module.css apps/web/src/components/settings/SettingsDialog.module.css apps/web/src/components/agent/AgentDebugPanel.module.css apps/web/src/views/DashboardView.module.css apps/web/src/views/LoginView.module.css apps/web/src/views/LobbyView.module.css"></data>
@@ -175,7 +175,7 @@
   <h3>4. Clean Up &amp; Verify</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Remove unused CSS and stale imports</strong>
         <data data-files="apps/web/src/components/Header.css apps/web/src/main.tsx"></data>
@@ -183,7 +183,7 @@
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Visual smoke test across all themes</strong>
         <data data-files="apps/web/src/views/DashboardView.tsx apps/web/src/views/LoginView.tsx apps/web/src/views/LobbyView.tsx"></data>
@@ -195,7 +195,7 @@
   <h3>5. Verification &amp; Regression Guard</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Full lint + typecheck + test pass</strong>
         <data data-files=""></data>

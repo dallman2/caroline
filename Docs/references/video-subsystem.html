@@ -289,31 +289,31 @@
     <li><code>get_video_state</code> defined at <code>packages/shared/src/agent/tools.ts:500-532</code>, registered at <code>apps/web/src/hooks/useWebMCPTools.ts:628-643</code></li>
   </ul>
 
-  <h3 id="five-derivation-divergence">Known Design Issue: Five-Derivation Participant/Video State Divergence</h3>
-  <p>Participant/video state is derived in <strong>five</strong> places (not three as previously believed):</p>
+  <h3 id="five-derivation-divergence">Participant/Video State Divergence — Resolved in Sprint 6</h3>
+  <p>Participant/video state was previously derived in <strong>five</strong> places:</p>
   <ol>
-    <li><code>PresenceService.producerOwners</code> — backend authoritative for SSE broadcast (<code>apps/backend/src/services/presence.service.ts:19</code>)</li>
-    <li><code>MediaService.remoteParticipantMap</code> — web service layer (<code>apps/web/src/services/MediaService.ts:58,154,402,456,521,814,854</code>)</li>
-    <li><code>useTranscription.remoteParticipants</code> — hook state (<code>apps/web/src/hooks/useTranscription.ts:28</code>)</li>
-    <li><code>LobbyView.participants[]</code> — array re-derived from hook state (<code>apps/web/src/views/LobbyView.tsx:107-143</code>)</li>
-    <li><code>videoState</code> WebMCP callback — re-iterates <code>remoteParticipants</code> again (<code>apps/web/src/views/LobbyView.tsx:191-197</code>)</li>
+    <li><code>PresenceService.producerOwners</code> — backend authoritative for SSE broadcast (<code>apps/backend/src/services/presence.service.ts:19</code>) — <strong>unchanged, out of scope</strong></li>
+    <li><code>MediaService.remoteParticipantMap</code> — web service layer (<code>apps/web/src/services/MediaService.ts:59</code>) — <strong>now feeds into single ParticipantView[] via emitParticipants()</strong></li>
+    <li><code>useTranscription.remoteParticipants</code> — hook state — <strong>replaced by direct ParticipantView[] subscription to onParticipantsChanged</strong></li>
+    <li><code>LobbyView.participants[]</code> — array re-derived from hook state — <strong>removed; reads hook participants directly</strong></li>
+    <li><code>videoState</code> WebMCP callback — re-iterated remoteParticipants again — <strong>simplified to a selector on ParticipantView[]</strong></li>
   </ol>
-  <p><strong>Current mitigations:</strong> self-guards at <code>MediaService.ts:135</code> and <code>webrtc.routes.ts:133-150</code>; dedup test at <code>LobbyView-dedup.test.tsx</code>.</p>
-  <p><strong>Planned fix:</strong> <code>MediaService</code> emits a single typed <code>ParticipantView[]</code> and owns all self-filtering; <code>useTranscription</code> holds the array as state; <code>LobbyView</code> renders it directly; <code>videoState</code> becomes a <code>MediaService</code> selector. This consolidation is scheduled for <strong>Sprint 6</strong> (<a href="../epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html">sprint-6-mediaservice-participant-consolidation</a>) — <strong>NOT executed in Sprint 5</strong>.</p>
+  <p><strong>Resolution (Sprint 6):</strong> <code>MediaService</code> owns the single-source-of-truth <code>ParticipantView[]</code> emitted via <code>onParticipantsChanged</code> callback. <code>emitParticipants()</code> builds the flat array from local device state + <code>remoteParticipantMap</code>. Self-filtering (local user excluded from remote entries) is enforced at the <code>MediaService</code> level. <code>useTranscription</code> holds the array as state; <code>LobbyView</code> reads it directly with only a displayName augmentation; <code>videoState</code> WebMCP callback is a simple selector. The five-hop derivation chain is collapsed to one hop: <code>MediaService → hook → view</code>.</p>
+  <p>See <a href="../epics/v1.4-bug-fixes/phase-0/sprint-6-mediaservice-participant-consolidation/sprint.html">Sprint 6 plan</a> for implementation details.</p>
 
   <div class="callout">
-    <strong>Diagram: Application-Level Sync</strong>
+    <strong>Diagram: Application-Level Sync (post-Sprint 6 consolidation)</strong>
     <div class="diagram-panel">
       <span class="box">Automerge CRDT<br>(canvas shapes only)</span>
       <span style="margin: 0 2rem;">—video is NOT here—</span><br>
       <span class="edge-sse">SSE events:</span><br>
       <span class="box">PresenceService<br>producerOwners</span> <span class="arrow edge-sse">──peer-producer──</span>
-      <span class="box">MediaService<br>remoteParticipantMap</span> <span class="arrow">→</span>
-      <span class="box">useTranscription<br>remoteParticipants</span> <span class="arrow">→</span>
-      <span class="box">LobbyView<br>participants[]</span> <span class="arrow">→</span>
-      <span class="box">videoState<br>(WebMCP)</span>
+      <span class="box">MediaService<br>remoteParticipantMap<br>+ emitParticipants()</span> <span class="arrow">──onParticipantsChanged──</span>
+      <span class="box">useTranscription<br>participants: ParticipantView[]</span> <span class="arrow">→</span>
+      <span class="box">LobbyView<br>direct read +<br>displayName aug</span> <span class="arrow">→</span>
+      <span class="box">videoState<br>(WebMCP selector)</span>
       <br><br>
-      <span style="font-size:0.8rem; color: #dc3545;">5 derivations of the same state — consolidation scheduled for Sprint 6.</span>
+      <span style="font-size:0.8rem; color: #198754;">Single-source-of-truth: MediaService → hook → view (1 hop). Sprint 6 consolidation.</span>
     </div>
   </div>
 </section>

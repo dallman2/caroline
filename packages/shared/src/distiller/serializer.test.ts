@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { serializeWhiteboard } from '@caroline/shared/node';
-import { WhiteboardDoc } from '@caroline/shared';
+import { serializeWhiteboard } from '../node';
+import type { WhiteboardDoc } from '../schemas/automerge';
 
 describe('Distiller Serializer', () => {
   it('should handle empty documents gracefully', () => {

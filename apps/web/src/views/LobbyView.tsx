@@ -49,8 +49,7 @@ export const LobbyView: React.FC = () => {
     language,
     setLanguage,
     volume,
-    videoStream,
-    remoteParticipants,
+    participants: hookParticipants,
     toggleMute,
     toggleVideo,
     setGlobalMuteState,
@@ -97,50 +96,29 @@ export const LobbyView: React.FC = () => {
     if (user?.id && user?.displayName) {
       map.set(user.id, user.displayName);
     }
-    for (const [uid, p] of remoteParticipants) {
-      if (p.displayName) map.set(uid, p.displayName);
-      else if (!map.has(uid)) map.set(uid, uid.slice(0, 8));
+    for (const p of hookParticipants) {
+      if (!p.isLocal && p.displayName && p.displayName !== p.userId.slice(0, 8)) {
+        map.set(p.userId, p.displayName);
+      } else if (!p.isLocal && !map.has(p.userId)) {
+        map.set(p.userId, p.userId.slice(0, 8));
+      }
     }
     return map;
-  }, [user, remoteParticipants]);
+  }, [user, hookParticipants]);
 
-  const participants = useMemo(() => {
-    const list: Array<{
-      userId: string;
-      displayName: string;
-      videoStream: MediaStream | null;
-      isLocal: boolean;
-      isAudioMuted: boolean;
-    }> = [];
-
-    // Local participant first
-    if (user) {
-      list.push({
-        userId: user.id,
-        displayName: user.displayName || 'You',
-        videoStream,
-        isLocal: true,
-        isAudioMuted: isMuted,
-      });
-    }
-
-    // Remote participants — filter out the local user's own userId.
-    // Any upstream self-leak (e.g. peer-producer without self-guard,
-    // undefined producer userId) should never produce a duplicate tile
-    // alongside the localSelf entry above.
-    for (const [uid, p] of remoteParticipants) {
-      if (user && uid === user.id) continue;
-      list.push({
-        userId: uid,
-        displayName: participantNames.get(uid) || uid.slice(0, 8),
-        videoStream: p.videoStream,
-        isLocal: false,
-        isAudioMuted: false,
-      });
-    }
-
-    return list;
-  }, [user, videoStream, isMuted, remoteParticipants, participantNames]);
+  // Sprint 6: participants array comes directly from MediaService → hook.
+  // Only local displayName is augmented from auth context.
+  const participants = useMemo(() =>
+    hookParticipants.map((p) => ({
+      userId: p.userId,
+      displayName: p.isLocal
+        ? (user?.displayName || 'You')
+        : (p.displayName || p.userId.slice(0, 8)),
+      videoStream: p.videoStream,
+      isLocal: p.isLocal,
+      isAudioMuted: p.isAudioMuted,
+    })),
+  [hookParticipants, user]);
 
   const toggleSnip = useCallback(() => {
     setSnipMode((prev) => !prev);
@@ -189,12 +167,12 @@ export const LobbyView: React.FC = () => {
     lobbyMetrics: getLobbyMetrics,
     isDebug,
     videoState: useCallback(() => ({
-      localCameraActive: videoStream !== null,
-      remotePeers: Array.from(remoteParticipants.entries()).map(([uid, p]) => ({
-        userId: uid,
-        hasVideoTrack: p.videoStream !== null,
+      localCameraActive: hookParticipants.find(v => v.isLocal)?.hasVideo ?? false,
+      remotePeers: hookParticipants.filter(v => !v.isLocal).map(v => ({
+        userId: v.userId,
+        hasVideoTrack: v.hasVideo,
       })),
-    }), [videoStream, remoteParticipants]),
+    }), [hookParticipants]),
     onReplaceAudioTrack: replaceAudioTrack,
     lobbyName,
     participantCount: participants.length,

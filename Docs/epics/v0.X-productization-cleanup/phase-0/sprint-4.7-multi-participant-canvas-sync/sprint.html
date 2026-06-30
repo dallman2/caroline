@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 4.7: Multi-Participant &amp; Canvas Sync — Phase 0 — v0.X-productization-cleanup</title>
+<title>Sprint 4.7: Multi-Participant & Canvas Sync — Phase 0 — v0.X-productization-cleanup</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
@@ -78,7 +78,7 @@
   <h3>1. consumeExistingProducers userId Fix</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Remove the userId guard from consumeExistingProducers</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -90,7 +90,7 @@
   <h3>2. SSE Registration Gap Fix</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Reorder start() to connect SSE before consuming existing producers</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -102,7 +102,7 @@
   <h3>3. Canvas Shape Index Collision Fix</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Implement unique index allocation in factory functions</strong>
         <data data-files="packages/shared/src/distiller/factories/index.ts,packages/shared/src/distiller/factories/text.ts,packages/shared/src/distiller/factories/note.ts,packages/shared/src/distiller/factories/geo.ts,packages/shared/src/distiller/factories/arrow.ts,packages/shared/src/distiller/factories/line.ts"></data>
@@ -110,7 +110,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Fix Automerge sync state staleness for distiller changes</strong>
         <data data-files="apps/backend/src/services/sync.service.ts"></data>
@@ -154,7 +154,7 @@
       </div>
     </li>
     <li data-task-id="4.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.5: Full test gate</strong>
         <data data-files=""></data>
@@ -196,7 +196,7 @@
     <li>
       <input type="checkbox">
       <span>get_canvas_shapes returns ≥1 shape after distiller processes transcription</span>
-      <code>cdp-bridge.mjs execute 'get_canvas_shapes' '{}' → shapes.length > 0</code>
+      <code>cdp-bridge.mjs execute 'get_canvas_shapes' '{}' → shapes.length &gt; 0</code>
     </li>
     <li>
       <input type="checkbox">
@@ -221,7 +221,7 @@
     <li>
       <input type="checkbox">
       <span>pnpm typecheck + test:ci pass</span>
-      <code>pnpm typecheck && pnpm test:ci</code>
+      <code>pnpm typecheck &amp;&amp; pnpm test:ci</code>
     </li>
   </ul>
 </section>

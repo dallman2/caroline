@@ -5,6 +5,7 @@ import type { LobbyDoc } from '@caroline/shared';
 import { RedisService } from './redis.service';
 import type { SyncService, DistillerToolCall } from './sync.service';
 import { createLLMClient, getDefaultModel, isDeepSeekProvider, type DeepSeekChatCompletionCreateParams, constructDistillerContext } from '@caroline/shared/node';
+import { hasNearDuplicate, isArrowDuplicate } from '@caroline/shared/node';
 import type { OpenAI } from 'openai';
 import { Counter, Gauge } from 'prom-client';
 
@@ -13,6 +14,16 @@ const XAUTOCLAIM_IDLE_MS = 30_000;
 const MAX_DELIVERY_COUNT = 3;
 const BATCH_COUNT = 100;
 const BLOCK_MS = 5000;
+const CONTEXT_WINDOW = parseInt(process.env['DISTILLER_CONTEXT_WINDOW'] || '20', 10);
+
+// Per-lobby sliding context window: retains recent transcript entries across
+// distillation cycles so each LLM call sees richer conversational context.
+interface BufferEntry {
+  userId: string;
+  content: string;
+  timestamp: string;
+  utteranceIds: string[];
+}
 
 interface StreamEntry {
   userId: string;
@@ -56,6 +67,8 @@ export class DistillerWorkerService {
   private groupName = GROUP_NAME;
   private llmClient: ReturnType<typeof createLLMClient>;
   private running = false;
+  private contextWindow: Map<string, BufferEntry[]> = new Map();
+  private rejectedActions: Map<string, Array<{ tool: string; shapeId: string; text: string; reason: string; similarShapeId?: string }>> = new Map();
 
   constructor(
     private redisService: RedisService,
@@ -122,11 +135,20 @@ export class DistillerWorkerService {
 
     const allEntryIds = combined.map(e => e.id);
     // Redis stream boundary: XREADGROUP returns Record<string, string>
-    const transcripts = this.mergeTranscripts(combined.map(e => ({ ...e.fields, id: e.id } as unknown as StreamEntry)));
-    if (transcripts.length === 0) {
+    const currentTranscripts = this.mergeTranscripts(combined.map(e => ({ ...e.fields, id: e.id } as unknown as StreamEntry)));
+    if (currentTranscripts.length === 0) {
       await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
       return;
     }
+
+    // --- Sliding context window: merge current cycle with retained buffer ---
+    const buffer = this.contextWindow.get(lobbyId) || [];
+    // Deduplicate by utteranceId: current cycle takes precedence over buffer
+    const currentUids = new Set(currentTranscripts.flatMap(t => t.utteranceIds));
+    const retainedBuffer = buffer.filter(b => !b.utteranceIds.some(uid => currentUids.has(uid)));
+    const fullTranscripts = [...retainedBuffer, ...currentTranscripts];
+    // Prune buffer to max window size (sorted by recency from current cycle)
+    this.contextWindow.set(lobbyId, fullTranscripts.slice(-CONTEXT_WINDOW));
 
     // Direct snapshot access (no HTTP roundtrip)
     // Automerge WASM snapshot → typed LobbyDoc boundary
@@ -144,10 +166,30 @@ export class DistillerWorkerService {
 
     const messages = constructDistillerContext(
       doc.whiteboard,
-      transcripts.map(t => ({ userId: t.userId, content: t.content, timestamp: t.timestamp }))
+      fullTranscripts.map(t => ({ userId: t.userId, content: t.content, timestamp: t.timestamp }))
     );
 
-    const hasTranscriptContent = transcripts.length > 0;
+    // --- Surface rejected actions from previous cycle as LLM-visible feedback ---
+    const previousRejections = this.rejectedActions.get(lobbyId);
+    if (previousRejections && previousRejections.length > 0) {
+      const rejectionLines = previousRejections.map(r =>
+        `- ${r.tool} shapeId='${r.shapeId}' REJECTED: ${r.reason}`
+      );
+      const rejectionNote = `## Recently Rejected Tool Calls (your previous attempt was blocked — these shapes were NOT created)\n${rejectionLines.join('\n')}`;
+
+      // Append to the user message (last message in the array)
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg && lastMsg.role === 'user') {
+        lastMsg.content = rejectionNote + '\n\n' + (lastMsg.content as string);
+      }
+
+      // Clear after surfacing
+      this.rejectedActions.set(lobbyId, []);
+    }
+
+    const hasTranscriptContent = fullTranscripts.length > 0;
+    // Determine if the current batch has substantive content for retry heuristic
+    const hasSubstantiveContent = currentTranscripts.some(t => t.content.trim().length > 0);
 
     const LLM_MAX_RETRIES = 2;
     let llmResponse: OpenAI.Chat.Completions.ChatCompletion | null = null;
@@ -211,12 +253,121 @@ export class DistillerWorkerService {
     });
 
     const toolCalls = choice?.tool_calls;
-    if (toolCalls && toolCalls.length > 0) {
-      const parsedCalls = this.parseToolCalls(toolCalls, lobbyId);
 
-      if (parsedCalls.length > 0) {
+    // --- Retry-on-zero-toolcalls heuristic (Task 3.1) ---
+    let retryResponse: OpenAI.Chat.Completions.ChatCompletion | null = null;
+    let retryUsed = false;
+
+    if ((!toolCalls || toolCalls.length === 0) && hasSubstantiveContent) {
+      retryUsed = true;
+      logger.info('In-process zero tool calls with substantive content — retrying with assertive prompt', { lobbyId });
+
+      // Augment the user message, keep system message unchanged
+      const retryMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+        ...messages.slice(0, -1),
+        {
+          role: 'user',
+          content: (messages[messages.length - 1]?.content as string || '') +
+            '\n\nThe conversation above contains substantive content. You MUST create at least one shape — a simple text note with the conversation topic is sufficient.',
+        },
+      ];
+
+      for (let retryAttempt = 0; retryAttempt <= 0; retryAttempt++) {
+        try {
+          const retryStart = Date.now();
+          const baseParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+            model: getDefaultModel(),
+            messages: retryMessages,
+            tools: WHITEBOARD_TOOLS,
+            tool_choice: 'required',
+            temperature: 0.3,
+            parallel_tool_calls: true,
+          };
+          const params = (isDeepSeekProvider()
+            ? { ...baseParams, thinking: { type: 'disabled' as const } }
+            : baseParams) as DeepSeekChatCompletionCreateParams;
+          retryResponse = await this.llmClient.chat.completions.create(params);
+          llmLatency += Date.now() - retryStart;
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn('In-process retry LLM call failed', {
+            lobbyId, error: { message: msg },
+          });
+        }
+      }
+    }
+
+    // Use retry response if available, otherwise original
+    const effectiveResponse = retryResponse || llmResponse;
+    const effectiveChoice = effectiveResponse.choices[0]?.message;
+    const effectiveToolCalls = effectiveChoice?.tool_calls;
+
+    if (effectiveToolCalls && effectiveToolCalls.length > 0) {
+      const parsedCalls = this.parseToolCalls(effectiveToolCalls, lobbyId);
+
+      // --- Pre-validation dedup guard ---
+      const dedupedCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const rejected = this.rejectedActions.get(lobbyId) || [];
+
+      for (const call of parsedCalls) {
+        const argsStr = call.args as Record<string, string | null | undefined>;
+        if (call.name === 'create_concept' || call.name === 'create_shape' || call.name === 'create_frame') {
+          const text = argsStr.text || (call.name === 'create_frame' ? '' : '');
+          const shapeId = argsStr.shapeId || 'unknown';
+
+          if (text && text.trim().length > 0) {
+            // Get the whiteboard records from the doc snapshot (before mutations)
+            const records = doc.whiteboard?.records ?? {};
+            const result = hasNearDuplicate(records, text, 0.6);
+            if (result.isDuplicate) {
+              // Strip shape: prefix for display
+              const displayId = result.existingShapeId?.startsWith('shape:')
+                ? result.existingShapeId.slice(6)
+                : result.existingShapeId;
+              rejected.push({
+                tool: call.name,
+                shapeId,
+                text: text.substring(0, 80),
+                reason: `near-duplicate of existing shape [${displayId}] (similarity ${result.similarity.toFixed(2)})`,
+                similarShapeId: result.existingShapeId,
+              });
+              logger.warn('In-process distiller tool call blocked as near-duplicate', {
+                lobbyId, tool: call.name, shapeId, existingShapeId: result.existingShapeId,
+                similarity: result.similarity.toFixed(2),
+              });
+              continue; // Drop this call
+            }
+          }
+        } else if (call.name === 'create_arrow') {
+          const text = argsStr.text || '';
+          const fromId = argsStr.fromId || null;
+          const toId = argsStr.toId || null;
+          const shapeId = argsStr.shapeId || 'unknown';
+          const records = doc.whiteboard?.records ?? {};
+          const result = isArrowDuplicate(records, text, fromId, toId);
+          if (result.isDuplicate) {
+            rejected.push({
+              tool: call.name,
+              shapeId,
+              text: text.substring(0, 80),
+              reason: `duplicate arrow — same text, fromId, and toId as existing [${result.existingShapeId?.replace('shape:', '')}]`,
+              similarShapeId: result.existingShapeId,
+            });
+            logger.warn('In-process distiller tool call blocked as duplicate arrow', {
+              lobbyId, shapeId, existingArrowId: result.existingShapeId,
+            });
+            continue;
+          }
+        }
+        dedupedCalls.push(call);
+      }
+
+      this.rejectedActions.set(lobbyId, rejected);
+
+      if (dedupedCalls.length > 0) {
         // Direct in-process call (no HTTP/serialization roundtrip)
-        const results = parsedCalls.map(call => {
+        const results = dedupedCalls.map(call => {
           const result = validateToolCall(call.name, call.args);
           return { name: call.name, ...result };
         });
@@ -243,7 +394,9 @@ export class DistillerWorkerService {
           try {
             await this.syncService.applyDistillation(lobbyId, validCalls, 'distiller');
             distillerInProcessCycles.inc({ lobby_id: lobbyId });
-            logger.info('In-process applied distillation updates', { lobbyId, callCount: validCalls.length });
+            logger.info('In-process applied distillation updates', {
+              lobbyId, callCount: validCalls.length, wasRetry: retryUsed,
+            });
             await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
           } catch (err) {
             logger.error('In-process distillation apply failed', {
@@ -253,15 +406,25 @@ export class DistillerWorkerService {
             // Don't XACK — entries stay in PEL for XAUTOCLAIM reclaim
           }
         } else {
-          logger.warn('In-process all tool calls failed validation', { lobbyId });
+          logger.warn('In-process all tool calls failed validation', {
+            lobbyId, wasRetry: retryUsed,
+          });
           await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
         }
       } else {
-        logger.warn('In-process all tool calls had malformed JSON', { lobbyId });
+        logger.warn('In-process all tool calls had malformed JSON', {
+          lobbyId, wasRetry: retryUsed,
+        });
         await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
       }
     } else {
-      logger.info('In-process LLM chose not to act — no tool calls returned', { lobbyId });
+      if (retryUsed) {
+        logger.warn('In-process retry also returned zero tool calls — acknowledging entries', {
+          lobbyId, transcriptCount: currentTranscripts.length,
+        });
+      } else {
+        logger.info('In-process LLM chose not to act — no tool calls returned', { lobbyId });
+      }
       await this.redisService.ackGroupStream(lobbyId, this.groupName, ...allEntryIds);
     }
   }
@@ -287,16 +450,19 @@ export class DistillerWorkerService {
     return parsed;
   }
 
-  private mergeTranscripts(entries: StreamEntry[]): Array<{ userId: string; content: string; timestamp: string }> {
-    const merged: Array<{ userId: string; content: string; timestamp: string }> = [];
+  private mergeTranscripts(entries: StreamEntry[]): BufferEntry[] {
+    const merged: BufferEntry[] = [];
     for (const entry of entries) {
       if (entry.type !== 'transcript') continue;
+      // utteranceId from stream entry (propagated from audio-worker through Redis)
+      const uid = entry.utteranceId || `${entry.userId}:${entry.timestamp}`;
       const prev = merged[merged.length - 1];
       if (prev && prev.userId === entry.userId) {
         prev.content = prev.content + ' ' + entry.content;
         prev.timestamp = entry.timestamp;
+        prev.utteranceIds.push(uid);
       } else {
-        merged.push({ userId: entry.userId, content: entry.content, timestamp: entry.timestamp });
+        merged.push({ userId: entry.userId, content: entry.content, timestamp: entry.timestamp, utteranceIds: [uid] });
       }
     }
     return merged;

@@ -1,7 +1,7 @@
 import { DEFAULT_COLOR } from './constants';
 import type { FactoryLineInput, FactoryOutput } from './types';
 
-export function createLineShape(input: FactoryLineInput): FactoryOutput {
+export function createLineShape(input: FactoryLineInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const x1 = input.x1;
   const y1 = input.y1;
@@ -17,7 +17,7 @@ export function createLineShape(input: FactoryLineInput): FactoryOutput {
     x: minX,
     y: minY,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

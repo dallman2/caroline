@@ -2,7 +2,7 @@ import { stringToRichText } from './rich-text';
 import { ANCHOR_TO_TEXT_ALIGN, DEFAULT_COLOR } from './constants';
 import type { FactoryTextInput, FactoryOutput } from './types';
 
-export function createTextShape(input: FactoryTextInput): FactoryOutput {
+export function createTextShape(input: FactoryTextInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const text = input.text ?? '';
   const maxWidth = input.maxWidth ?? null;
@@ -18,7 +18,7 @@ export function createTextShape(input: FactoryTextInput): FactoryOutput {
     x: input.x,
     y: input.y,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

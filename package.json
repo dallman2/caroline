@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "pnpm --filter @caroline/* --parallel dev",
     "lint": "eslint .",
-    "typecheck": "pnpm --filter @caroline/backend exec tsc --noEmit && pnpm --filter @caroline/web exec tsc -b && pnpm --filter @caroline/ascent exec tsc -b && pnpm --filter @caroline/distiller exec tsc --noEmit && pnpm --filter @caroline/audio-worker exec tsc --noEmit && pnpm --filter @caroline/shared exec tsc --noEmit && pnpm --filter @caroline/testing exec tsc --noEmit",
+    "typecheck": "pnpm --filter @caroline/backend exec tsc --noEmit && pnpm --filter @caroline/web exec tsc -b && pnpm --filter @caroline/ascent exec tsc -b && pnpm --filter @caroline/audio-worker exec tsc --noEmit && pnpm --filter @caroline/shared exec tsc --noEmit && pnpm --filter @caroline/testing exec tsc --noEmit",
     "build": "pnpm lint && pnpm typecheck && pnpm --filter @caroline/* build",
     "test": "pnpm --filter @caroline/* test",
     "test:ci": "pnpm --filter @caroline/* test --run",

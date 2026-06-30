@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="6" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="6" data-status="completed">
 
 <header>
   <h1>Sprint 6: MediaService Participant-View Consolidation</h1>
@@ -73,7 +73,7 @@
   <h3>1. Shared Type &amp; MediaService Refactor</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Define ParticipantView type in @caroline/shared</strong>
         <data data-files="packages/shared/src/types/participant.ts"></data>
@@ -81,7 +81,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Add onParticipantsChanged callback to MediaService</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -93,7 +93,7 @@
   <h3>2. Consumer Simplification</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Simplify useTranscription to hold ParticipantView[] directly</strong>
         <data data-files="apps/web/src/hooks/useTranscription.ts"></data>
@@ -101,7 +101,7 @@
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Remove LobbyView participants[] re-derivation</strong>
         <data data-files="apps/web/src/views/LobbyView.tsx"></data>
@@ -109,7 +109,7 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Simplify videoState WebMCP callback to selector</strong>
         <data data-files="apps/web/src/views/LobbyView.tsx"></data>
@@ -121,7 +121,7 @@
   <h3>3. Tests</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Move LobbyView-dedup.test.tsx to MediaService boundary</strong>
         <data data-files="apps/web/src/views/LobbyView-dedup.test.tsx"></data>
@@ -129,7 +129,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Update affected unit tests for new APIs</strong>
         <data data-files="apps/web/src/hooks/useTranscription.test.ts, apps/web/src/services/MediaService.test.ts"></data>
@@ -141,7 +141,7 @@
   <h3>4. Documentation</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Update video-subsystem.html Application-Level Sync section</strong>
         <data data-files="Docs/references/video-subsystem.html"></data>
@@ -149,7 +149,7 @@
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Update SEAMS.md Seam 8 if consolidation changes presence wiring</strong>
         <data data-files="apps/backend/src/e2e/SEAMS.md"></data>

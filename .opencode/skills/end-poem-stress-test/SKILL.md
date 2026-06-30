@@ -321,17 +321,17 @@ Based on the score, provide tuning guidance:
 
 | Check | Tuning file | What to adjust |
 |-------|-------------|----------------|
-| 1 — Concept coverage | `apps/distiller/src/context.ts` | Make the prompt more extractive: list specific concept categories to look for |
-| 2 — Relationship density | `apps/distiller/src/context.ts` | Add explicit instruction to create arrows between related shapes |
-| 3 — Structural grouping | `apps/distiller/src/context.ts` | Instruct the LLM to group shapes into frames by topic |
-| 4 — Noise filtering | `apps/distiller/src/context.ts` | Add rule: "Never create shapes for garbled or unreadable text" |
-| 5 — Conciseness | `apps/distiller/src/context.ts` | Add constraint: "Maximum 1 shape per 2 conversation turns" |
-| 6 — No duplicates | `apps/distiller/src/context.ts` | Instruct: "Before creating a shape, check if a similar shape already exists" |
-| 7 — Update actions | `apps/distiller/src/context.ts` | Encourage `update_shape` over `create_shape` for refinements |
+| 1 — Concept coverage | `packages/shared/src/distiller/` | Make the prompt more extractive: list specific concept categories to look for |
+| 2 — Relationship density | `packages/shared/src/distiller/` | Add explicit instruction to create arrows between related shapes |
+| 3 — Structural grouping | `packages/shared/src/distiller/` | Instruct the LLM to group shapes into frames by topic |
+| 4 — Noise filtering | `packages/shared/src/distiller/` | Add rule: "Never create shapes for garbled or unreadable text" |
+| 5 — Conciseness | `packages/shared/src/distiller/` | Add constraint: "Maximum 1 shape per 2 conversation turns" |
+| 6 — No duplicates | `packages/shared/src/distiller/` | Instruct: "Before creating a shape, check if a similar shape already exists" |
+| 7 — Update actions | `packages/shared/src/distiller/` | Encourage `update_shape` over `create_shape` for refinements |
 | 9 — CRDT convergence | Backend/deployment | CRDT sync issue — not a distiller prompt problem |
-| 10 — Intent quality | `apps/distiller/src/context.ts` | Require specific intent format in tool descriptions |
-| 11 — Monotonic growth | `apps/distiller/src/context.ts` | Instruct to avoid deleting shapes in the initial extraction pass |
-| 12 — Latency | `apps/distiller/src/index.ts` | Reduce poll interval, check LLM API response times |
+| 10 — Intent quality | `packages/shared/src/distiller/` | Require specific intent format in tool descriptions |
+| 11 — Monotonic growth | `packages/shared/src/distiller/` | Instruct to avoid deleting shapes in the initial extraction pass |
+| 12 — Latency | `apps/backend/src/services/distiller-worker.service.ts` | Reduce poll interval, check LLM API response times |
 
 ## The 12-Point Rubric
 
@@ -394,7 +394,7 @@ loop. If it persists, the page may not have loaded correctly — check that
 
 **No shapes after run**: Check distiller logs:
 ```bash
-docker compose -p caroline-app logs distiller | tail -50
+docker compose -p caroline-app logs backend | tail -50
 ```
 Look for "LLM chose not to act" or API errors. The distiller prompt may be too
 conservative (Sprint 4.8) or the LLM API may be unreachable.
@@ -410,7 +410,7 @@ tail -20 /tmp/end-poem-stderr.log
 
 **Low concept coverage but shapes exist**: The distiller IS producing output but
 not extracting the right concepts. The prompt needs to be more directive about
-what to extract. Edit `apps/distiller/src/context.ts`.
+what to extract. Edit `packages/shared/src/distiller/`.
 
 **WAV generation fails on non-macOS**: The `generate.mjs` script uses macOS
 `say` for TTS. On other platforms, pre-generate the WAVs on a Mac and commit

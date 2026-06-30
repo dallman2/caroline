@@ -42,6 +42,9 @@ export {
 
 export { coerceDistillerArgs, type CoercionWarning, type CoercionResult } from './coerce';
 
+export { hasNearDuplicate, isArrowDuplicate } from './dedup';
+export type { DedupResult } from './dedup';
+
 export type ValidatedToolCall =
   | { success: true; name: 'create_shape'; data: FactoryCreateActionType; warnings?: CoercionWarning[] }
   | { success: true; name: 'create_concept'; data: CreateConceptActionType; warnings?: CoercionWarning[] }
@@ -126,6 +129,11 @@ export function applyToolCall(
     doc.records = {};
   }
 
+  // Compute a unique z-order index for the next shape based on the running
+  // count of shapes already in the doc (including shapes added by prior calls
+  // in this batch — doc.records is an Automerge mutable proxy).
+  const nextShapeIndex = () => `a${Object.keys(doc.records).filter(k => k.startsWith('shape:')).length + 1}`;
+
   switch (name) {
     case 'create_shape': {
       const { shape } = args as FactoryCreateActionType;
@@ -181,7 +189,7 @@ export function applyToolCall(
         shape.y = pos.y;
       }
 
-      const output = createShape(shape as FactoryShapeInput, doc.records);
+      const output = createShape(shape as FactoryShapeInput, doc.records, nextShapeIndex());
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;
       }
@@ -218,7 +226,7 @@ export function applyToolCall(
         fill: cArgs.fill,
       } as FactoryShapeInput;
 
-      const output = createShape(shapeInput, doc.records);
+      const output = createShape(shapeInput, doc.records, nextShapeIndex());
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;
       }
@@ -253,7 +261,7 @@ export function applyToolCall(
         x1: shapeInput.x1, y1: shapeInput.y1, x2: shapeInput.x2, y2: shapeInput.y2,
       });
 
-      const output = createShape(shapeInput, doc.records);
+      const output = createShape(shapeInput, doc.records, nextShapeIndex());
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;
       }
@@ -279,7 +287,7 @@ export function applyToolCall(
         note: fArgs.note,
       };
 
-      const output = createShape(shapeInput, doc.records);
+      const output = createShape(shapeInput, doc.records, nextShapeIndex());
       for (const [key, record] of Object.entries(output.records)) {
         doc.records[key] = record;
       }

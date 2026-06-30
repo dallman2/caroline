@@ -73,7 +73,7 @@
   <h3>1. Distiller Prompt Rewrite</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Rewrite system prompt for proactive shape creation</strong>
         <data data-files="apps/distiller/src/context.ts"></data>
@@ -81,7 +81,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Add transcript context window</strong>
         <data data-files="apps/distiller/src/index.ts,apps/distiller/src/context.ts"></data>
@@ -93,7 +93,7 @@
   <h3>2. Model Parameters</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Set temperature on production distiller call</strong>
         <data data-files="apps/distiller/src/index.ts"></data>
@@ -105,7 +105,7 @@
   <h3>3. Fallback Heuristic</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Add retry with assertive prompt on zero tool calls</strong>
         <data data-files="apps/distiller/src/index.ts,apps/distiller/src/context.ts"></data>
@@ -117,7 +117,7 @@
   <h3>4. Testing</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Add snapshot-based distiller context tests</strong>
         <data data-files="apps/distiller/src/context.test.ts"></data>
@@ -125,7 +125,7 @@
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Add distiller pipeline integration test (mock LLM)</strong>
         <data data-files="apps/distiller/src/index.test.ts"></data>
@@ -141,7 +141,7 @@
       <div>
         <strong>Task 5.1: Golden-path playbook cold run</strong>
         <data data-files="Docs/playbooks/golden-path.playbook.html,apps/web/e2e/test-helpers.sh"></data>
-        <p>Full stack deployed. Run golden-path playbook: authenticate → create lobby → verify panels → toggle video → capture_audio → poll transcript (entries > 0) → poll canvas shapes (shapes > 0). This exercises every layer: browser → WebRTC → mediasoup → audio-worker → AssemblyAI → Redis → distiller → LLM → Automerge → SSE → tldraw canvas.</p>
+        <p>Full stack deployed. Run golden-path playbook: authenticate → create lobby → verify panels → toggle video → capture_audio → poll transcript (entries &gt; 0) → poll canvas shapes (shapes &gt; 0). This exercises every layer: browser → WebRTC → mediasoup → audio-worker → AssemblyAI → Redis → distiller → LLM → Automerge → SSE → tldraw canvas.</p>
       </div>
     </li>
     <li data-task-id="5.2">
@@ -153,7 +153,7 @@
       </div>
     </li>
     <li data-task-id="5.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.3: Full test gate</strong>
         <data data-files=""></data>
@@ -186,12 +186,12 @@
     <li>
       <input type="checkbox">
       <span>Distiller produces ≥1 tool call for any transcript with substantive content</span>
-      <code>docker compose -p caroline-app logs distiller | grep "Successfully applied"</code>
+      <code>docker compose -p caroline-app logs backend | grep "Successfully applied"</code>
     </li>
     <li>
       <input type="checkbox">
       <span>Zero "LLM chose not to act" for non-empty, substantive transcripts</span>
-      <code>docker compose -p caroline-app logs distiller | grep -v "LLM chose not to act"</code>
+      <code>docker compose -p caroline-app logs backend | grep -v "LLM chose not to act"</code>
     </li>
     <li>
       <input type="checkbox">
@@ -206,7 +206,7 @@
     <li>
       <input type="checkbox">
       <span>Distiller retry heuristic fires on zero-tool-call response (logged)</span>
-      <code>docker compose -p caroline-app logs distiller | grep "retry"</code>
+      <code>docker compose -p caroline-app logs backend | grep "retry"</code>
     </li>
     <li>
       <input type="checkbox">
@@ -216,7 +216,7 @@
     <li>
       <input type="checkbox">
       <span>pnpm typecheck + test:ci pass with zero regressions</span>
-      <code>pnpm typecheck && pnpm test:ci</code>
+      <code>pnpm typecheck &amp;&amp; pnpm test:ci</code>
     </li>
   </ul>
 </section>

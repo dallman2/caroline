@@ -10,6 +10,7 @@ export default defineConfig({
     setupFiles: './src/test/setup.ts',
     exclude: ['e2e/**', 'node_modules/**'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    onConsoleLog: () => false,
   },
   resolve: {
     alias: {

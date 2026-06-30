@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // check-doc-drift.mjs — Mechanical drift detection for docs against the codebase.
-// Usage: node Docs/scripts/check-doc-drift.mjs [--audit-output <path>] [--repo-root <path>]
+// Usage: node Docs/scripts/check-doc-drift.mjs [--audit-output <path>] [--repo-root <path>] [--skip-completed]
 
 import { parseHTML } from 'linkedom';
 import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
@@ -96,6 +96,9 @@ export async function checkDocDrift(opts = {}) {
     const article = document.querySelector('article[data-doc-type="sprint-plan"]');
     if (!article) continue;
 
+    // --skip-completed: skip sprints marked completed (historical drift is less actionable)
+    if (opts.skipCompleted && article.getAttribute('data-status') === 'completed') continue;
+
     // Skip sprint plans from templates directory or with placeholder epic
     const epic = article.getAttribute('data-epic');
     if (!epic || epic === 'EPIC_NAME') continue;
@@ -130,11 +133,18 @@ function checkFileExistence(document, relPath, repoRoot, findings) {
     const paths = filesStr.trim().split(/\s+/);
     for (const p of paths) {
       if (!p) continue;
-      const full = resolve(repoRoot, p);
+      // Clean trailing commas, semicolons, whitespace from data-files values
+      const cleaned = p.trim().replace(/[,;]+$/, '');
+      if (!cleaned) continue;
+      // Skip bare filenames (no directory separator) — can't resolve to a real path
+      if (!cleaned.includes('/')) continue;
+      // Skip non-repo paths (absolute system paths, home-dir refs)
+      if (cleaned.startsWith('~/') || cleaned.startsWith('/tmp/') || cleaned.startsWith('/var/') || cleaned.startsWith('/usr/')) continue;
+      const full = resolve(repoRoot, cleaned);
       findings.categories['1_file_existence'].push({
         doc: relPath,
         task_id: li.getAttribute('data-task-id'),
-        path: p,
+        path: cleaned,
         status: 'checking',
       });
     }
@@ -426,6 +436,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--audit-output' && i + 1 < args.length) opts.auditOutput = args[++i];
     else if (args[i] === '--repo-root' && i + 1 < args.length) opts.repoRoot = args[++i];
+    else if (args[i] === '--skip-completed') opts.skipCompleted = true;
   }
 
   const findings = await checkDocDrift(opts);

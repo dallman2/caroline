@@ -804,4 +804,49 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
       expect(() => applyToolCall(null as any, 'create_concept', {} as unknown as ToolCallArgs)).not.toThrow();
     });
   });
+
+  describe('reject empty intent at schema level (.min(1))', () => {
+    it('should reject create_concept with empty intent', () => {
+      const result = validateToolCall('create_concept', {
+        intent: '', _type: 'text', shapeId: 'empty-intent-1',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject create_arrow with empty intent', () => {
+      const result = validateToolCall('create_arrow', {
+        intent: '', shapeId: 'empty-arrow', fromId: 'a', toId: 'b',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject create_frame with empty intent', () => {
+      const result = validateToolCall('create_frame', {
+        intent: '', shapeId: 'empty-frame', name: 'Test',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject update_shape with empty intent', () => {
+      const result = validateToolCall('update_shape', {
+        intent: '', update: { shapeId: 'test' },
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should reject delete_shape with empty intent', () => {
+      const result = validateToolCall('delete_shape', {
+        intent: '', shapeId: 'test',
+      });
+      expect(result.success).toBe(false);
+    });
+
+    it('should still accept create_concept with non-empty intent', () => {
+      const result = validateToolCall('create_concept', {
+        intent: 'non-empty intent', _type: 'text', shapeId: 'valid-intent',
+        x: 0, y: 0,
+      });
+      expect(result.success).toBe(true);
+    });
+  });
 });

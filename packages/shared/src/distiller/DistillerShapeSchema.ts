@@ -87,14 +87,14 @@ export const DistillerShapeSchema = z.discriminatedUnion('_type', [
 export type DistillerShape = z.infer<typeof DistillerShapeSchema>;
 
 export const DistillerCreateAction = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   shape: DistillerShapeSchema,
 });
 
 export type DistillerCreateActionType = z.infer<typeof DistillerCreateAction>;
 
 export const DistillerUpdateAction = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   update: z.object({
     shapeId: z.string(),
     text: z.string().optional(),
@@ -113,7 +113,7 @@ export const DistillerUpdateAction = z.object({
 export type DistillerUpdateActionType = z.infer<typeof DistillerUpdateAction>;
 
 export const DistillerDeleteAction = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   shapeId: z.string(),
 });
 
@@ -128,7 +128,7 @@ const ConceptType = z.enum([
 ]);
 
 export const CreateConceptActionSchema = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   _type: ConceptType,
   shapeId: z.string(),
   x: z.number().default(0),
@@ -147,7 +147,7 @@ export const CreateConceptActionSchema = z.object({
 export type CreateConceptActionType = z.infer<typeof CreateConceptActionSchema>;
 
 export const CreateArrowActionSchema = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   shapeId: z.string(),
   fromId: z.string(),
   toId: z.string(),
@@ -159,7 +159,7 @@ export const CreateArrowActionSchema = z.object({
 export type CreateArrowActionType = z.infer<typeof CreateArrowActionSchema>;
 
 export const CreateFrameActionSchema = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   shapeId: z.string(),
   name: z.string(),
   x: z.number().optional(),

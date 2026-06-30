@@ -9,7 +9,7 @@ import {
 } from './constants';
 import type { FactoryGeoInput, FactoryOutput } from './types';
 
-export function createGeoShape(input: FactoryGeoInput): FactoryOutput {
+export function createGeoShape(input: FactoryGeoInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const geo = geoTypeToTldrawGeo(input._type);
   const text = input.text ?? '';
@@ -24,7 +24,7 @@ export function createGeoShape(input: FactoryGeoInput): FactoryOutput {
     x: input.x,
     y: input.y,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

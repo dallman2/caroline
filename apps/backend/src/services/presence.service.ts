@@ -120,4 +120,19 @@ export class PresenceService {
     if (!lobby) return [];
     return Array.from(lobby.values()).map(e => ({ userId: e.userId, displayName: e.displayName }));
   }
+
+  /**
+   * Returns existing producer info for a lobby — used to seed late-joiners
+   * so they can consume pre-existing producers without relying solely on
+   * the consumeExistingProducers REST fallback.
+   */
+  getExistingProducers(lobbyId: string): Array<{ producerId: string; kind: string; userId: string }> {
+    const results: Array<{ producerId: string; kind: string; userId: string }> = [];
+    for (const [producerId, owner] of this.producerOwners) {
+      if (owner.lobbyId === lobbyId) {
+        results.push({ producerId, kind: owner.kind, userId: owner.userId });
+      }
+    }
+    return results;
+  }
 }

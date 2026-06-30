@@ -94,7 +94,7 @@ export const FactoryShapeSchema = z.discriminatedUnion('_type', [
 ]);
 
 export const FactoryCreateActionSchema = z.object({
-  intent: z.string(),
+  intent: z.string().min(1, 'intent must be non-empty'),
   shape: FactoryShapeSchema,
 });
 

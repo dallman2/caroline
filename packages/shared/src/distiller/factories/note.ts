@@ -2,7 +2,7 @@ import { stringToRichText } from './rich-text';
 import { DEFAULT_COLOR } from './constants';
 import type { FactoryNoteInput, FactoryOutput } from './types';
 
-export function createNoteShape(input: FactoryNoteInput): FactoryOutput {
+export function createNoteShape(input: FactoryNoteInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const text = input.text ?? '';
 
@@ -13,7 +13,7 @@ export function createNoteShape(input: FactoryNoteInput): FactoryOutput {
     x: input.x,
     y: input.y,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

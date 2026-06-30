@@ -2,16 +2,10 @@ import { useEffect, useMemo, useState, useCallback } from 'react';
 import { MediaService, type TranscriptionEvent, type DiarizationMode } from '../services/MediaService';
 import { useAudioDeviceContext } from '../contexts/AudioDeviceContext';
 import type { MuteState } from '../services/MediaService';
+import type { ParticipantView } from '@caroline/shared';
 
 interface SseEventSource {
   onEvent(eventName: string, handler: (data: unknown) => void): () => void;
-}
-
-export interface RemoteParticipant {
-  userId: string;
-  displayName?: string;
-  videoStream: MediaStream | null;
-  audioTrack: MediaStreamTrack | null;
 }
 
 export function useTranscription(lobbyId: string, syncService: SseEventSource, userId: string = 'unknown') {
@@ -25,7 +19,7 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
   const [isVideoOn, setIsVideoOn] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState<{ status: string; message: string; progress?: number } | null>(null);
-  const [remoteParticipants, setRemoteParticipants] = useState<Map<string, RemoteParticipant>>(new Map());
+  const [participants, setParticipants] = useState<ParticipantView[]>([]);
 
   const service = useMemo(() => {
     const s = new MediaService(lobbyId, syncService);
@@ -101,43 +95,21 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
 
     const unsubscribeRemoteVideo = service.onRemoteVideoTrack((track, remoteUserId) => {
       const stream = new MediaStream([track]);
-      setRemoteParticipants((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(remoteUserId) || { userId: remoteUserId, videoStream: null, audioTrack: null };
-        next.set(remoteUserId, { ...existing, videoStream: stream });
-        return next;
-      });
+      setParticipants((prev) =>
+        prev.map((p) => (p.userId === remoteUserId ? { ...p, videoStream: stream } : p)),
+      );
     });
 
     const unsubscribeRemoteAudio = service.onRemoteAudioTrack((track, remoteUserId) => {
-      setRemoteParticipants((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(remoteUserId) || { userId: remoteUserId, videoStream: null, audioTrack: null };
-        next.set(remoteUserId, { ...existing, audioTrack: track });
-        return next;
-      });
+      // Audio track delivery — no participant view mutation needed;
+      // hasAudio is already set by MediaService via remoteParticipantMap.
+      void track;
+      void remoteUserId;
     });
 
-    const unsubscribeRemoteParticipants = service.onRemoteParticipants((participants) => {
-      setRemoteParticipants((prev) => {
-        const next = new Map<string, RemoteParticipant>();
-        for (const p of participants) {
-          const existing = prev.get(p.userId);
-          next.set(p.userId, {
-            userId: p.userId,
-            displayName: p.displayName,
-            videoStream: existing?.videoStream || null,
-            audioTrack: existing?.audioTrack || null,
-          });
-        }
-        // Remove entries for users no longer present
-        for (const uid of prev.keys()) {
-          if (!participants.some(p => p.userId === uid)) {
-            next.delete(uid);
-          }
-        }
-        return next;
-      });
+    // Sprint 6: subscribe to the single-source-of-truth ParticipantView[]
+    const unsubParticipantsChanged = service.onParticipantsChanged((pvs) => {
+      setParticipants(pvs);
     });
 
     return () => {
@@ -147,7 +119,7 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
       unsubscribeVideo();
       unsubscribeRemoteVideo();
       unsubscribeRemoteAudio();
-      unsubscribeRemoteParticipants();
+      unsubParticipantsChanged();
       service.stop();
     };
   }, [service]);
@@ -201,7 +173,17 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
     volume,
     videoStream,
     isVideoOn,
-    remoteParticipants,
+    participants,
+    // Backward compat: Map<string, { userId, displayName, videoStream, audioTrack }>
+    // Derived from participants array for transitional consumers (LobbyView pre-Sprint 6)
+    remoteParticipants: new Map(
+      participants.map((p) => [p.userId, {
+        userId: p.userId,
+        displayName: p.displayName,
+        videoStream: p.videoStream,
+        audioTrack: null,
+      }]),
+    ),
     toggleMute,
     toggleVideo,
     setMuted,
