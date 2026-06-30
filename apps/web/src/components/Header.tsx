@@ -34,7 +34,7 @@ export const Header: React.FC<HeaderProps> = ({ boardId, currentPage, onCreateLo
         </div>
 
         {pageLabel && (
-          <div className="absolute left-1/2 -translate-x-1/2 font-mono text-[11px] tracking-wider uppercase text-text/50">
+          <div className="font-mono text-[11px] tracking-wider uppercase text-text/50">
             {pageLabel}
           </div>
         )}

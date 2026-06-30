@@ -94,10 +94,9 @@ export function useTranscription(lobbyId: string, syncService: SseEventSource, u
     });
 
     const unsubscribeRemoteVideo = service.onRemoteVideoTrack((track, remoteUserId) => {
-      const stream = new MediaStream([track]);
-      setParticipants((prev) =>
-        prev.map((p) => (p.userId === remoteUserId ? { ...p, videoStream: stream } : p)),
-      );
+      // videoStream now owned by MediaService.emitParticipants() via onParticipantsChanged (V1)
+      void track;
+      void remoteUserId;
     });
 
     const unsubscribeRemoteAudio = service.onRemoteAudioTrack((track, remoteUserId) => {

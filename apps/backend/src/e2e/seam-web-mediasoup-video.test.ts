@@ -112,6 +112,10 @@ describe('Web -> MediaService Video Consume (Seam 9, werift fidelity)', () => {
       expect(consumer.producerId).toBe(producer.id);
       expect(consumer.rtpParameters).toBeDefined();
 
+      // Seam 9 contract (SEAMS.md:104): consumer.resume() if paused.
+      // WebRtcService.consume now enforces this; the consumer must be unpaused.
+      expect(consumer.paused).toBe(false);
+
       // 6. Self-consume guard: attempting to consume own producer via service
       //    The service layer doesn't have a self-consume guard (that's at the route layer).
       //    mediasoup itself allows consuming own producer at the transport level.
@@ -314,6 +318,9 @@ describe('Web -> MediaService Video Consume (Seam 9, werift fidelity)', () => {
       expect(consumer.id).toBeTruthy();
       expect(consumer.kind).toBe('video');
       expect(consumer.producerId).toBe(producer.id);
+
+      // Seam 9 contract (SEAMS.md:104): consumer.resume() if paused.
+      expect(consumer.paused).toBe(false);
 
       // Build synthetic VP8 RTP payload for the RTP packet test
       // VP8 payload descriptor: 1 byte (partition start, PID=0)
