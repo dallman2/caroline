@@ -14,7 +14,7 @@
         },
         "moonshotai/Kimi-K2.7-Code": {
           "name": "Kimi K2.7 Code",
-          "tool_call": false
+          "tool_call": true
         },
         "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": {
           "name": "Nemotron 3 Ultra 550B",
@@ -25,8 +25,8 @@
   },
   "command": {
     "plan-refine": {
-      "description": "Differential plan refinement: independent plans from all models, synthesized by GLM 5.2",
-      "template": "You are performing differential plan refinement. Follow this workflow:\n\n1. UNDERSTAND the user's request below thoroughly.\n2. DISPATCH the planning task to ALL FOUR models IN PARALLEL using the Task tool:\n   - subagent_type \"deepseek-v4-pro\" — DeepSeek V4 Pro's independent plan\n   - subagent_type \"kimi-k2.7\" — Kimi K2.7's independent plan\n   - subagent_type \"nemotron-3-ultra\" — Nemotron 3 Ultra's independent plan\n   - subagent_type \"glm-5.2\" — GLM 5.2's independent plan\n   Give each subagent the EXACT same task description.\n3. COLLECT all four generated plans.\n4. DISPATCH to subagent_type \"glm-5.2\" AGAIN (synthesis round) with ALL four collected plans as input. Instruct GLM 5.2 to:\n   - Compare and contrast approaches from each plan\n   - Synthesize into ONE unified, refined plan\n   - Ground every claim in reality — verify against known codebase facts, actual APIs, and existing patterns\n   - Flag any dubious assumptions or ungrounded claims found across the individual plans\n   - Note which plan contributed each element of the final approach\n5. PRESENT the final synthesized plan to the user.\n\nIMPORTANT: Do NOT generate your own plan. Always delegate to subagents.\n\nUser request: "
+      "description": "Differential plan refinement: independent plans from DeepSeek V4 Pro, Nemotron 3 Ultra, and GLM 5.2 — synthesized by GLM 5.2",
+      "template": "You are performing differential plan refinement. Follow this workflow:\n\n1. UNDERSTAND the user's request below thoroughly.\n2. DISPATCH the planning task to ALL THREE models IN PARALLEL using the Task tool:\n   - subagent_type \"deepseek-v4-pro\" — DeepSeek V4 Pro's independent plan\n   - subagent_type \"nemotron-3-ultra\" — Nemotron 3 Ultra's independent plan\n   - subagent_type \"glm-5.2\" — GLM 5.2's independent plan\n   Give each subagent the EXACT same task description.\n\n   NOTE: Kimi K2.7 (subagent_type \"kimi-k2.7\") is TEMPORARILY DISABLED from plan-refine.\n   Kimi K2.7 requires preserve_thinking (always-on reasoning_content preservation in multi-turn\n   tool calls), which OpenCode's DeepInfra adapter does not yet support. This causes Kimi to\n   produce garbled token-salad output after tool-calling rounds. Re-enable Kimi once OpenCode\n   patches its DeepInfra adapter to preserve reasoning_content across multi-turn conversations.\n\n3. COLLECT all three generated plans.\n4. DISPATCH to subagent_type \"glm-5.2\" AGAIN (synthesis round) with ALL three collected plans as input. Instruct GLM 5.2 to:\n   - Compare and contrast approaches from each plan\n   - Synthesize into ONE unified, refined plan\n   - Ground every claim in reality — verify against known codebase facts, actual APIs, and existing patterns\n   - Flag any dubious assumptions or ungrounded claims found across the individual plans\n   - Note which plan contributed each element of the final approach\n5. PRESENT the final synthesized plan to the user.\n\nIMPORTANT: Do NOT generate your own plan. Always delegate to subagents.\n\nUser request: "
     }
   }
 }

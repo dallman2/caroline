@@ -1,10 +1,30 @@
 // @low-signal: mocks WebRTC boundary (MediaStreamTrack, MediaStream, navigator.mediaDevices)
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MediaService } from './MediaService';
+import type { TranscriptionEvent, ParticipantView } from '@caroline/shared';
 
 function mockSyncService() {
   return {
     onEvent: vi.fn().mockReturnValue(vi.fn()),
+  };
+}
+
+/**
+ * Creates a sync service mock that captures event handlers so tests can
+ * simulate incoming SSE events (utterance, history, etc.).
+ */
+function createEventCapturingSyncService() {
+  const handlers: Record<string, (data: unknown) => void> = {};
+  const unsubs: Array<() => void> = [];
+  return {
+    onEvent: vi.fn((eventName: string, handler: (data: unknown) => void) => {
+      handlers[eventName] = handler;
+      const unsub = () => { delete handlers[eventName]; };
+      unsubs.push(unsub);
+      return unsub;
+    }),
+    _handlers: handlers,
+    _unsubs: unsubs,
   };
 }
 
@@ -108,5 +128,272 @@ describe('MediaService video methods', () => {
       navigator.mediaDevices.getUserMedia = originalGetUserMedia;
       consoleWarn.mockRestore();
     });
+  });
+});
+
+// ── Task 2.3: SSE utterance dedup tests ───────────────────────────────
+
+describe('SSE utterance dedup (Task 2.3)', () => {
+  let service: MediaService;
+  let syncMock: ReturnType<typeof createEventCapturingSyncService>;
+
+  beforeEach(() => {
+    syncMock = createEventCapturingSyncService();
+    service = new MediaService('test-lobby', syncMock as unknown as { onEvent: (eventName: string, handler: (data: unknown) => void) => () => void });
+  });
+
+  function sendUtterance(data: {
+    text: string;
+    isFinal?: boolean;
+    confidence?: number;
+    participantId?: string;
+    speaker?: string;
+    timestamp?: string;
+    utteranceId?: string;
+  }) {
+    const handler = syncMock._handlers['utterance'];
+    if (!handler) throw new Error('utterance handler not registered');
+    handler(data);
+  }
+
+  it('first utterance passes through to callback', () => {
+    const callback = vi.fn();
+    service.onTranscript(callback);
+
+    sendUtterance({
+      text: 'hello world',
+      isFinal: true,
+      confidence: 0.99,
+      participantId: 'user-a',
+      speaker: 'user-a',
+      timestamp: new Date().toISOString(),
+      utteranceId: 'utt-1',
+    });
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    const event: TranscriptionEvent = callback.mock.calls[0]![0]!;
+    expect(event.text).toBe('hello world');
+    expect(event.participantId).toBe('user-a');
+    expect(event.utteranceId).toBe('utt-1');
+    expect(event.tier).toBe('cloud-provider');
+  });
+
+  it('duplicate utterance (same utteranceId) is filtered', () => {
+    const callback = vi.fn();
+    service.onTranscript(callback);
+
+    const utterance = {
+      text: 'hello world',
+      isFinal: true,
+      confidence: 0.99,
+      participantId: 'user-a',
+      speaker: 'user-a',
+      timestamp: new Date().toISOString(),
+      utteranceId: 'utt-1',
+    };
+
+    sendUtterance(utterance);
+    sendUtterance(utterance); // duplicate — should be filtered
+
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('different-participantId utterance passes through', () => {
+    const callback = vi.fn();
+    service.onTranscript(callback);
+
+    sendUtterance({
+      text: 'hello from A',
+      isFinal: true,
+      confidence: 0.99,
+      participantId: 'user-a',
+      speaker: 'user-a',
+      timestamp: new Date().toISOString(),
+      utteranceId: 'utt-1',
+    });
+
+    sendUtterance({
+      text: 'hello from B',
+      isFinal: true,
+      confidence: 0.99,
+      participantId: 'user-b',
+      speaker: 'user-b',
+      timestamp: new Date().toISOString(),
+      utteranceId: 'utt-2',
+    });
+
+    expect(callback).toHaveBeenCalledTimes(2);
+    const first: TranscriptionEvent = callback.mock.calls[0]![0]!;
+    const second: TranscriptionEvent = callback.mock.calls[1]![0]!;
+    expect(first.participantId).toBe('user-a');
+    expect(second.participantId).toBe('user-b');
+  });
+
+  it('seenTranscripts cleared on stop()', () => {
+    const callback = vi.fn();
+    service.onTranscript(callback);
+
+    sendUtterance({
+      text: 'first',
+      isFinal: true,
+      confidence: 0.99,
+      participantId: 'user-a',
+      timestamp: new Date().toISOString(),
+      utteranceId: 'utt-1',
+    });
+
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    // Verify seenTranscripts is populated
+    const seenBefore = (service as unknown as { seenTranscripts: Set<string> }).seenTranscripts;
+    expect(seenBefore.size).toBeGreaterThan(0);
+
+    service.stop();
+
+    // After stop, seenTranscripts should be cleared (fresh Set)
+    const seenAfter = (service as unknown as { seenTranscripts: Set<string> }).seenTranscripts;
+    expect(seenAfter.size).toBe(0);
+  });
+});
+
+// ── Sprint 6: emitParticipants / ParticipantView[] dedup tests ─────────
+
+describe('emitParticipants — ParticipantView[] emission (Sprint 6)', () => {
+  let service: MediaService;
+  let syncMock: ReturnType<typeof createEventCapturingSyncService>;
+  let capturedParticipants: ParticipantView[][] = [];
+
+  beforeEach(() => {
+    syncMock = createEventCapturingSyncService();
+    service = new MediaService('test-lobby', syncMock as unknown as { onEvent: (eventName: string, handler: (data: unknown) => void) => () => void });
+    capturedParticipants = [];
+    service.setUserId('local-user-1');
+    service.onParticipantsChanged((pvs) => {
+      capturedParticipants.push([...pvs]);
+    });
+  });
+
+  it('emits local participant on connect (before any remote peers)', () => {
+    // Simulate peer-joined with a remote user to trigger emit
+    const handler = syncMock._handlers['peer-joined'];
+    if (handler) handler({ userId: 'user-b', displayName: 'User B' });
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    const local = last!.find(p => p.isLocal);
+    expect(local).toBeDefined();
+    expect(local!.userId).toBe('local-user-1');
+  });
+
+  it('includes remote participants after peer-joined', () => {
+    const handler = syncMock._handlers['peer-joined'];
+    if (handler) handler({ userId: 'user-b', displayName: 'User B' });
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    const remote = last!.find(p => p.userId === 'user-b');
+    expect(remote).toBeDefined();
+    expect(remote!.isLocal).toBe(false);
+    expect(remote!.displayName).toBe('User B');
+  });
+
+  it('never contains duplicate userId entries', () => {
+    const handler = syncMock._handlers['peer-joined'];
+    if (handler) {
+      handler({ userId: 'user-b', displayName: 'User B' });
+      handler({ userId: 'user-c', displayName: 'User C' });
+    }
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    const ids = last!.map(p => p.userId);
+    const uniqueIds = new Set(ids);
+    expect(uniqueIds.size).toBe(ids.length);
+  });
+
+  it('never contains local user as a remote entry (self-guard)', () => {
+    // First add a valid remote to trigger emitParticipants with local state present
+    const joinHandler = syncMock._handlers['peer-joined'];
+    if (joinHandler) {
+      joinHandler({ userId: 'user-b', displayName: 'User B' });
+    }
+
+    // Verify local + user-b are present
+    let last = capturedParticipants[capturedParticipants.length - 1];
+    expect(last).toBeDefined();
+    expect(last!.filter(p => p.userId === 'local-user-1').length).toBe(1);
+    expect(last!.find(p => p.userId === 'local-user-1')!.isLocal).toBe(true);
+
+    // Attempt a self-leak via peer-joined (should be silently filtered)
+    // The self-guard returns early, so emitParticipants is NOT called again.
+    // capturedParticipants should still only have the pre-leak entry.
+    const preCount = capturedParticipants.length;
+    if (joinHandler) {
+      joinHandler({ userId: 'local-user-1', displayName: 'Self Leak' });
+    }
+    expect(capturedParticipants.length).toBe(preCount); // no new emission
+
+    // Verify the last emission still has local only once
+    last = capturedParticipants[capturedParticipants.length - 1];
+    const selfEntries = last!.filter(p => p.userId === 'local-user-1');
+    expect(selfEntries.length).toBe(1);
+    expect(selfEntries[0]!.isLocal).toBe(true);
+
+    // Also verify user-b is still present
+    expect(last!.find(p => p.userId === 'user-b')).toBeDefined();
+  });
+
+  it('updates isAudioMuted when toggleMute is called', () => {
+    const handler = syncMock._handlers['peer-joined'];
+    if (handler) handler({ userId: 'user-b', displayName: 'User B' });
+
+    // We need to mock audioTrack for toggleMute to work
+    (service as unknown as Record<string, unknown>).audioTrack = {
+      readyState: 'live',
+      enabled: true,
+      stop: vi.fn(),
+    } as unknown as MediaStreamTrack;
+
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    service.toggleMute();
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    const local = last!.find(p => p.isLocal);
+    expect(local).toBeDefined();
+    expect(local!.isAudioMuted).toBe(true);
+  });
+
+  it('updates hasVideo when stopVideo is called', () => {
+    const handler = syncMock._handlers['peer-joined'];
+    if (handler) handler({ userId: 'user-b', displayName: 'User B' });
+
+    // Set up mock video state
+    (service as unknown as Record<string, unknown>).videoTrack = {
+      readyState: 'live',
+      enabled: true,
+      stop: vi.fn(),
+    } as unknown as MediaStreamTrack;
+    (service as unknown as Record<string, unknown>).videoStream = createMockStream([]);
+
+    service.stopVideo();
+
+    const last = capturedParticipants[capturedParticipants.length - 1];
+    const local = last!.find(p => p.isLocal);
+    expect(local).toBeDefined();
+    expect(local!.hasVideo).toBe(false);
+  });
+
+  it('removes remote participant on peer-left', () => {
+    const joinHandler = syncMock._handlers['peer-joined'];
+    if (joinHandler) joinHandler({ userId: 'user-b', displayName: 'User B' });
+
+    const before = capturedParticipants[capturedParticipants.length - 1];
+    expect(before!.find(p => p.userId === 'user-b')).toBeDefined();
+
+    const leaveHandler = syncMock._handlers['peer-left'];
+    if (leaveHandler) leaveHandler({ userId: 'user-b' });
+
+    const after = capturedParticipants[capturedParticipants.length - 1];
+    expect(after!.find(p => p.userId === 'user-b')).toBeUndefined();
   });
 });

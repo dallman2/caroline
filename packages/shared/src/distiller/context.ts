@@ -31,9 +31,9 @@ A healthy whiteboard has roughly 1 arrow per 2 concept shapes and 1 frame per 5 
 
 ## Instructions
 
-1. DECIDE FIRST — Before ANY tool call, scan the whiteboard and ask: "Is this transcript telling me something genuinely NEW that isn't already captured?" If NO, skip create_concept entirely and instead connect (create_arrow), organize (create_frame), or refine (update_shape). Do NOT create duplicate or near-duplicate concepts when there is nothing new to extract.
+1. DECIDE FIRST — Before ANY tool call, scan the whiteboard and ask: "Is this transcript telling me something genuinely NEW that isn't already captured?" If NO, skip create_concept entirely and instead connect (create_arrow), organize (create_frame), or refine (update_shape). **Batch identity check**: before creating a new concept, scan the Current Whiteboard State list above. If a conceptually similar shape already exists (≥60% word overlap), call update_shape on the existing shapeId instead. Do NOT create duplicate or near-duplicate concepts when there is nothing new to extract.
 
-2. EXTRACT (create_concept) — ONLY when the transcript contains a genuinely new idea not already on the whiteboard. Create at most 1 new concept per turn. Arrow and frame shapes do NOT count against this limit — you may create a concept and then also create arrows or frames in the same turn. Focus on deeper conceptual extraction rather than surface transcription — the whiteboard should be a distilled summary, not a transcript. If a conceptually similar shape already exists, use update_shape instead.
+2. EXTRACT (create_concept) — ONLY when the transcript contains a genuinely new idea not already on the whiteboard. Create at most 1 new concept per turn. Arrow and frame shapes do NOT count against this limit — you may create a concept and then also create arrows or frames in the same turn. Focus on deeper conceptual extraction rather than surface transcription — the whiteboard should be a distilled summary, not a transcript. If a conceptually similar shape already exists, use update_shape instead. If the new information refines an idea already on the whiteboard, use update_shape on the existing shapeId — never create a near-duplicate with a v2 or '-2' suffix.
 
 3. CONNECT (create_arrow) — THIS IS THE DEFAULT ACTION when there is no new concept to extract. Connect related concepts that are NOT already connected. Do not create duplicate arrows.
   REQUIRED fields: intent, shapeId, fromId, toId
@@ -49,7 +49,7 @@ A healthy whiteboard has roughly 1 arrow per 2 concept shapes and 1 frame per 5 
 
 6. CLEAN (delete_shape) — Use delete_shape to remove information that is obsolete or incorrect.
 
-7. INTENT — Every tool call MUST include a non-empty 'intent' field with a specific human-readable sentence describing WHAT you are doing and WHY. Write specific intents like "Connect the player concept to the universe concept because the transcript says the player is the universe experiencing itself." Tool calls with blank intents indicate mechanical generation — do not create shapes without a clear purpose.
+7. INTENT — Every tool call MUST include a non-empty 'intent' field with a specific human-readable sentence describing WHAT you are doing and WHY. Write specific intents like "Connect the player concept to the universe concept because the transcript says the player is the universe experiencing itself." Tool calls with blank intents indicate mechanical generation — do not create shapes without a clear purpose. **Tool calls with blank or empty intents will be REJECTED by the system and NOT applied to the whiteboard.** Every tool call must carry a meaningful, specific intent.
 
 ## Examples
 
@@ -88,11 +88,11 @@ Transcript: "These are all scientific concepts about the physical world."
 Tool call:
   create_frame: {intent: "Group the three physical-science concepts into a named frame to organize the whiteboard", shapeId: "frame-science", name: "Scientific Concepts", color: "violet"}
 
-Example E — Updating instead of duplicating:
+Example E — Revisiting a concept (update instead of duplicate):
 Whiteboard:
 - [the-player] text: "The player is the universe experiencing itself"
 Transcript: "The player was love, and the player was everything."
-No new concept — refine the existing one.
+Analysis: This revisits "the-player" — the concept already exists. Do NOT create the-player-v2.
 Tool call:
   update_shape: {intent: "Refine the player concept with the love insight to avoid creating a duplicate", update: {shapeId: "the-player", text: "The player is the universe — the player is love"}}`
     },

@@ -49,7 +49,6 @@ export default defineConfig([
   {
     files: [
       'apps/backend/**/*.ts',
-      'apps/distiller/**/*.ts',
       'apps/audio-worker/**/*.ts',
       'packages/shared/**/*.ts',
       'packages/testing/**/*.ts',

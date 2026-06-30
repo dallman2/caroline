@@ -1,7 +1,7 @@
 import { DEFAULT_COLOR, DEFAULT_W, DEFAULT_H } from './constants';
 import type { FactoryFrameInput, FactoryOutput } from './types';
 
-export function createFrameShape(input: FactoryFrameInput): FactoryOutput {
+export function createFrameShape(input: FactoryFrameInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const name = input.name ?? '';
   const w = input.w ?? DEFAULT_W;
@@ -14,7 +14,7 @@ export function createFrameShape(input: FactoryFrameInput): FactoryOutput {
     x: input.x,
     y: input.y,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 3: Presence, Video &amp; Transcript Regression Elimination — Phase 0 — v1.4-bug-fixes</title>
+<title>Sprint 3: Presence, Video & Transcript Regression Elimination — Phase 0 — v1.4-bug-fixes</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="3" data-status="backlog">
+<article data-doc-type="sprint-plan" data-epic="v1.4-bug-fixes" data-phase="0" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: Presence, Video &amp; Transcript Regression Elimination</h1>
@@ -82,7 +82,7 @@
   <h3>1. Frontend Self-Producer Guards</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Add peer-producer SSE self-guard</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -90,7 +90,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Tighten consumeExistingProducers undefined-userId guard</strong>
         <data data-files="apps/web/src/services/MediaService.ts"></data>
@@ -98,7 +98,7 @@
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Add userId dedup in LobbyView participant list</strong>
         <data data-files="apps/web/src/views/LobbyView.tsx"></data>
@@ -110,7 +110,7 @@
   <h3>2. Backend Defense-in-Depth</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Reject self-producer consumption at the HTTP layer</strong>
         <data data-files="apps/backend/src/routes/webrtc.routes.ts, apps/backend/src/services/webrtc.service.ts"></data>
@@ -122,7 +122,7 @@
   <h3>3. Verify Prior Undeployed Fixes</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Confirm presence fixes in source</strong>
         <data data-files="apps/backend/src/services/sync.service.ts, apps/backend/src/services/presence.service.ts, apps/backend/src/routes/sync.routes.ts, apps/backend/src/index.ts"></data>
@@ -130,7 +130,7 @@
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Confirm transcript fix in source</strong>
         <data data-files="apps/web/src/hooks/useTranscription.ts, packages/shared/src/types/transcription.ts, apps/audio-worker/src/AssemblyAIProvider.ts, apps/backend/src/services/transcription.service.ts, apps/web/src/services/MediaService.ts"></data>
@@ -138,7 +138,7 @@
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Confirm video fixes in source</strong>
         <data data-files="apps/web/src/services/MediaService.ts, apps/backend/src/services/webrtc.service.ts"></data>
@@ -146,7 +146,7 @@
       </div>
     </li>
     <li data-task-id="3.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.4: Lint + typecheck + test:ci green</strong>
         <data data-files=""></data>
@@ -158,7 +158,7 @@
   <h3>4. Deploy</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Rebuild Docker containers</strong>
         <data data-files="docker-compose.yml"></data>
@@ -166,7 +166,7 @@
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Verify fixes present in container dist</strong>
         <data data-files="apps/backend/src/services/presence.service.ts, apps/web/src/hooks/useTranscription.ts"></data>
@@ -178,7 +178,7 @@
   <h3>5. Regression Tests</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Transcript blob test (written, run)</strong>
         <data data-files="apps/web/src/hooks/useTranscription-transcript.test.ts"></data>
@@ -186,7 +186,7 @@
       </div>
     </li>
     <li data-task-id="5.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.2: Presence service test updates (written, run)</strong>
         <data data-files="apps/backend/src/services/presence.service.test.ts"></data>
@@ -194,7 +194,7 @@
       </div>
     </li>
     <li data-task-id="5.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.3: MediaService peer-producer self-guard test (NEW)</strong>
         <data data-files="apps/web/src/services/MediaService-peer-producer-guard.test.ts"></data>
@@ -202,7 +202,7 @@
       </div>
     </li>
     <li data-task-id="5.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.4: LobbyView dedup test (NEW)</strong>
         <data data-files="apps/web/src/views/LobbyView-dedup.test.tsx"></data>
@@ -210,7 +210,7 @@
       </div>
     </li>
     <li data-task-id="5.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.5: Update SEAMS.md</strong>
         <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
@@ -222,15 +222,15 @@
   <h3>6. Verify</h3>
   <ol>
     <li data-task-id="6.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 6.1: End-Poem stress test (full 76-turn mode)</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
-        <p>Run <code>bash apps/web/e2e/end-poem-playbook.sh --long</code>. Capture p50/p95 for LLM, SSE, event-loop, RSS. Compare against prior in-process run at <a href="../../v1.5-architecture-consolidation/phase-5/sprint-0-distiller-consolidation-execution/measurement-reference.html">Phase 5 / Sprint 0 measurement reference</a>.</p>
+        <p>Run <code>bash apps/web/e2e/end-poem-playbook.sh --long</code>. Capture p50/p95 for LLM, SSE, event-loop, RSS. Compare against prior in-process run at <a href="../../../v1.5-architecture-consolidation/phase-5/sprint-0-distiller-consolidation-execution/measurement-reference.html">Phase 5 / Sprint 0 measurement reference</a>.</p>
       </div>
     </li>
     <li data-task-id="6.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 6.2: Manual verification — 2 tabs, 2 distinct accounts</strong>
         <data data-files=""></data>
@@ -264,7 +264,7 @@
     <li><input type="checkbox"><span>2 distinct accounts → exactly 2 participants per tab, matching across tabs (no 3-of-2, no self-tile)</span></li>
     <li><input type="checkbox"><span>Remote video visible on both tabs</span></li>
     <li><input type="checkbox"><span>Transcript shows per-utterance entries with both speakers' attributions (no single blob)</span></li>
-    <li><input type="checkbox"><span>Backend consume endpoint returns 409 when requester userId === producer owner userId</span><code>curl -s -X POST .../transport/:tid/consume -d '{"producerId":"<own>"}' -H "Authorization: Bearer <token>"</code></li>
+    <li><input type="checkbox"><span>Backend consume endpoint returns 409 when requester userId === producer owner userId</span><code>curl -s -X POST .../transport/:tid/consume -d '{"producerId":"<own>"}' -H "Authorization: Bearer <token>"</token></own></code></li>
     <li><input type="checkbox"><span>End-Poem stress test: 0 turn errors, no metric regression vs prior in-process run</span><code>bash apps/web/e2e/end-poem-playbook.sh --long</code></li>
     <li><input type="checkbox"><span><code>validate-docs.mjs</code> + <code>generate-index.mjs</code> clean</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs</code></li>
   </ul>

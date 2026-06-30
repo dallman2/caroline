@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 2: MCP Client Update &amp; Token Automation — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<title>Sprint 2: MCP Client Update & Token Automation — Phase 1 — v0.X-webmcp-architecture-compliance</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="2" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="2" data-status="completed">
 
 <header>
   <h1>Sprint 2: MCP Client Update &amp; Token Automation</h1>
@@ -68,7 +68,7 @@
   <h3>1. MCP Client Rewrite</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Rewrite mcp-client.mjs for stdio MCP transport</strong>
         <data data-files="apps/web/e2e/mcp-client.mjs"></data>
@@ -85,7 +85,7 @@
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Add --port and --host options for daemon connection</strong>
         <data data-files="apps/web/e2e/mcp-client.mjs"></data>
@@ -97,7 +97,7 @@
   <h3>2. Token Injection Script</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Create inject-token.mjs</strong>
         <data data-files="apps/web/e2e/inject-token.mjs"></data>
@@ -123,7 +123,7 @@ location.reload();</pre>
   <h3>3. Verification</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Verify tools/list via stdio MCP client</strong>
         <data data-files="apps/web/e2e/mcp-client.mjs"></data>
@@ -133,7 +133,7 @@ location.reload();</pre>
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Verify tools/call executes and returns result</strong>
         <data data-files="apps/web/e2e/mcp-client.mjs"></data>
@@ -180,12 +180,12 @@ location.reload();</pre>
     <li>
       <input type="checkbox">
       <span><code>node inject-token.mjs</code> generates a valid sessionStorage pre-seed snippet</span>
-      <code>node apps/web/e2e/inject-token.mjs --port 9020 2>&1 | head -5</code>
+      <code>node apps/web/e2e/inject-token.mjs --port 9020 2&gt;&amp;1 | head -5</code>
     </li>
     <li>
       <input type="checkbox">
       <span>No regressions: pnpm typecheck, pnpm test, pnpm lint all pass</span>
-      <code>pnpm typecheck && pnpm test:ci && pnpm lint</code>
+      <code>pnpm typecheck &amp;&amp; pnpm test:ci &amp;&amp; pnpm lint</code>
     </li>
   </ul>
 </section>

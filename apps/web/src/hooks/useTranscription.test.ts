@@ -35,3 +35,18 @@ describe('useTranscription — toggleVideo / isVideoOn', () => {
     expect(result.current.videoStream).toBeNull();
   });
 });
+
+// Sprint 6: verify participants array is available and remoteParticipants backward compat works
+describe('useTranscription — participants (Sprint 6)', () => {
+  it('participants starts as empty array', () => {
+    const { result } = renderHook(() => useTranscription('test-lobby', mockSyncService(), 'user-1'), { wrapper });
+    expect(Array.isArray(result.current.participants)).toBe(true);
+    expect(result.current.participants.length).toBe(0);
+  });
+
+  it('remoteParticipants is a Map (backward compat)', () => {
+    const { result } = renderHook(() => useTranscription('test-lobby', mockSyncService(), 'user-1'), { wrapper });
+    expect(result.current.remoteParticipants).toBeInstanceOf(Map);
+    expect(result.current.remoteParticipants.size).toBe(0);
+  });
+});

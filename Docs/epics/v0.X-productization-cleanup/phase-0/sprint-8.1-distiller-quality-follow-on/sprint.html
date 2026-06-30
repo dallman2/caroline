@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 8.1: Distiller Quality Follow-On — Phase 0 — v0.X-productization-cleanup</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="8.1" data-status="active">
+
+<header>
+  <h1>Sprint 8.1: Distiller Quality Follow-On — Patch Duplicates, Empty Intents &amp; Update-Shape Bias</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 8.1</span>
+    <span>Depends on: Sprint 4.8 (Distiller Quality), Sprint 7.3 (End Poem Stress Test Hardening)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Fix the three remaining failures identified by the End Poem stress test (10/13 rubric): empty intent descriptions (37% of tool calls), near-duplicate shapes (2 pairs), and zero update actions (200 creates, 0 updates). Apply schema hard-reject for empty intents, server-side Jaccard dedup guard with LLM-visible rejection feedback, and stronger update_shape prompt instructions.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The Sprint 4.8 and 7.3 stress test pipeline now produces 39 shapes across 76 turns with zero infrastructure failures — the factory index collision fix, per-user producer dedup, context window, retry heuristic, proactive system prompt, and temperature tuning are all working. However, three LLM-output quality issues prevent the rubric from reaching 11/13 (the long-mode pass threshold):</p>
+
+  <h3>Failure 3 — Empty Intents (74/200 = 37%)</h3>
+  <p>All 9 Zod schemas declare <code>intent: z.string()</code> without <code>.min(1)</code>, so the LLM submits tool calls with empty intent strings that pass validation. The system prompt tells the LLM "MUST include a non-empty 'intent' field" but Zod doesn't enforce it. Fix: hard-reject empty intents at the schema level. The worker already drops failed-validation tool calls (lines 305-311 in <code>distiller-worker.service.ts</code>) and the retry-on-zero heuristic ensures the LLM re-engages next cycle.</p>
+
+  <h3>Failure 1 — Near-Duplicate Shapes (2 pairs)</h3>
+  <p>The distiller created shapes with near-identical text (e.g. <code>story-as-truth-cage</code> / <code>story-cage-truth</code> with text "a story that contains the truth — truth safely in a cage of"). The serialized whiteboard state shows existing shape texts to the LLM, but no server-side guard prevents commits with high overlap. Fix: Jaccard word-overlap similarity (threshold 0.6) before commit — if a new create_* shape's text significantly overlaps an existing shape, reject the create and surface the rejection in the next cycle's prompt via a "Recently Rejected Tool Calls" section. The LLM sees the rejected shapeId + text + reason and can choose to update the existing shape, create something different, or do nothing — no forced coercion.</p>
+
+  <h3>Failure 2 — Zero Update Actions (0/200)</h3>
+  <p>Although the system prompt mentions <code>update_shape</code> (instruction 5, Example E), the bias toward <code>create_concept</code> outweighs refinement. In a 76-turn multi-pass conversation, concept revisits are expected but the LLM always creates new shapes rather than refining existing ones. Fix: strengthen the prompt with explicit batch-identity-check language, a concrete "do NOT create a v2" example, and a note that blank-intent calls are rejected — pushing the LLM toward refinement for revisited concepts.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><strong>Patch A — Schema-level empty-intent rejection:</strong> Add <code>.min(1)</code> to intent schemas (9 locations) in <code>DistillerShapeSchema.ts</code> and <code>factories/schemas.ts</code></li>
+      <li><strong>Patch B — Server-side Jaccard dedup guard:</strong> New <code>dedup.ts</code> helper with 0.6 Jaccard word-overlap; worker-side rejection buffer that surfaces blocked actions in the next cycle's prompt</li>
+      <li><strong>Patch C — Stronger update_shape prompt:</strong> Batch identity check instruction, explicit "do NOT create v2" example, blank-intent REJECTED note paired with Patch A</li>
+      <li><strong>Tests:</strong> Amend existing context/index/coerce tests for new behavior; new <code>dedup.test.ts</code> for similarity edge cases</li>
+      <li><strong>Gates:</strong> <code>pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test:ci</code> green</li>
+      <li><strong>Deploy:</strong> Rebuild and redeploy (<code>docker compose up -d --build</code>), rerun End Poem stress test</li>
+    </ul>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Multi-turn tool-result conversation with the LLM</strong> — the distiller remains single-call per cycle (deferred to agentification sprint). Rejection feedback is surfaced via the next cycle's prompt, not via OpenAI SDK tool-response rounds.</li>
+      <li><strong>Auto-coercion of duplicates into update_shape</strong> — the LLM retains agency. Blocked creates are dropped and surfaced; the LLM decides whether to refine the existing shape or do something different.</li>
+      <li><strong>Semantic/embedding-based similarity</strong> — Jaccard word-overlap only. Embeddings require deps we don't need for this pass.</li>
+      <li><strong>Max_tokens or token budgeting</strong> — not a stress-test failure; deferred to future sizing sprint.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Patch A — Reject Empty Intent at Schema Level</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Tighten intent schemas — add .min(1) to all 9 schemas</strong>
+        <data data-files="packages/shared/src/distiller/DistillerShapeSchema.ts, packages/shared/src/distiller/factories/schemas.ts"></data>
+        <p>Change <code>intent: z.string()</code> → <code>intent: z.string().min(1, 'intent must be non-empty')</code> in all 9 locations: <code>DistillerShapeSchema.ts</code> lines 90, 97, 116, 131, 150, 162 (create_concept, create_arrow, create_frame, update_shape, delete_shape, create_shape schemas) and <code>factories/schemas.ts</code> lines 97, 211, 245 (FactoryCreateActionSchema, DistillerUpdateAction, DistillerDeleteAction). <code>validateToolCall</code> already returns <code>{success:false}</code> on Zod failure; the worker (line 305-311 in <code>distiller-worker.service.ts</code>) already logs and continues with the valid subset.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Amend index.test.ts — assert empty intent is now rejected</strong>
+        <data data-files="packages/shared/src/distiller/index.test.ts"></data>
+        <p>Add test cases: <code>create_concept</code> with <code>intent: ''</code> → <code>{success: false}</code>, <code>create_arrow</code> with <code>intent: ''</code> → <code>{success: false}</code>, all 6 tool types with empty intent → rejected. Verify non-empty intents still pass.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Amend coerce.test.ts — assert empty intent rejected through validation</strong>
+        <data data-files="packages/shared/src/distiller/coerce.test.ts"></data>
+        <p>Add coercion then validation test: empty intent passes coercion (no transformation needed) but fails downstream Zod <code>.min(1)</code> validation.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Patch B — Jaccard Dedup Guard + LLM-Visible Rejection Buffer</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Create dedup.ts — Jaccard word-overlap similarity helper</strong>
+        <data data-files="packages/shared/src/distiller/dedup.ts"></data>
+        <p>Pure function <code>hasNearDuplicate(records: Record&lt;string, ShapeRecord&gt;, newText: string, threshold?: number): { isDuplicate: boolean; existingShapeId?: string; similarity: number }</code>. Algorithm: tokenize lowercase, strip punctuation, split on whitespace. Jaccard = |A∩B| / |A∪B|. Default threshold 0.6. Scans all <code>shape:*</code> keys in records (excluding binding/frame/arrow types for content comparison — skip frames). For arrows, dedup on <code>(text, fromId, toId)</code> triple equality (exact match). Returns the existing shapeId if found. Exported from <code>dedup.ts</code> only — no re-export from index.ts needed; the worker imports from <code>@caroline/shared/node</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Create dedup.test.ts — unit tests for similarity edge cases</strong>
+        <data data-files="packages/shared/src/distiller/dedup.test.ts"></data>
+        <p>Test cases: (a) identical text → 1.0 Jaccard, isDuplicate=true; (b) high overlap ("The player is the universe" vs "The player is love") → ~0.5 Jaccard, isDuplicate=false; (c) low overlap ("Hello world" vs "Goodbye galaxy") → isDuplicate=false; (d) actual stress test duplicate ("a story that contains the truth...") → isDuplicate=true (expect &gt;0.6); (e) empty text → isDuplicate=false; (f) whitespace-only variations → same tokens, isDuplicate=true; (g) many existing shapes → performance test (100 shapes, &lt;5ms).</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Add dedup guard + rejection buffer to distiller-worker.service.ts</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>Add <code>private rejectedActions: Map&lt;string, Array&lt;{tool: string; shapeId: string; text: string; reason: string; similarShapeId?: string}&gt;&gt;</code> field. In <code>processLobby</code>, after <code>parseToolCalls</code> and before <code>validateToolCall</code>: for each <code>create_*</code> call, extract the <code>text</code> from args, call <code>hasNearDuplicate(doc.whiteboard.records, text)</code>. If duplicate: drop from batch, push to <code>rejectedActions.get(lobbyId)</code>, <code>logger.warn</code>. Before calling <code>constructDistillerContext</code>, prepend a "## Recently Rejected Tool Calls" section to the user message if <code>rejectedActions</code> has entries for this lobby. Format: <code>- create_concept shapeId='story-cage-truth' REJECTED: near-duplicate of existing shape [story-as-truth-cage]</code>. Clear buffer for lobby after surfacing. Import <code>hasNearDuplicate</code> from <code>@caroline/shared/node</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Export hasNearDuplicate from @caroline/shared/node</strong>
+        <data data-files="packages/shared/src/distiller/index.ts"></data>
+        <p>Add <code>export { hasNearDuplicate } from './dedup';</code> to <code>packages/shared/src/distiller/index.ts</code> so the worker can import it via <code>@caroline/shared/node</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Patch C — Stronger update_shape Prompt + REJECTED Hints</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Reword context.ts — batch identity check, REJECTED note, revisit example</strong>
+        <data data-files="packages/shared/src/distiller/context.ts"></data>
+        <p>Three prompt edits: (1) <strong>Reword instruction #1 DECIDE FIRST:</strong> add "Batch identity check — before creating a new concept, scan the Current Whiteboard State list above. If a conceptually similar shape already exists (≥60% word overlap), call <code>update_shape</code> on the existing <code>shapeId</code> instead." (2) <strong>Strengthen instruction #7 INTENT:</strong> add "Tool calls with blank or empty intents will be REJECTED by the system and NOT applied to the whiteboard." — pairs with Patch A hard rejection. (3) <strong>Replace Example E</strong> with a "revisiting" pattern: transcript "…the player was love…" with existing <code>[the-player]</code> shape → demonstrate <code>update_shape: {update: {shapeId: "the-player", text: "The player is the universe — the player is love"}}</code> with comment "do NOT create <code>the-player-v2</code> — refine the existing shape." (4) <strong>Add to instruction #2 EXTRACT:</strong> one sentence: "If the new information refines an idea already on the whiteboard, use <code>update_shape</code> on the existing <code>shapeId</code> — never create a near-duplicate with a v2 / '-2' suffix."</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Amend context.test.ts — assert new prompt strings</strong>
+        <data data-files="packages/shared/src/distiller/context.test.ts"></data>
+        <p>Add assertions: <code>expect(prompt).toContain('REJECTED by the system')</code>, <code>expect(prompt).toContain('do NOT create a near-duplicate')</code>, <code>expect(prompt).toContain('batch identity check')</code>. Verify the existing "not stay silent" negative test still holds.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Verification</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Full test gate</strong>
+        <data data-files=""></data>
+        <p><code>pnpm typecheck</code>, <code>pnpm lint</code>, <code>pnpm test:ci</code> pass with zero regressions. All shared distiller tests (context, index, coerce, dedup) pass. Backend test suite green.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Redeploy and run End Poem stress test</strong>
+        <data data-files=""></data>
+        <p><code>docker compose up -d --build</code> to redeploy. Run End Poem stress test (long mode, 76 turns). Verify rubric score ≥ 11/13 with failures 1, 2, and 3 cleared.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Schema validation</td><td>Zod (with .min(1) intent enforcement)</td></tr>
+      <tr><td>Dedup similarity</td><td>Jaccard word-overlap (zero deps, pure TS)</td></tr>
+      <tr><td>Prompt construction</td><td><code>constructDistillerContext()</code> in <code>@caroline/shared</code></td></tr>
+      <tr><td>Worker-side dedup guard</td><td><code>distiller-worker.service.ts</code> (backend, in-process)</td></tr>
+      <tr><td>LLM</td><td>OpenAI-compatible API (unchanged)</td></tr>
+      <tr><td>Testing</td><td>Vitest (shared package)</td></tr>
+      <tr><td>Verification</td><td>End Poem stress test (76-turn, 12-point rubric)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>validateToolCall('create_concept', {intent: '', /*...*/ })</code> returns <code>{success: false}</code></span>
+      <code>pnpm --filter @caroline/shared test --run -- distiller/index</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Jaccard dedup correctly identifies near-duplicates and rejects unique text</span>
+      <code>pnpm --filter @caroline/shared test --run -- distiller/dedup</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>System prompt contains "REJECTED by the system", "do NOT create a near-duplicate", and "batch identity check"</span>
+      <code>pnpm --filter @caroline/shared test --run -- distiller/context</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Distiller worker logs warnings for rejected-as-duplicate tool calls and surfaces them in next-cycle prompt</span>
+      <code>docker compose -p caroline-app logs backend | grep "near-duplicate"</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Full refinery gates green: <code>pnpm lint &amp;&amp; pnpm typecheck &amp;&amp; pnpm test:ci</code></span>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>End Poem stress test rubric ≥ 11/13 — failures 1, 2, 3 cleared</span>
+      <code>End Poem stress test subagent (long mode, 76 turns)</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v0.X-productization-cleanup</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 8.1: Distiller Quality Follow-On</span>
+</nav>
+
+</article>
+
+</body>
+</html>

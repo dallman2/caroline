@@ -11,7 +11,7 @@ const PROVIDER_CONFIG: Record<string, { baseURL: string; envKey: string; default
   deepseek: {
     baseURL: 'https://api.deepseek.com',
     envKey: 'DEEPSEEK_API_KEY',
-    defaultModel: 'deepseek-v4-flash',
+    defaultModel: 'deepseek-v4-pro',
   },
   baseten: {
     baseURL: 'https://inference.baseten.co/v1',

@@ -40,7 +40,8 @@ function computeAnchor(
 
 export function createArrowShape(
   input: FactoryArrowInput,
-  existingRecords?: Record<string, ShapeRecord>
+  existingRecords?: Record<string, ShapeRecord>,
+  index: string = 'a1',
 ): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const x1 = input.x1;
@@ -60,7 +61,7 @@ export function createArrowShape(
     x: minX,
     y: minY,
     rotation: 0,
-    index: 'a1',
+    index,
     parentId: 'page:page',
     isLocked: false,
     opacity: 1,

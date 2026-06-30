@@ -25,7 +25,7 @@
 | **Consumer** | `apps/backend/src/services/distiller-worker.service.ts` (XREADGROUP via `RedisService.readGroupStream()`) |
 | **Contract** | XREADGROUP with consumer group `distiller`, COUNT + BLOCK, `>` ID for undelivered entries |
 | **Side effects** | XACK on success, XAUTOCLAIM reclaim on failure, DLQ after MAX_DELIVERY_COUNT |
-| **Covering test** | `seam-redis-distiller.test.ts`, `apps/distiller/src/e2e/consumer-group.test.ts` |
+| **Covering test** | `seam-redis-distiller.test.ts`, `redis-consumer-group.test.ts` |
 | **Status** | ✅ Covered |
 
 ### Seam 3: Backend → In-Process Distiller (Closed — now in-process)
@@ -93,6 +93,7 @@
 | **Side effects** | SSE broadcast of `peer-joined`, `peer-left`, `presence-snapshot` named events; transport tracking for producer ownership |
 | **Covering test** | `apps/backend/src/services/presence.service.test.ts` (registerClient/removeClient hooks, snapshotForLobby); `apps/web/src/hooks/useTranscription-transcript.test.ts` (web-side self-guard); `apps/web/src/services/MediaService` (presence-snapshot handler) |
 | **Status** | ✅ Covered |
+| **Sprint 6 note** | Verified — no changes needed. The Sprint 6 participant-view consolidation was web-side only (`MediaService` → `useTranscription` → `LobbyView`). `PresenceService` and SSE events (`peer-joined`, `peer-left`, `presence-snapshot`, `peer-producer`) remain unchanged. The backend presence wiring is unaffected. |
 
 ### Seam 9: Web → MediaService Video Consume
 

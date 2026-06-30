@@ -397,4 +397,19 @@ describe('coerceDistillerArgs', () => {
       expect(result.warnings).toHaveLength(0);
     });
   });
+
+  // Coercion passes empty-intent data through without error — downstream Zod .min(1)
+  // validation at the schema level is what rejects blank intents.  Coercion is a
+  // normalization / repair layer, not a validation layer.
+  it('coerces empty intent to empty string — downstream Zod schema rejects it', () => {
+    const result = coerceDistillerArgs('create_concept', {
+      intent: '',
+      _type: 'text',
+      shapeId: 'a',
+    });
+    expect(result.coercedToolName).toBe('create_concept');
+    expect(result.coerced['intent']).toBe('');
+    // Coercion is not validation — empty intent passes coercion layer
+    // Downstream validateToolCall will reject this via CreateConceptActionSchema's .min(1)
+  });
 });

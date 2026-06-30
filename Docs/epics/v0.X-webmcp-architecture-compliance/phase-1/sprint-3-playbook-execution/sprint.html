@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sprint 3: Playbook Execution &amp; Verification — Phase 1 — v0.X-webmcp-architecture-compliance</title>
+<title>Sprint 3: Playbook Execution & Verification — Phase 1 — v0.X-webmcp-architecture-compliance</title>
 <link rel="stylesheet" href="../../../../css/docs-base.css">
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="3" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v0.X-webmcp-architecture-compliance" data-phase="1" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: Playbook Execution &amp; Verification</h1>
@@ -82,7 +82,7 @@
   <h3>1. Skill Update</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Update playbook-runner SKILL.md with token flow and MCP client commands</strong>
         <data data-files=".opencode/skills/playbook-runner/SKILL.md"></data>
@@ -102,7 +102,7 @@
   <h3>2. Golden-Path Playbook</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Cold-run golden-path playbook via MCP bridge</strong>
         <data data-files="Docs/playbooks/golden-path.playbook.html"></data>
@@ -113,8 +113,8 @@
           <li>Get panel state — verify Participants (1) left, Transcript right</li>
           <li>Toggle video — verify active: true</li>
           <li>Capture audio from /test-assets/golden-path.wav — verify success: true</li>
-          <li>Poll transcript (2s interval, 60s timeout) — verify entries > 0</li>
-          <li>Poll canvas shapes (3s interval, 120s timeout) — verify shapes > 0 (distiller creates them)</li>
+          <li>Poll transcript (2s interval, 60s timeout) — verify entries &gt; 0</li>
+          <li>Poll canvas shapes (3s interval, 120s timeout) — verify shapes &gt; 0 (distiller creates them)</li>
         </ol>
         <p>Steps 6-7 require the full AssemblyAI → Redis → distiller pipeline to be operational. If distiller/AssemblyAI is unavailable (e.g., API key not configured), these steps are skipped with a note.</p>
       </div>
@@ -124,7 +124,7 @@
   <h3>3. Multi-Participant Playbook</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Cold-run multi-participant playbook via MCP bridge</strong>
         <data data-files="Docs/playbooks/multi-participant.playbook.html"></data>
@@ -150,7 +150,7 @@
   <h3>4. Remaining Playbooks</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Cold-run remaining 6 playbooks via MCP bridge</strong>
         <data data-files="Docs/playbooks/"></data>
@@ -162,7 +162,7 @@
   <h3>5. Documentation &amp; Cleanup</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Update webmcp-architecture.html with actual bridge used</strong>
         <data data-files="Docs/architecture/webmcp-architecture.html"></data>
@@ -176,7 +176,7 @@
       </div>
     </li>
     <li data-task-id="5.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.2: Update epic overview with Phase 1</strong>
         <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/epic-overview.html"></data>
@@ -184,7 +184,7 @@
       </div>
     </li>
     <li data-task-id="5.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.3: Close Phase 0 Sprint 3 acceptance criterion gap</strong>
         <data data-files="Docs/epics/v0.X-webmcp-architecture-compliance/phase-0/sprint-3-integration-verification/sprint.html"></data>
@@ -192,7 +192,7 @@
       </div>
     </li>
     <li data-task-id="5.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.4: Run doc toolchain</strong>
         <data data-files="Docs/scripts/validate-docs.mjs Docs/scripts/generate-index.mjs Docs/scripts/check-doc-drift.mjs"></data>
@@ -258,12 +258,12 @@
     <li>
       <input type="checkbox">
       <span>Doc toolchain passes clean</span>
-      <code>node Docs/scripts/validate-docs.mjs && node Docs/scripts/generate-index.mjs && node Docs/scripts/check-doc-drift.mjs</code>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
     </li>
     <li>
       <input type="checkbox">
       <span><code>pnpm typecheck</code>, <code>pnpm test</code>, <code>pnpm lint</code> all pass</span>
-      <code>pnpm typecheck && pnpm test:ci && pnpm lint</code>
+      <code>pnpm typecheck &amp;&amp; pnpm test:ci &amp;&amp; pnpm lint</code>
     </li>
   </ul>
 </section>

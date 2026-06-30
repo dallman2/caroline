@@ -4,3 +4,4 @@ export * from './permissions';
 export * from './api';
 export * from './api.client';
 export * from './sse-event';
+export * from './participant';

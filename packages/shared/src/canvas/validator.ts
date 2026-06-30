@@ -83,13 +83,15 @@ export function validateBridgeState(shapes: Record<string, ShapeRecord>): Valida
       errors.push({ shapeId: id, code: 'INVALID_TYPE', message: `Shape ${id} has unknown type: ${type}` });
     }
 
-    // Coordinate validity
-    const x = getNumber(shape, 'x');
-    const y = getNumber(shape, 'y');
-    if (x === undefined || y === undefined) {
-      errors.push({ shapeId: id, code: 'MISSING_COORDS', message: `Shape ${id} missing x or y coordinates` });
-    } else if (!isFinite(x) || !isFinite(y)) {
-      errors.push({ shapeId: id, code: 'NAN_COORDS', message: `Shape ${id} has NaN or infinite coordinates` });
+    // Coordinate validity — skip binding records (they use normalizedAnchor, not x/y)
+    if (shape.typeName !== 'binding') {
+      const x = getNumber(shape, 'x');
+      const y = getNumber(shape, 'y');
+      if (x === undefined || y === undefined) {
+        errors.push({ shapeId: id, code: 'MISSING_COORDS', message: `Shape ${id} missing x or y coordinates` });
+      } else if (!isFinite(x) || !isFinite(y)) {
+        errors.push({ shapeId: id, code: 'NAN_COORDS', message: `Shape ${id} has NaN or infinite coordinates` });
+      }
     }
 
     const rotation = getNumber(shape, 'rotation');

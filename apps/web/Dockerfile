@@ -18,7 +18,6 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 
 # Copy package metadata for all workspaces to satisfy pnpm install
 COPY apps/backend/package.json ./apps/backend/
-COPY apps/distiller/package.json ./apps/distiller/
 COPY apps/audio-worker/package.json ./apps/audio-worker/
 COPY apps/web/package.json ./apps/web/
 COPY apps/ascent/package.json ./apps/ascent/

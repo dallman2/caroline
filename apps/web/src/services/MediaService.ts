@@ -5,6 +5,7 @@ import {
   type TranscriptionEvent,
   type TranscriptionTier,
   type DiarizationMode,
+  type ParticipantView,
   logger,
 } from '@caroline/shared';
 
@@ -66,6 +67,7 @@ export class MediaService {
   private onRemoteVideoTrackCallbacks: Set<(track: MediaStreamTrack, userId: string) => void> = new Set();
   private onRemoteAudioTrackCallbacks: Set<(track: MediaStreamTrack, userId: string) => void> = new Set();
   private onRemoteParticipantsCallbacks: Set<(participants: RemoteParticipantState[]) => void> = new Set();
+  private onParticipantsChangedCallbacks: Set<(participants: ParticipantView[]) => void> = new Set();
 
   private seenTranscripts: Set<string> = new Set();
 
@@ -173,23 +175,42 @@ export class MediaService {
 
     // Presence-snapshot: seeds remoteParticipantMap on connect for late-joiners.
     // Idempotent merge — preserves hasAudio/hasVideo from any producer info
-    // that arrived before the snapshot.
+    // that arrived before the snapshot. Also consumes pre-existing producers
+    // so late-joiners get audio/video without relying on REST fallback alone.
     this.eventUnsubscribers.push(
       syncService.onEvent('presence-snapshot', (data) => {
-        const d = data as { participants?: Array<{ userId: string; displayName?: string }> };
-        if (!d.participants || d.participants.length === 0) return;
-        for (const p of d.participants) {
-          if (p.userId === this.userId) continue;
-          const existing = this.remoteParticipantMap.get(p.userId);
-          if (!existing) {
-            this.remoteParticipantMap.set(p.userId, {
-              userId: p.userId,
-              displayName: p.displayName,
-              hasAudio: false,
-              hasVideo: false,
+        const d = data as {
+          participants?: Array<{ userId: string; displayName?: string }>;
+          producers?: Array<{ producerId: string; kind: string; userId: string }>;
+        };
+        if (d.participants) {
+          for (const p of d.participants) {
+            if (p.userId === this.userId) continue;
+            const existing = this.remoteParticipantMap.get(p.userId);
+            if (!existing) {
+              this.remoteParticipantMap.set(p.userId, {
+                userId: p.userId,
+                displayName: p.displayName,
+                hasAudio: false,
+                hasVideo: false,
+              });
+            } else if (p.displayName && !existing.displayName) {
+              existing.displayName = p.displayName;
+            }
+          }
+        }
+        // Consume pre-existing producers from the snapshot (late-joiner catch-up)
+        if (d.producers) {
+          for (const p of d.producers) {
+            if (p.userId === this.userId) continue;
+            if (this.knownProducerIds.has(p.producerId)) continue;
+            // Don't await — fire-and-forget to avoid blocking SSE event processing
+            this.consumeRemoteProducer(p.producerId, p.kind, p.userId).catch(err => {
+              logger.warn('[MediaService] Failed to consume snapshot producer', {
+                producerId: p.producerId, kind: p.kind, userId: p.userId,
+                error: { message: err instanceof Error ? err.message : String(err) },
+              });
             });
-          } else if (p.displayName && !existing.displayName) {
-            existing.displayName = p.displayName;
           }
         }
         this.notifyRemoteParticipantsChange();
@@ -254,6 +275,11 @@ export class MediaService {
   onRemoteAudioTrack(callback: (track: MediaStreamTrack, userId: string) => void) {
     this.onRemoteAudioTrackCallbacks.add(callback);
     return () => this.onRemoteAudioTrackCallbacks.delete(callback);
+  }
+
+  onParticipantsChanged(callback: (participants: ParticipantView[]) => void) {
+    this.onParticipantsChangedCallbacks.add(callback);
+    return () => this.onParticipantsChangedCallbacks.delete(callback);
   }
 
   onRemoteParticipants(callback: (participants: RemoteParticipantState[]) => void) {
@@ -332,6 +358,8 @@ export class MediaService {
       this.forceMuteAllTracks(false);
       this.restorePerUserMute();
     }
+
+    this.emitParticipants();
   }
 
   private forceMuteAllTracks(mute: boolean) {
@@ -379,6 +407,7 @@ export class MediaService {
       }
     }
 
+    this.emitParticipants();
     return this.perUserMuted;
   }
 
@@ -396,11 +425,54 @@ export class MediaService {
         this.audioProducer.resume();
       }
     }
+
+    this.emitParticipants();
+  }
+
+  private emitParticipants(): void {
+    const participants: ParticipantView[] = [];
+
+    // Local participant — derived from local device state
+    const localAudioTrack = this.audioTrack;
+    const localAudioEnabled = localAudioTrack
+      ? localAudioTrack.readyState === 'live' && localAudioTrack.enabled
+      : false;
+    participants.push({
+      userId: this.userId,
+      displayName: this.userId.slice(0, 8),
+      videoStream: this.videoStream,
+      isLocal: true,
+      hasAudio: localAudioTrack !== null && localAudioTrack.readyState === 'live',
+      hasVideo: this.videoTrack !== null && this.videoTrack.readyState === 'live',
+      isAudioMuted: this.perUserMuted || this.globalMuted || !localAudioEnabled,
+    });
+
+    // Remote participants
+    for (const [, rp] of this.remoteParticipantMap) {
+      participants.push({
+        userId: rp.userId,
+        displayName: rp.displayName || rp.userId.slice(0, 8),
+        videoStream: null, // MediaService does not create streams; tracks handled via onRemoteVideoTrack
+        isLocal: false,
+        hasAudio: rp.hasAudio,
+        hasVideo: rp.hasVideo,
+        isAudioMuted: false,
+      });
+    }
+
+    // Sprint 6: single-source-of-truth callback
+    this.onParticipantsChangedCallbacks.forEach(cb => cb(participants));
+
+    // Backward compat: also fire the legacy onRemoteParticipants for transitional consumers
+    const remoteStates: RemoteParticipantState[] = [];
+    for (const [, rp] of this.remoteParticipantMap) {
+      remoteStates.push({ ...rp });
+    }
+    this.onRemoteParticipantsCallbacks.forEach(cb => cb(remoteStates));
   }
 
   private notifyRemoteParticipantsChange() {
-    const participants = Array.from(this.remoteParticipantMap.values());
-    this.onRemoteParticipantsCallbacks.forEach(cb => cb(participants));
+    this.emitParticipants();
   }
 
   private async consumeExistingProducers(headers: Record<string, string>) {
@@ -620,6 +692,7 @@ export class MediaService {
       // Consume existing producers in the lobby (late-joiner case)
       await this.consumeExistingProducers(headers);
 
+      this.emitParticipants();
       this.onStatusCallbacks.forEach(cb => cb('ready', 'Connected'));
     } catch (err) {
       const error = err as Error;
@@ -710,6 +783,7 @@ export class MediaService {
 
       if (this.videoStream) {
         this.onVideoStreamCallbacks.forEach(cb => cb(this.videoStream));
+        this.emitParticipants();
       }
     } catch (err) {
       logger.warn('[MediaService] Video capture failed (non-fatal)', { error: { message: err instanceof Error ? err.message : String(err) } });
@@ -772,6 +846,7 @@ export class MediaService {
     this.videoStream?.getTracks().forEach(t => t.stop());
     this.videoStream = null;
     this.onVideoStreamCallbacks.forEach(cb => cb(null));
+    this.emitParticipants();
   }
 
   async startVideo() {

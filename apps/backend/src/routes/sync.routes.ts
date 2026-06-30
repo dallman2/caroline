@@ -47,10 +47,13 @@ export function createSyncRouter(
       // client before transcript history so late-joiners have a complete view.
       // This prevents the cross-tab divergence where a tab that connects after
       // another peer's transports exist never receives that peer's peer-joined.
+      // Also includes existing producers so late-joiners can consume pre-existing
+      // audio/video without relying solely on the consumeExistingProducers REST fallback.
       if (presenceService) {
         const participants = presenceService.snapshotForLobby(lobbyId);
-        if (participants.length > 0) {
-          const payload = `event: presence-snapshot\ndata: ${JSON.stringify({ participants })}\n\n`;
+        const producers = presenceService.getExistingProducers(lobbyId);
+        if (participants.length > 0 || producers.length > 0) {
+          const payload = `event: presence-snapshot\ndata: ${JSON.stringify({ participants, producers })}\n\n`;
           res.write(payload);
         }
       }

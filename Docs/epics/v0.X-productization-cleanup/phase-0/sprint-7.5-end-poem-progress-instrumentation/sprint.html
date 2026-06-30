@@ -245,7 +245,7 @@
       <div>
         <strong>Task 5.4: Add post-abort infrastructure diagnostics for infra failures</strong>
         <data data-files=".opencode/agents/end-poem-stress-test.md .opencode/skills/end-poem-stress-test/SKILL.md"></data>
-        <p>When abort is <code>EARLY_INFRA_FAILURE</code>, agent runs 3 diagnostic checks: (a) <code>curl http://localhost:4050/health</code> for backend, (b) <code>docker compose -p caroline-app logs distiller --tail 20</code> for distiller API errors, (c) <code>node cdp-bridge.mjs get-url --page-index 0</code> for CDP reachability. Reports findings so user knows this is infra, not distiller code.</p>
+        <p>When abort is <code>EARLY_INFRA_FAILURE</code>, agent runs 3 diagnostic checks: (a) <code>curl http://localhost:4050/health</code> for backend, (b) <code>docker compose -p caroline-app logs backend --tail 20</code> for distiller API errors, (c) <code>node cdp-bridge.mjs get-url --page-index 0</code> for CDP reachability. Reports findings so user knows this is infra, not distiller code.</p>
       </div>
     </li>
     <li data-task-id="5.5">

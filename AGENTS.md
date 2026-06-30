@@ -18,15 +18,17 @@ pnpm --filter @caroline/backend test
 pnpm --filter @caroline/web test
 ```
 
-## Architecture (3 services)
+## Architecture (3 app services + 2 ancillaries)
 
 | Service | Dir | Role |
 |---------|-----|------|
-| `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling, in-process distiller worker) |
+| `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling, **in-process distiller worker** — no standalone distiller service) |
 | `@caroline/web` | `apps/web` | React 19 + React Router 7 SPA with tldraw infinite canvas |
 | `@caroline/audio-worker` | `apps/audio-worker` | Express API: AssemblyAI transcription via mediasoup RTP |
+| `@caroline/ascent` | `apps/ascent` | React 19 + Three.js scroll-narrative marketing site; deploys to Firebase (separate from the app stack) |
+| `@caroline/mcp-bridge` | `apps/mcp-bridge` | Local MCP relay container (Dockerfile only; no package.json) |
 
-Shared packages: `@caroline/shared` (types, schemas, logger, Automerge doc schema, distiller tools), `@caroline/testing` (Redis mock, test constants).
+Shared packages: `@caroline/shared` (types, schemas, logger, Automerge doc schema, distiller tools including prompts), `@caroline/testing` (Redis mock, test constants).
 
 ## Gotchas
 
@@ -59,7 +61,7 @@ docker compose -f docker-compose.dev.yml up -d
 `createApp()` at `apps/backend/src/index.ts:25` accepts service instances as optional parameters (defaulting to real ones). Tests pass mocks to isolate dependencies.
 
 ### Distiller — in-process background worker within the backend
-The distiller runs as a background worker (`DistillerWorkerService`) in the backend process. It reads Redis consumer groups, invokes the LLM, and calls `syncService.applyDistillation()` directly — no HTTP roundtrip, no PSK.
+The distiller runs as a background worker (`DistillerWorkerService`) in the backend process. It reads Redis consumer groups, invokes the LLM, and calls `syncService.applyDistillation()` directly — no HTTP roundtrip, no PSK. **Distiller prompts, tools, and context builders** live in `@caroline/shared/node` (re-exported from `packages/shared/src/distiller/`), NOT in `apps/distiller/`. The `apps/distiller/` directory is residual — see `apps/backend/src/services/distiller-worker.service.ts` for the canonical prompt import (`constructDistillerContext` from `@caroline/shared/node`).
 
 ### Data dependencies
 - **Postgres**: Dev targets `caroline_dev@localhost:5432`, Docker targets `caroline@localhost:5433`
@@ -111,9 +113,9 @@ The distiller runs as a background worker (`DistillerWorkerService`) in the back
 ### Web (apps/web)
 - **Component Size**: Aim for under 150 lines. Extract sub-components when exceeded.
 - **Single Responsibility**: Each component focuses on one UI concern. Extract logic into custom hooks (`useLobby`, `useAuth`, etc.).
-- **CSS Modules**: Use `.module.css` for all component-specific styles.
+- **Styling**: Tailwind CSS v4 utilities (`apps/web/src/tailwind.css` with `@theme` design-token mapping) for layout, flex/grid, spacing, sizing, and typography. CSS Modules (`.module.css`) retained only for: animations/keyframes, pseudo-elements (`::before`, `::after`), gradient backgrounds, nested selectors, and tldraw canvas overrides. Mix syntax: `className={`${styles.animationClass} flex gap-4 p-6`}`.
 - **Units**: `rem` for layout/spacing/sizing; `px` only for font sizes and border widths.
-- **Design Tokens**: Use CSS variables from `DESIGN.md`. No hardcoded hex codes.
+- **Design Tokens**: CSS variables from `DESIGN.html` feed Tailwind's `@theme` block in `apps/web/src/tailwind.css`. No hardcoded hex codes.
 - **Composition**: Prefer layout-first styling using Flexbox/Grid primitives.
 - **Testing**: Every component must have a Vitest + React Testing Library smoke test. Verify critical user flows (login, lobby join, drawing). Mock external services and hooks.
 - **TypeScript**: Adhere to project's TS config. Use shared types from `@caroline/shared`.
