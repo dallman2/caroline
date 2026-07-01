@@ -190,28 +190,6 @@ async function actionExecute(port, pageIndex, toolName, jsonParams, timeout, bas
   return withPage({ port, pageIndex, timeout }, async (cdp) => {
     const params = jsonParams ? JSON.parse(jsonParams) : {};
 
-    // For capture_audio: pre-fetch the WAV in Node.js and inject it as a
-    // base64 data URL param. The browser tool converts this to a Blob URL
-    // (avoiding the fetch hang and the data: URL canplaythrough stall).
-    if (toolName === 'capture_audio' && params.url && typeof params.url === 'string') {
-      const wavUrl = params.url.startsWith('http')
-        ? params.url
-        : `${baseUrl}${params.url.startsWith('/') ? '' : '/'}${params.url}`;
-      try {
-        const resp = await fetch(wavUrl);
-        if (resp.ok) {
-          const buf = Buffer.from(await resp.arrayBuffer());
-          const b64 = buf.toString('base64');
-          if (b64.length < 2_000_000) {
-            params.data = `data:audio/wav;base64,${b64}`;
-            delete params.url;
-          }
-        }
-      } catch {
-        // Pre-fetch failed — let the browser tool fall back with timeout.
-      }
-    }
-
     const result = await evalInPage(cdp,
       `(async () => {
         const ctx = window.modelContext || document.modelContext;

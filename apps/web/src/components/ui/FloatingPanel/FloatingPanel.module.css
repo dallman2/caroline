@@ -2,7 +2,9 @@
   position: fixed;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--bg-overlay);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: 6px;
   box-shadow: var(--shadow);
@@ -32,7 +34,7 @@
   align-items: center;
   height: 40px;
   padding: 0 8px;
-  background: var(--bg-inset);
+  background: color-mix(in srgb, var(--bg-inset) 60%, transparent);
   border-bottom: 1px solid var(--border);
   cursor: grab;
   user-select: none;

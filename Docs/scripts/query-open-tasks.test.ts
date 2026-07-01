@@ -113,4 +113,18 @@ describe('queryOpenTasks', () => {
     const result = await queryOpenTasks({ docsRoot: tmpDir });
     expect(result.total_open).toBe(2); // still 2, new file ignored
   });
+
+  it('surfaces open verification criteria from #verification section', async () => {
+    const result = await queryOpenTasks({ docsRoot: tmpDir });
+    expect(result.open_verifications).toBe(1);
+    expect(result.verifications).toHaveLength(1);
+    // The unchecked verification should be "Not verified"
+    const v = result.verifications[0];
+    expect(v.text).toContain('Not verified');
+  });
+
+  it('counts verifications per sprint', async () => {
+    const result = await queryOpenTasks({ docsRoot: tmpDir });
+    expect(result.verifications_across_sprints).toBe(1);
+  });
 });

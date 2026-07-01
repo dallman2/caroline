@@ -32,9 +32,9 @@ adjust prompt → re-run → compare scores.
 
 | Layer | Component | Role |
 |-------|-----------|------|
-| A — Chrome | Two tabs on `localhost:5050`, CDP on port 9222 | Hosts User A (Tab 0, Voice 1) and User B (Tab 1, Voice 2) |
-| B — CDP Bridge | `apps/web/e2e/cdp-bridge.mjs` | Executes WebMCP tools on specific tabs via `--page-index` |
-| C — Coordinator | `apps/web/e2e/end-poem-playbook.sh` | Sources `test-helpers.sh`, orchestrates interleaved `capture_audio` calls, captures snapshots, collects final state |
+| A — Chrome | Two Chrome instances (ports 9222 + 9223) | Hosts User A (Voice 1, port 9222) and User B (Voice 2, port 9223), each capturing from a distinct BlackHole device via `deviceId: { exact }` constraint (Voice 1: BlackHole 2ch, Voice 2: BlackHole 16ch). Composite WAVs played to BlackHoles via ffmpeg audiotoolbox muxer. |
+| B — CDP Bridge | `apps/web/e2e/cdp-bridge.mjs` | Executes WebMCP tools on specific Chrome instances via `--port` |
+| C — Coordinator | `apps/web/e2e/end-poem-playbook.sh` | Sources `test-helpers.sh`, launches two Chrome instances each bound to its own BlackHole device (2ch + 16ch) via per-Chrome `caroline:selectedDeviceId` localStorage label preference; starts parallel composite-WAV playback via ffmpeg audiotoolbox to the two BlackHole output devices; waits for transcription from both continuous streams, captures snapshots, collects final state |
 | D — Verifier | `apps/web/e2e/end-poem-verification.mjs` | Runs 12-point rubric against the result bundle, outputs PASS/FAIL report |
 | E — Harness | Subagent (`task` tool, subagent_type `end-poem-stress-test`, model: v4-flash) | Verifies prerequisites, invokes the coordinator, presents the rubric score, suggests tuning actions |
 
@@ -59,7 +59,15 @@ node apps/web/test-assets/end-poem/generate.mjs
 curl -sI http://localhost:5050/test-assets/end-poem/turn-001-voice-1.wav | head -1
 # Expected: HTTP/1.1 200 OK
 
-# 5. Backend healthy
+# 5. BlackHole 2ch + 16ch installed
+bash apps/web/e2e/setup-blackhole-instances.sh
+# Expected: BLACKHOLES_AVAILABLE=1 with both device names
+
+# 6. ffmpeg installed (audiotoolbox muxer for device-targeted playback)
+brew install ffmpeg && ffmpeg -version | head -1
+# Expected: ffmpeg version 7.x or newer
+
+# 7. Backend healthy
 curl -s http://localhost:4050/health
 # Expected: {"status":"healthy",...}
 ```
@@ -387,10 +395,12 @@ Chrome with `killall "Google Chrome"` then launches fresh. If Chrome is running
 with important tabs, save work first. If the CDP port 9222 is in use by another
 process, kill it: `lsof -ti:9222 | xargs kill`.
 
-**"capture_audio tool not found" in logs**: WebMCP tools register asynchronously
-after lobby page mount. The coordinator has a 5s sleep after join and a 3s retry
-loop. If it persists, the page may not have loaded correctly — check that
-`http://localhost:5050` is reachable.
+**"capture_audio tool not found" in logs**: This tool was deleted in Phase 6 / Sprint 3.
+Audio injection is now handled by two-instance BlackHole (BlackHole 2ch + 16ch) with
+per-Chrome `caroline:selectedDeviceId` localStorage label → AudioDeviceContext label→GUID
+resolver → `getUserMedia({audio:{deviceId:{exact}}})`. Composite WAVs play to the two
+BlackHoles in parallel via `naudiodon`. If you see this message from an older coordinator,
+update `end-poem-playbook.sh`.
 
 **No shapes after run**: Check distiller logs:
 ```bash
@@ -416,9 +426,14 @@ what to extract. Edit `packages/shared/src/distiller/`.
 `say` for TTS. On other platforms, pre-generate the WAVs on a Mac and commit
 them, or replace the TTS engine with a cloud API (ElevenLabs, Google Cloud TTS).
 
-**Audio doesn't reach AssemblyAI**: The coordinator uses `--use-fake-device-for-media-stream`
-and `--autoplay-policy=no-user-gesture-required` Chrome flags. Verify the
-`capture_audio` WebMCP tool returns `{ success: true }`. Check audio-worker logs:
+**Audio doesn't reach AssemblyAI**: The coordinator launches two Chrome instances
+each bound to its own BlackHole device via localStorage `caroline:selectedDeviceId`.
+Verify both BlackHole devices are visible via `system_profiler SPAudioDataType | grep BlackHole`;
+verify `play-composite-wavs.mjs` started cleanly (`cat $ERR_DIR/playback.log`);
+verify ffmpeg is installed (`which ffmpeg`);
+verify `localStorage['caroline:selectedDeviceId']` is set on each Chrome instance via
+`node_cdp eval --port 9222 --page-index 0 "localStorage.getItem('caroline:selectedDeviceId')"`;
+check audio-worker logs:
 ```bash
 docker compose -p caroline-app logs audio-worker | tail -20
 ```

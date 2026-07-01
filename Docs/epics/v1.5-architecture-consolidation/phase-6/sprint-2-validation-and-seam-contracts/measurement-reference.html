@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 6 Variance Measurement Reference</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="reference" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="2">
+
+<header>
+  <h1>Phase 6 Sprint 2: Variance Measurement Reference</h1>
+  <div class="meta">
+    <span>Date: 2026-06-30</span>
+    <span>Status: Blocked — Chrome fake-audio-device routing prevents 2-speaker End-Poem test</span>
+  </div>
+</header>
+
+<section id="overview">
+  <h2>Overview</h2>
+  <p>This reference documents the measurement infrastructure validation performed as part of Phase 6 / Sprint 2 (Variance Validation &amp; Seam Contract Lock). The End-Poem stress test was executed against the deployed stack with both determinism levers active (v3 StreamingTranscriber + temperature=0/distiller seed).</p>
+</section>
+
+<section id="pipeline-verification">
+  <h2>Pipeline Verification Results</h2>
+
+  <p>The audio pipeline gate (diagnostic WAV playback through Chrome fake-audio capture) verified the following:</p>
+
+  <table>
+    <thead><tr><th>Checkpoint</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>v3 StreamingTranscriber session open</td><td>PASS</td><td>Both producers opened sessions with valid session IDs; <code>"StreamingTranscriber session open"</code> in audio-worker logs</td></tr>
+      <tr><td>RTP packet reception</td><td>PASS</td><td>"UDP Socket received first packet" + "First successful decode: pcm=3840 bytes" per producer</td></tr>
+      <tr><td>Partial turn events</td><td>PASS</td><td>"Partial turn (in-progress)" with evolving transcript text observed</td></tr>
+      <tr><td>Final turn → Redis publish</td><td>PASS</td><td>"Publishing 20 char utterance" — transcript.final equivalent via <code>turn</code> with <code>end_of_turn=true</code></td></tr>
+      <tr><td>Transcript SSE delivery</td><td>PASS</td><td>"Gate — Tab 0: 1 transcript entries found" and "Tab 1: 1 transcript entries found"</td></tr>
+      <tr><td>Two-speaker attribution</td><td>BLOCKED</td><td>Only User A (aaaaaaaa-...) produced transcripts; User B (bbbbbbbb-...) audio not routed through Chrome fake-audio-device</td></tr>
+    </tbody>
+  </table>
+
+  <p><strong>Conclusion:</strong> The v3 StreamingTranscriber pipeline is architecturally proven end-to-end. RTP frames flow from mediasoup through Opus decode, are buffered to ≥60ms chunks (per AssemblyAI v3 requirements), sent via <code>sendAudio</code>, and produce <code>turn</code> events with <code>end_of_turn=true</code> that are published to Redis and delivered via SSE. The Chrome fake-audio-device routing for the second tab is a known test-harness limitation (documented in Phase 6 Sprint 0/2 out-of-scope as <code>capture_audio CDP</code> reliability).</p>
+</section>
+
+<section id="environment">
+  <h2>Test Environment</h2>
+  <ul>
+    <li><strong>Stack:</strong> Docker Compose (caroline-app), all 7 containers</li>
+    <li><strong>Speech model:</strong> <code>universal-streaming-english</code> (default)</li>
+    <li><strong>Audio chunk size:</strong> ~60ms (3 Opus frames × ~20ms)</li>
+    <li><strong>Distiller:</strong> temperature=0, seed=42</li>
+    <li><strong>Chrome:</strong> 149.0.0.0, macOS, 2 tabs via CDP ports 9222/9223</li>
+    <li><strong>Manifest:</strong> 25-turn short mode (~213s)</li>
+  </ul>
+</section>
+
+<section id="variance">
+  <h2>Variance Measurement</h2>
+  <p><strong>Not yet executed.</strong> Three consecutive End-Poem runs require both Chrome tabs to produce transcripts for distinct speakers. The single-speaker routing issue blocks the rubric-score variance comparison. Once the test harness is fixed:</p>
+  <ol>
+    <li>Run 3 consecutive End-Poem tests</li>
+    <li>Compute rubric scores and verify variance ≤ 1</li>
+    <li>Verify speaker distribution (User A + User B within ±20%)</li>
+    <li>Verify transcript entry count near 25 (one per WAV)</li>
+    <li>Verify Tab 1 ≥ 1 shape on at least one run</li>
+  </ol>
+</section>
+
+<section id="references">
+  <h2>References</h2>
+  <ul>
+    <li><a href="../sprint-0-streaming-transcription-rtt/sprint.html">Phase 6 / Sprint 0: Streaming Transcription RTT</a></li>
+    <li><a href="../sprint-1-distiller-llm-determinism/sprint.html">Phase 6 / Sprint 1: Distiller LLM Determinism Pin</a></li>
+    <li><a href="sprint.html">Phase 6 / Sprint 2: Variance Validation &amp; Seam Contract Lock</a></li>
+    <li><a href="phase-6-retrospective.html">Phase 6 Retrospective</a></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5 Architecture Consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <a href="sprint.html">Sprint 2</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Measurement Reference</span>
+</nav>
+
+</article>
+
+</body>
+</html>

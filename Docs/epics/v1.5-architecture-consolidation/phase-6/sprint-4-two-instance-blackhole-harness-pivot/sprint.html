@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 4: Two-Instance BlackHole Audio-Harness Pivot — Phase 6 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="4" data-status="planned" data-acceptance-gate="required">
+
+<header>
+  <h1>Sprint 4: Two-Instance BlackHole Audio-Harness Pivot</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 4</span>
+    <span>Depends on: Phase 6 / Sprint 3 (empirically proved the fake-device approach fails live at <code>AUDIO_PIPELINE_BROKEN</code>) + Phase 6 / Sprint 0 + Phase 6 / Sprint 1 (determinism levers must be live)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Pivot the End-Poem audio-injection harness from the once-bet-on <code>--use-file-for-fake-audio-capture</code> fake-device approach (Sprint 3) back to a <strong>two-instance BlackHole architecture</strong> where two independent BlackHole virtual audio devices (BlackHole 2ch + BlackHole 16ch) feed two Chrome processes simultaneously, each capturing its assigned BlackHole through a real <code>getUserMedia({ audio: { deviceId: { exact } } })</code> call — the path Chrome sees when a real user selects an external microphone. Submitting to this bar unblocks Phase 6 / Sprint 2's three-run rubric variance measurement, restores the audible debuggability that fake-device removed, and disposes of the dead-code cruft the Sprint 3 audit identified.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+
+  <p><strong>Sprint 3 briefly bet on fake-device; it failed live.</strong> Sprint 3's bet was that Chrome's per-process <code>--use-file-for-fake-audio-capture=&lt;wav&gt;</code> + <code>--use-fake-device-for-media-stream</code> would give two Chrome instances two byte-identical-to-real-mic audio paths via genuine <code>getUserMedia</code>. The live <code>--pipeline-only</code> run on 2026-06-30 aborted within 42 seconds at <code>event=error message="AUDIO_PIPELINE_BROKEN" phase=diagnostics</code> (final entry in <code>/tmp/end-poem-progress.jsonl</code> for 2026-06-30 20:43:04Z) despite the participant-count check reaching 2 — both Chrome instances launched and their mediasoup producers connected, but no transcript entries arrived in 45 seconds. The two-Chrome model itself worked; the fake-device-mic bytes never flowed. (A separate Jun-29 full-mode <code>/tmp/end-poem-result.json</code> that DID show both UUIDs is irrelevant evidence — it was produced by the now-deleted <code>capture_audio</code> CDP-swap loop, not the fake-device path.)</p>
+
+  <p><strong>User directive (the new bar):</strong> "I want to allow Chrome to operate as a real user would use it, ie have an audio device that receives audio from the system and just take it as it comes. Having a two-instance setup for BlackHole gives us that, along with debuggability, so I'm fine with it." This is more demanding than "byte-identical UDP packets": the audio path through <code>getUserMedia</code> must be structurally identical to a real user speaking into an external microphone they selected in Chrome's settings. Two independent BlackHole devices, one per Chrome process, make this happen — with the bonus of audible debuggability (you can <code>ffplay</code> a BlackHole to confirm audio is flowing; the fake-device path was silent and unobservable).</p>
+
+  <p><strong>Why the old BlackHole harness failed, and why this time it's different.</strong> The original BlackHole harness (deleted in Sprint 3 Task 1.2) used <em>one</em> BlackHole 2ch device + a system-default swap via <code>SwitchAudioSource</code> + serial <code>ffplay</code> through the loopback — one stream at a time, the root-process-equals-one-mic blocker. Two-instance BlackHole is materially different: two devices deployed concurrently, <em>no system-default swap</em>, targeted via per-Chrome <code>deviceId: { exact }</code> constraint in <code>getUserMedia</code>. The constraint resolves to a specific device independent of which output is "default" on the host. The blocker that made the old approach produce only Speaker A's transcript is structurally dispatched.</p>
+
+  <p><strong>Why naudiodon, specifically.</strong> Both Chrome instances need their composite WAVs playing to their respective BlackHole output devices <em>at the same time</em>. <code>afplay</code>/<code>ffplay</code> play only to the system default output — one at a time globally. <code>naudiodon</code> (Node binding for PortAudio) can open two output streams in a single Node process, each targeting a BlackHole device by name. There is no other dependency-free solution that satisfies the "two parallel device-targeted output streams" requirement. <code>naudiodon</code> is a root devDependency (not bundled into the web app) — it lives alongside the other harness-only Node tooling.</p>
+
+  <p><strong>Why the label→deviceId resolver lives in <code>AudioDeviceContext</code>, NOT MediaService.</strong> All three planning agents proposed putting the resolver in <code>MediaService.captureAudio</code> / <code>_doStart</code>. Grounded verification of the actual dataflow refutes this: <code>useTranscription.ts:159</code> always passes an opaque GUID (loaded by <code>AudioDeviceContext</code>) into <code>service.start(selectedDeviceId)</code>. <code>AudioDeviceContext.tsx:52-58</code> loads the stored preference, does an exact GUID match against <code>enumerateDevices()</code>, and if that fails falls back to the <em>first</em> audio input — never reaching <code>MediaService</code>. A harness-written label string ("BlackHole 16ch") would be silently dropped by <code>AudioDeviceContext</code>'s exact-match-or-fallback logic <em>before</em> <code>MediaService</code> ever sees it. Therefore the resolver must be added at the <code>AudioDeviceContext</code> layer: <em>if exact-GUID match fails, try label match</em>. The existing UI-picker path (which stores a GUID) keeps working unchanged; the harness path (which stores a label) now resolves through the new branch. The naming key reused is <code>caroline:selectedDeviceId</code> — matching the existing <code>AudioDeviceContext</code> convention (verified at <code>AudioDeviceContext.tsx:6</code>).</p>
+
+  <p><strong>Why the verifications_across_sprints bug is in scope here.</strong> The Sprint 3-audit (DeepSeek V4 Pro + Nemotron 3 Ultra + GLM 5.2, cross-grounded via synthesis) empirically demonstrated that <code>Docs/scripts/query-open-tasks.mjs</code> returned a shape missing <code>verifications_across_sprints</code>, so its own Vitest test at <code>Docs/scripts/query-open-tasks.test.ts:128</code> failed. Sprint 3 claimed <code>pnpm test:ci</code> green, but the docs-scripts vitest suite is NOT picked up by the root <code>test:ci</code> (project globs only include <code>apps/*</code> and <code>packages/*</code> per <code>vitest.workspace.ts</code>). Sprint 4 fixes this so the next sprint's CI gate actually surfaces it.</p>
+
+  <p><strong>Composite WAV builder retained.</strong> Sprint 3's <code>build-composite-wavs.mjs</code> (Task 2.1) is unchanged and reused. Voice 1's composite (audio during Voice 1 turns + silence during Voice 2 turns) and Voice 2's analوب snapped structure correctly trigger AssemblyAI's v3 <code>end_of_turn=true</code> via Sprint 0's <code>endUtteranceSilence</code> threshold. The only thing that changes is <em>where the composite gets played</em> — out to a BlackHole device by name (via <code>naudiodon</code>) instead of into Chrome via a fake-device file flag.</p>
+
+  <p><strong>Sprint 3's salvageable structure.</strong> Sprint 3 keeps its task numbering / verification checkboxes / overall shape; only the audio-injection mechanism changes. Sprint 4 is a sibling sprint that <em>picks up where Sprint 3 proved the fake-device dead-ends</em>. All Sprint 3 work that survives the pivot: <code>build-composite-wavs.mjs</code>, toolchain extensions (Tasks 6.1/6.2 — query-open-tasks / mark-tasks-complete gates), SEAMS.md, epic-backlog, retrospective, AGENTS.md doc updates. Sprint 3's Task 1.3 (deletion of <code>capture_audio</code> WebMCP tool) is definitely retained — restore signifies BlackHole scaffolding in the HARNESS, not the deleted tool. <code>MediaService.replaceAudioTrack</code>'s deprecation comment stays as-is (the method is a generic API; it stays untouched by Sprint 4).</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Install BlackHole 16ch and PortAudio + add <code>naudiodon</code> as a root devDependency</li>
+      <li>Create <code>apps/web/e2e/setup-blackhole-instances.sh</code> — detects both BlackHole devices, no system-default swap</li>
+      <li>Rewrite <code>test-helpers.sh::launch_chrome</code> signature to <code>&lt;port&gt; &lt;name&gt; &lt;blackhole_device_name&gt;</code>; remove fake-device Chrome flags; add <code>set_audio_device_preference</code> helper using the existing <code>cdp eval</code> action; fix <code>--page_index</code> typo</li>
+      <li>Add a label→GUID fallback resolver in <code>AudioDeviceContext.tsx</code> (NOT MediaService); the harness stores a LABEL in <code>localStorage['caroline:selectedDeviceId']</code>, the existing GUID-match fallback is extended with a label-substring fallback. No MediaService change.</li>
+      <li>New <code>apps/web/e2e/play-composite-wavs.mjs</code>: <code>naudiodon</code> dual-stream player, args <code>--voice-1 &lt;wav&gt; --device-1 &lt;name&gt; --voice-2 &lt;wav&gt; --device-2 &lt;name&gt;</code>, both composite WAVs play to their named devices in parallel, until EOF then exit</li>
+      <li>Update <code>end-poem-playbook.sh</code>: verify BlackHoles before launch; <code>launch_chrome</code> passes device names; background <code>play-composite-wavs.mjs</code> after lobby-join; cleanup kills the playback PID; delete dead python <code>json.load</code> block at lines 297-303; <strong>fix <code>--pipeline-only</code> JSON emission to stdout</strong> (seam-test contract bug from Sprint 3 audit)</li>
+      <li>Delete orphan <code>capture_audio</code> branch + comment in <code>cdp-bridge.mjs:193-213</code> (Sprint 3 residual false-negative <code>rg</code> hit)</li>
+      <li>Fix <code>seam-audio-worker-harness.test.ts</code>: switch <code>describe</code> + <code>if(SKIP) return</code> → <code>describe.skipIf(SKIP)</code>; broaden SKIP to include BlackHole 2ch+16ch and naudiodon importability; remove try/catch swallowing so non-zero playbook exits surface as real failures</li>
+      <li>Fix the query-open-tasks toolchain bug blocking Docs vitest: hoist <code>verifications_across_sprints</code> from <code>printReport</code> into the exported <code>queryOpenTasks()</code> return</li>
+      <li>Fix Sprint 3 sprint.html drifts: <code>data-files</code> path at line 311 (audio-worker → backend); verification checkbox #13 command at lines 505-506 references nonexistent <code>@caroline/docs</code> package</li>
+      <li>Add Sprint 4 row to <code>epic-backlog.html</code> + Sprint 3 "blocked / superseded by Sprint 4" marker</li>
+      <li>Update SEAMS.md Seam 1 covering-test description to reflect the new skip conditions; update <code>Docs/playbooks/end-poem-distiller.playbook.html</code>; update <code>.opencode/skills/end-poem-stress-test/SKILL.md</code> and the agent doc to reflect the two-instance BlackHole + naudiodon architecture; add a Phase 6 retrospective Sprint 4 section</li>
+      <li>Live acceptance: <code>bash end-poem-playbook.sh --pipeline-only</code> against a deployed stack must produce a JSON bundle on stdout with both speaker UUIDs present and <code>no AUDIO_PIPELINE_BROKEN</code></li>
+      <li>Update tool-count comments in <code>apps/web/src/test/verification-checklist.spec.ts:198,211,225</code> (29→28, 25→24)</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Phase 6 / Sprint 2's three-run variance measurement itself</strong> — Sprint 4 lands the pipeline; Sprint 2 runs the 3x measurement and applies the variance gate. Sprint 4 unblocks; Sprint 2 closes Phase 6.</li>
+      <li><strong>Re-instituting the old single-instance BlackHole + <code>SwitchAudioSource</code> system-default swap</strong> — explicitly rejected. The old approach's blocker (one global system mic) was why Sprint 3 attempted the fake-device pivot in the first place. Sprint 4 does per-Chrome <code>deviceId: { exact }</code> targeting against two independent devices, never touching the system default.</li>
+      <li><strong><code>MediaService.replaceAudioTrack</strong></code> — the method is retained as a generic API; Sprint 3 added a deprecation comment; Sprint 4 leaves it alone.</li>
+      <li><strong>CRDT SSE convergence (Tab 1 = 0 shapes)</strong> — deferred since Phase 6 / Sprint 0. Sprint 4's harness rebuild does not touch <code>SyncService.broadcast</code> or the SSE client lifecycle.</li>
+      <li><strong>Naming convention migration away from <code>caroline:selectedDeviceId</code></strong> — reuses the existing key (per <code>AudioDeviceContext.tsx:6</code>); no schema migration.</li>
+      <li><strong>Docker volume mount changes for composite WAVs</strong> — composite WAVs are played host-side via <code>naudiodon</code> (the player is a host Node process, not a containerized one); the WAVs under <code>apps/web/public/test-assets/end-poem/</code> don't need to be served by the web container for Sprint 4's flow. <code>docker-compose.yml</code> untouched.</li>
+      <li><strong>Generalizing golden-path composite playback for a single BlackHole</strong> — <code>run_golden_path</code> passes a single BlackHole device name; whether it also backgrounds a single-voice composite WAV is left as a follow-up. Sprint 4 only guarantees the two-Chrome End-Poem playbook works.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <p>Tasks are ordered monotone-forward where dependencies bind; parallel tracks (Task 2 / 6 / 8) can be executed concurrently once the prerequisites land. File paths are relative to the repo root unless prefixed with an absolute path. All edits are appendative or surgical — Wholesale rewrites are avoided whenever possible to keep the diff auditable.</p>
+
+  <h3>0. Prerequisites (host + deps)</h3>
+  <ol>
+    <li data-task-id="0.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.1: Install BlackHole 16ch and PortAudio on the host</strong>
+        <data data-files=""></data>
+        <p>Host environment one-time setup. <strong>Run:</strong></p>
+        <pre><code>brew install --cask blackhole-16ch
+brew install portaudio</code></pre>
+        <p>Reboot if the BlackHole 16ch device doesn't appear immediately (the installer may prompt). After reboot, verify two devices present and capture their exact names (the 16ch device name is host-dependent — it's typically <code>BlackHole 16ch</code> but can vary):</p>
+        <pre><code>system_profiler SPAudioDataType | grep -i blackhole</code></pre>
+        <p>Expect two lines (BlackHole 2ch + BlackHole 16ch). The 16ch label string captured here will be the literal value used everywhere downstream (the localStorage key, <code>naudiodon.getDevices()</code> name match, the playbook's <code>--device-2</code> argument). <strong>Do NOT hardcode the device name in any source file until PR-0.1 is verified.</strong> Scripts that consume it read it dynamically via <code>setup-blackhole-instances.sh</code> (Task 0.3).</p>
+      </div>
+    </li>
+    <li data-task-id="0.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.2: Add <code>naudiodon</code> as a root devDependency and install</strong>
+        <data data-files="package.json"></data>
+        <p>naudiodon lives in the <strong>root</strong> <code>package.json</code>'s <code>devDependencies</code> — <code>apps/web/e2e/</code> has no <code>package.json</code> of its own, so Node resolves deps by walking up to the root <code>node_modules</code>. <code>naudiodon</code> is a harness-only native binding; it's never bundled into the web app. <strong>Run:</strong></p>
+        <pre><code>pnpm add -D -w naudiodon
+pnpm install</code></pre>
+        <p>The latest published version (per <code>pnpm view naudiodon version</code> at time of writing) is <strong><code>^2.3.6</code></strong>. <strong>Do NOT install <code>^2.4.3</code> or any "v3" — those versions don't exist.</strong> naudiodon is a from-source N-API addon wrapping PortAudio — no prebuilt binaries are published. If the native build fails with <code>node-gyp</code> errors on darwin-arm64, ensure Xcode CLI tools (<code>xcode-select --install</code>) and PortAudio (<code>brew install portaudio</code>) are both present, then <code>pnpm rebuild naudiodon</code>.</p>
+        <p><strong>Verify:</strong> <code>node -e "const n=require('naudiodon'); console.log(n.getDevices().filter(d=>d.maxOutputChannels&gt;0).length)"</code> exits 0 and prints the device count.</p>
+        <p><strong>READ THE INSTALLED README/.d.ts BEFORE TASK 4.</strong> <code>naudiodon</code> API shape drifts across versions — don't assume the shape in this sprint plan blindly. Read <code>node_modules/naudiodon/README.md</code> and any <code>.d.ts</code> files to confirm the call shape (<code>AudioIO({outOptions:{...}})</code> vs an <code>openWriteStream</code>-style API). The shape given in Task 4 is the v2.x idiom and the starting point, but only the installed package's <code>.d.ts</code> is canonical.</p>
+        <p><strong>Verify:</strong> <code>node -e "require('naudiodon')" &amp;&amp; echo "naudiodon OK"</code> exits 0.</p>
+      </div>
+    </li>
+    <li data-task-id="0.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 0.3: Create <code>apps/web/e2e/setup-blackhole-instances.sh</code></strong>
+        <data data-files="apps/web/e2e/setup-blackhole-instances.sh"></data>
+        <p>New file. Detects both BlackHole devices via <code>system_profiler SPAudioDataType</code>, extracts their exact label strings, exports two env vars (<code>BLACKHOLE_2CH_NAME</code>, <code>BLACKHOLE_16CH_NAME</code>) and a flag (<code>BLACKHOLES_AVAILABLE=1</code>). If either is missing, exit 1 with an actionable install hint and a dump of available output devices. <strong>NO <code>SwitchAudioSource</code> call. NO system-default swap.</strong> Use tolerant substring matching (e.g. <code>grep -i "BlackHole.*2ch"</code>) to accommodate labels like <code>BlackHole 2ch</code> vs <code>BlackHole (2ch)</code>. Skeleton:</p>
+        <pre><code>#!/usr/bin/env bash
+set -euo pipefail
+
+BLACKHOLES_AVAILABLE=1
+BLACKHOLE_2CH_NAME=""
+BLACKHOLE_16CH_NAME=""
+
+# Parse system_profiler SPAudioDataType for BlackHole device labels
+AUDIO_PROFILE=$(system_profiler SPAudioDataType 2>/dev/null || echo "")
+if [ -z "$AUDIO_PROFILE" ]; then exit 1; fi
+
+# Match "BlackHole Xch" forms tolerantly
+BLACKHOLE_2CH_NAME=$(echo "$AUDIO_PROFILE" | grep -oE 'BlackHole[^:]*2ch[^:]*' | head -1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+BLACKHOLE_16CH_NAME=$(echo "$AUDIO_PROFILE" | grep -oE 'BlackHole[^:]*16ch[^:]*' | head -1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+
+if [ -z "$BLACKHOLE_2CH_NAME" ] || [ -z "$BLACKHOLE_16CH_NAME" ]; then
+  echo "ERROR: both BlackHole 2ch and BlackHole 16ch required." &gt;&amp;2
+  echo "Install: brew install --cask blackhole-2ch blackhole-16ch" &gt;&amp;2
+  echo "Available output devices:" &gt;&amp;2
+  echo "$AUDIO_PROFILE" | grep -A1 -i 'output' | head -30 &gt;&amp;2
+  echo "BLACKHOLES_AVAILABLE=0"
+  exit 1
+fi
+
+echo "BLACKHOLE_2CH_NAME=\"${BLACKHOLE_2CH_NAME}\""
+echo "BLACKHOLE_16CH_NAME=\"${BLACKHOLE_16CH_NAME}\""
+echo "BLACKHOLES_AVAILABLE=1"</code></pre>
+        <p>Then <code>chmod +x apps/web/e2e/setup-blackhole-instances.sh</code>.</p>
+        <p><strong>Verify:</strong> <code>eval "$(bash apps/web/e2e/setup-blackhole-instances.sh)" &amp;&amp; echo "$BLACKHOLE_2CH_NAME | $BLACKHOLE_16CH_NAME"</code> prints both labels and <code>$BLACKHOLES_AVAILABLE</code> is <code>1</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>1. Test-Helpers Restoration — Two-Device BlackHole Architecture</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite <code>launch_chrome</code> signature; remove fake-device flags; keep <code>--use-fake-ui-for-media-stream</code></strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p><code>apps/web/e2e/test-helpers.sh:39-91</code>. New signature:</p>
+        <pre><code>launch_chrome &lt;port&gt; &lt;name&gt; &lt;blackhole_device_name&gt;</code></pre>
+        <p>The third positional argument changes from a WAV path to a BlackHole device label <em>string</em>. It is preserved for debugging/logging only (Chrome itself no longer needs it as a flag — per-Chrome targeting happens via <code>localStorage</code> + <code>deviceId</code> inside MediaService's <code>getUserMedia</code>). <strong>Remove:</strong></p>
+        <ul>
+          <li>Lines 70-71: <code>--use-fake-device-for-media-stream</code> and <code>--use-file-for-fake-audio-capture="${audio_file}"</code></li>
+          <li>Lines 56-59: the fake-device rationale comment block</li>
+          <li>Line 46: change <code>${3:?audio-file (absolute WAV path or https URL) required}</code> to <code>${3:?BlackHole device name required}</code> — keep the variable as <code>local blackhole_device_name=...</code> (rename from <code>audio_file</code>)</li>
+        </ul>
+        <p><strong>Keep:</strong></p>
+        <ul>
+          <li><code>--use-fake-ui-for-media-stream</code> (auto-approves the <code>getUserMedia</code> permission prompt — essential for headless CDP-driven runs; without it Chrome prompts and producer poll hangs)</li>
+          <li><code>--autoplay-policy=no-user-gesture-required</code></li>
+          <li><code>--remote-debugging-port</code>, <code>--user-data-dir="/tmp/chrome-cdp-${name}-$$"</code> (unique per instance — name differs per Chrome, so user-data-dirs never collide)</li>
+          <li>The post-launch <code>curl localhost:${port}/json</code> wait loop (lines 82-90)</li>
+          <li>The initial page target <code>"${WEB_URL}"</code> — Chrome opens <code>localhost:5050</code> immediately, so localStorage is on the right origin for Task 1.3</li>
+        </ul>
+        <p>Optionally log the assigned device name for traceability: add <code>echo "Chrome (${name}) on port ${port} targeting BlackHole: ${blackhole_device_name}" &gt;&amp;2</code> alongside the existing "Chrome ready" log.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Fix <code>--page_index</code> → <code>--page-index</code> typo at line 184</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Line 184 currently passes <code>--page_index "$page_index"</code> (underscore) to <code>node_cdp execute</code>. <code>cdp-bridge.mjs</code>'s parser only accepts <code>--page-index</code> (hyphen) or <code>-i</code>; the underscore form is silently dropped, so <code>opts.pageIndex</code> falls back to its <code>0</code> default. Works today only because every caller wants page 0; would silently break <code>join_lobby "$LOBBY_ID" "$PORT_B" 1</code> in a future sprint. <strong>Change line 184:</strong> <code>--page_index</code> → <code>--page-index</code>.</p>
+        <p><strong>Verify:</strong> <code>rg -n "page_index" apps/web/e2e/</code> returns zero hits.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.3: Add <code>set_audio_device_preference</code> helper using existing <code>cdp eval</code></strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>The harness needs to drop a LABEL into the existing <code>caroline:selectedDeviceId</code> localStorage key on each Chrome instance before <code>AudioDeviceContext.enumerate()</code> runs at lobby mount. <strong>The existing key name is colon-namespaced and lives at <code>AudioDeviceContext.tsx:6</code>: <code>const AUDIO_STORAGE_KEY = 'caroline:selectedDeviceId';</code></strong> — reuse it as-is. Stored value is a LABEL string ("BlackHole 2ch"/"BlackHole 16ch"), not a GUID (GUIDs aren't knowable pre-launch). <code>AudioDeviceContext</code> will resolve the label→GUID via its new fallback in Task 2.1.</p>
+        <p>Add helper near the Auth section (after <code>auth_tab</code>):</p>
+        <pre><code># set_audio_device_preference &lt;port&gt; &lt;device_name&gt;
+# Writes the BlackHole device LABEL into localStorage key
+# `caroline:selectedDeviceId` on the Chrome instance at &lt;port&gt;.
+# Must be called AFTER launch_chrome (page already at localhost:5050)
+# and BEFORE join_lobby (which triggers MediaService.start → AudioDeviceContext).
+# CDP `eval` action runs in the page; same-origin so localStorage persists.
+set_audio_device_preference() {
+  local port="${1:?port required}"
+  local device_name="${2:?BlackHole device name required}"
+  node_cdp eval \
+    "localStorage.setItem('caroline:selectedDeviceId', ${device_name@Q})" \
+    --port "$port" --page-index 0 &gt;/dev/null 2&gt;&amp;1 || true
+  echo "Set caroline:selectedDeviceId=${device_name} on port ${port}" &gt;&amp;2
+}</code></pre>
+        <p>The <code>${device_name@Q}</code> bash 4.4+ parameter-expansion-quoted form produces a single-quoted literal safe for JS; if the bashed version lacks <code>@Q</code>, fall back to <code>"'"'"'</code>-escape or pass via an environment-variable attached node script. <strong>Sanity check the escaping:</strong> a device label won't contain quotes or backslashes, but verify the generated JS string with a round-trip <code>node_cdp eval "localStorage.getItem('caroline:selectedDeviceId')" --port "$port" --page-index 0</code> after setting.</p>
+        <p><strong>Why this is on the auth side (not a new CDP action):</strong> <code>cdp-bridge.mjs:305</code> already has an <code>eval</code> action documented at <code>cdp-bridge.mjs:16</code>. Adding a dedicated <code>set-localstorage</code> action would be sugar only — defer (note in Task 6.2).</p>
+      </div>
+    </li>
+    <li data-task-id="1.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.4: Update <code>run_two_player_playbook</code> and <code>run_golden_path</code> for the new signature</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Lines 307-347 (<code>run_two_player_playbook</code>) and 351-380 (<code>run_golden_path</code>): replace the third <code>launch_chrome</code> argument (currently a WAV path) with the BlackHole device label, and insert <code>set_audio_device_preference</code> calls immediately after each launch (before lobby join triggers MediaService). For the two-player case:</p>
+        <pre><code># Resolve device names once
+source "${SCRIPT_DIR}/setup-blackhole-instances.sh" || return 1
+echo "=== Launching Chrome A (port $port_a, device: $BLACKHOLE_2CH_NAME) ==="
+launch_chrome "$port_a" "${name}-tab0" "$BLACKHOLE_2CH_NAME" || return 1
+set_audio_device_preference "$port_a" "$BLACKHOLE_2CH_NAME"
+echo "=== Launching Chrome B (port $port_b, device: $BLACKHOLE_16CH_NAME) ==="
+launch_chrome "$port_b" "${name}-tab1" "$BLACKHOLE_16CH_NAME" || return 1
+set_audio_device_preference "$port_b" "$BLACKHOLE_16CH_NAME"</code></pre>
+        <p>For <code>run_golden_path</code>: pass <code>"$BLACKHOLE_2CH_NAME"</code> as the third arg + one <code>set_audio_device_preference</code> call. <strong>Known limitation acknowledged in scope:</strong> whether <code>run_golden_path</code> also backgrounds a single-voice composite WAV is left as a future sprint. The End-Poem playbook (Task 5) is the only flow Sprint 4 must guarantee.</p>
+        <p><strong>Verify:</strong> <code>rg -n "use-fake-device|use-file-for-fake-audio" apps/web/e2e/</code> returns zero hits.</p>
+      </div>
+    </li>
+    <li data-task-id="1.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.5: Strip fake-device references from the header comment</strong>
+        <data data-files="apps/web/e2e/test-helpers.sh"></data>
+        <p>Lines 1-8: refresh the header comment to describe the two-instance BlackHole + naudiodon flow instead of the fake-device approach. Note: one Chrome process per speaker, each with <code>getUserMedia</code> constrained to its assigned BlackHole device via <code>caroline:selectedDeviceId</code> localStorage label → <code>AudioDeviceContext</code> label→GUID resolver → <code>MediaService.captureAudio</code> exact-GUID constraint. The header should reference <code>setup-blackhole-instances.sh</code> for device detection and <code>play-composite-wavs.mjs</code> for playback.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. AudioDeviceContext Label→GUID Resolver</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Add label-substring fallback to <code>AudioDeviceContext.tsx:52-58</code> audio-input selection</strong>
+        <data data-files="apps/web/src/contexts/AudioDeviceContext.tsx"></data>
+        <p>The current logic at lines 52-58 (read the verified file before editing — line numbers may have drifted slightly):</p>
+        <pre><code>const savedAudio = localStorage.getItem(AUDIO_STORAGE_KEY);
+const match = audioInputs.find(d =&gt; d.deviceId === savedAudio);
+if (match) {
+  setSelectedDeviceIdState(match.deviceId);
+} else if (audioInputs.length &gt; 0) {
+  const first = audioInputs[0];
+  if (first) setSelectedDeviceIdState(first.deviceId);
+}</code></pre>
+        <p>Change to insert a label-match fallback between the GUID-match and the first-input fallback. The harness stores LABEL strings like <code>"BlackHole 16ch"</code>; <code>enumerateDevices()</code> returns objects with both <code>deviceId</code> (opaque GUID per origin) and <code>label</code> (human-readable). The new logic: if exact-GUID match misses, look for a device whose <code>label</code> matches (exact, or substring containment either direction to tolerate "BlackHole 16ch" vs "BlackHole (16ch)" drift):</p>
+        <pre><code>const savedAudio = localStorage.getItem(AUDIO_STORAGE_KEY);
+// UI picker stores an opaque GUID; harness stores a LABEL.
+// 1. exact-GUID match (UI picker path — unchanged)
+const matchById = savedAudio ? audioInputs.find(d =&gt; d.deviceId === savedAudio) : undefined;
+if (matchById) {
+  setSelectedDeviceIdState(matchById.deviceId);
+} else {
+  // 2. label match (harness path — e.g. "BlackHole 16ch")
+  const matchByLabel = savedAudio
+    ? audioInputs.find(d =&gt; typeof d.label === 'string' &amp;&amp;
+        (d.label === savedAudio ||
+         d.label.includes(savedAudio) ||
+         savedAudio.includes(d.label)))
+    : undefined;
+  if (matchByLabel) {
+    setSelectedDeviceIdState(matchByLabel.deviceId);
+  } else if (audioInputs.length &gt; 0) {
+    // 3. first-input fallback (unchanged)
+    const first = audioInputs[0];
+    if (first) setSelectedDeviceIdState(first.deviceId);
+  }
+}</code></pre>
+        <p><strong>This is a single-file production change.</strong> Do NOT make any change to <code>MediaService.ts</code> — the existing explicit-arg path (<code>start(audioDeviceId?)</code> → <code>captureAudio(audioDeviceId)</code> at <code>MediaService.ts:619→625→709→737-740</code>) already builds <code>{ audio: { deviceId: { exact: deviceId } } }</code> correctly. The GUID that <code>useTranscription:159</code> passes through is now resolved at the Context layer (whether from a UI-stored GUID or a harness-stored label), and MediaService is unaware which path supplied it. "Explicit arg still wins" is satisfied naturally because the UI picker's GUID takes precedence in step 1.</p>
+        <p><strong>Verify:</strong> <code>pnpm --filter @caroline/web exec tsc -b</code> zero errors.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Add <code>AudioDeviceContext.test.tsx</code> cases for the label-match path</strong>
+        <data data-files="apps/web/src/contexts/AudioDeviceContext.test.tsx, apps/web/src/test/setup.ts"></data>
+        <p>Update <code>apps/web/src/test/setup.ts:42-58</code> <code>navigator.mediaDevices.enumerateDevices</code> mock to include BlackHole entries:</p>
+        <pre><code>enumerateDevices: vi.fn().mockResolvedValue([
+  { deviceId: 'default-mic', kind: 'audioinput', label: 'Default Mic', groupId: 'g1' },
+  { deviceId: 'external-mic', kind: 'audioinput', label: 'External Mic', groupId: 'g2' },
+  { deviceId: 'bh2guid', kind: 'audioinput', label: 'BlackHole 2ch', groupId: 'g3' },
+  { deviceId: 'bh16guid', kind: 'audioinput', label: 'BlackHole 16ch', groupId: 'g4' },
+]),</code></pre>
+        <p>If <code>AudioDeviceContext.test.tsx</code> doesn't exist, create it. If it exists but doesn't cover the localStorage-router path, add three new cases:</p>
+        <ul>
+          <li><strong>(a) UI-picker GUID present in enumerateDevices</strong> → exact-match path, <code>selectedDeviceId === 'external-mic'</code>. Unchanged behavior.</li>
+          <li><strong>(b) Harness label "BlackHole 16ch" stored</strong> + a device whose <code>label === 'BlackHole 16ch'</code> (deviceId <code>'bh16guid'</code>) → <code>selectedDeviceId === 'bh16guid'</code>. Exercises the new label-match branch.</li>
+          <li><strong>(c) Harness label with no matching device</strong> (e.g. <code>"Foo Mic"</code>) → falls back to first input. Exercises the unchanged fallback.</li>
+        </ul>
+        <p>Use <code>vi.spyOn(Storage.prototype, 'getItem')</code> to mock <code>localStorage.getItem('caroline:selectedDeviceId')</code> per test, restore between tests. Mask the <code>enumerateDevices</code> mock on a per-test basis by temporarily overriding the global stub.</p>
+        <p><strong>Verify:</strong> <code>pnpm --filter @caroline/web test --run AudioDeviceContext</code> all green.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Composite WAV Playback via naudiodon</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Extract shared WAV I/O helpers into <code>apps/web/e2e/wav-helpers.mjs</code></strong>
+        <data data-files="apps/web/e2e/wav-helpers.mjs, apps/web/e2e/build-composite-wavs.mjs"></data>
+        <p>Move <code>readWavSamples</code>, <code>writeWav</code>, and <code>generateSilence</code> out of <code>build-composite-wavs.mjs:29-104</code> into a new shared module <code>apps/web/e2e/wav-helpers.mjs</code>. Add <code>export</code> to each function and remove the local-function mod. Update <code>build-composite-wavs.mjs</code> to <code>import</code> them from <code>./wav-helpers.mjs</code>. No behavior change.</p>
+        <p><strong>Verify (regression):</strong> <code>node apps/web/e2e/build-composite-wavs.mjs --manifest apps/web/public/test-assets/end-poem/manifest.json --out-dir apps/web/public/test-assets/end-poem --gap-ms 500</code> still emits both composite WAVs byte-identical to before (or at minimum: same number of bytes given the same manifest + gap-ms — the extracted functions are byte-for-byte unchanged, just relocated).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Create <code>apps/web/e2e/play-composite-wavs.mjs</code></strong>
+        <data data-files="apps/web/e2e/play-composite-wavs.mjs"></data>
+        <p>New file. Args:</p>
+        <pre><code>node apps/web/e2e/play-composite-wavs.mjs \
+  --voice-1 &lt;path-to-voice-1-composite.wav&gt; \
+  --device-1 "BlackHole 2ch" \
+  --voice-2 &lt;path-to-voice-2-composite.wav&gt; \
+  --device-2 "BlackHole 16ch"</code></pre>
+        <p><strong>Behavior:</strong></p>
+        <ul>
+          <li>Dynamic-import <code>naudiodon</code> wrapped in <code>try { ... } catch { console.error('naudiodon import failed — install via `pnpm install` (root devDep) and `brew install portaudio`'); process.exit(2); }</code> — a broken native build surfaces as a clean fatal error, not an unhandled rejection.</li>
+          <li>Resolve each device label → a <code>naudiodon</code> device entry via <code>naudio.getDevices()</code> filtered to <code>maxOutputChannels &gt; 0</code>, matched by label substring (tolerant of "BlackHole 16ch" vs "BlackHole (16ch)"). If a label isn't found, log available devices and <code>process.exit(3)</code>.</li>
+          <li>Decode each composite WAV via the shared <code>readWavSamples</code> helper (Task 3.1).</li>
+          <li>Open two output streams. <strong>API shape (v2.x starting idiom — verify against the installed package's <code>.d.ts</code> per Task 0.2):</strong></li>
+        </ul>
+        <pre><code>const io1 = new naudio.AudioIO({
+  outOptions: {
+    deviceId: dev1.id,                 // integer index from getDevices()
+    channelCount: 1,
+    sampleFormat: naudio.SampleFormat16Bit,
+    sampleRate: 16000,
+  },
+});
+io1.start();</code></pre>
+        <p>If the installed <code>.d.ts</code> exposes an <code>openWriteStream({...})</code>-style API instead, switch to that. The executing agent MUST confirm against the installed package before writing the core loop. <strong>Do not assume the shape in this plan blindly.</strong></p>
+        <ul>
+          <li>Byte-pump both streams in parallel. Use a chunk size of 4096 frames (= 8192 bytes for mono 16-bit). When one composite finishes, write silence (zero-filled <code>Buffer</code>s) to its stream until the other reaches EOF (keeps the BlackHole device "busy" so Chrome's <code>getUserMedia</code> never sees device underrun).</li>
+          <li>Use <code>process.hrtime.bigint()</code> for wall-clock pacing — drive the write loop on a real-time schedule (chunk duration = <code>4096 / 16000 * 1000</code> ms ≈ 256ms per chunk). Avoid <code>setTimeout</code> drift by reading <code>hrtime</code> at each iteration.</li>
+          <li>On EOF for both streams: <code>io1.quit()</code>, <code>io2.quit()</code>, <code>process.exit(0)</code>.</li>
+          <li><code>SIGINT</code>/<code>SIGTERM</code> handlers: <code>io1.quit()</code> + <code>io2.quit()</code> + <code>process.exit(0)</code>. PortAudio streams that aren't quit cleanly leak the device handle; the next playbook run sees a busy device.</li>
+          <li>Export an internal <code>resolveDevices(args, devicesList)</code> and a thin <code>playPair(voice1Buf, dev1, voice2Buf, dev2)</code> for unit testing in Task 3.3.</li>
+        </ul>
+        <p><strong>Verify:</strong> <code>node -c apps/web/e2e/play-composite-wavs.mjs</code> (syntax). Function test in 3.3.</p>
+      </div>
+    </li>
+    <li data-task-id="3.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.3: Add smoke test for <code>play-composite-wavs.mjs</code></strong>
+        <data data-files="apps/web/e2e/play-composite-wavs.test.ts"></data>
+        <p>New file. <code>vi.mock('naudiodon')</code> with a fake <code>AudioIO</code> that records <code>start</code>/<code>write</code>/<code>quit</code> calls. Test cases:</p>
+        <ul>
+          <li><strong>resolveDevices</strong>: given <code>--device-1 "BlackHole 2ch"</code> + <code>--device-2 "BlackHole 16ch"</code> and a mock device list containing both, returns the right integer indices.</li>
+          <li><strong>playPair</strong>: given two tiny 1s silence WAVs (synthesize via <code>generateSilence(1000, 16000)</code> + <code>writeWav</code>) + mock AudioIOs, opens both streams, starts both, writes at least one chunk, calls <code>quit</code> on both, returns 0.</li>
+          <li><strong>Missing device</strong>: device list missing one of the named devices — the script's <code>resolveDevices</code> throws / exits 3, no streams opened.</li>
+        </ul>
+        <p>Place the file at <code>apps/web/e2e/play-composite-wavs.test.ts</code>. <strong>If vitest doesn't pick up e2e tests under the workspace globs</strong> (only <code>apps/*/vitest.config.ts</code> + <code>packages/*</code> are globbed per <code>vitest.workspace.ts</code>), invoke it explicitly with <code>pnpm exec vitest run apps/web/e2e/play-composite-wavs.test.ts</code> — see Task 8.4 for the broader "vitest doesn't cover Docs/scripts" issue and the same mitigation applies.</p>
+        <p><strong>Verify:</strong> <code>pnpm exec vitest run apps/web/e2e/play-composite-wavs.test.ts</code> all green.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. end-poem-playbook.sh Updates</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Verify both BlackHole devices after composite-WAV build</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Immediately after the existing composite-WAV build block (around line 219, after <code>VOICE_2_WAV</code> existence check), insert a BlackHole verification step:</p>
+        <pre><code>log "Verifying BlackHole instances..."
+eval "$(bash "${SCRIPT_DIR}/setup-blackhole-instances.sh")" || {
+  progress_write event=error message="BLACKHOLE_DEVICES_MISSING"
+  exit 1
+}
+if [ "${BLACKHOLES_AVAILABLE:-0}" != "1" ]; then
+  log "ERROR: both BlackHole 2ch and BlackHole 16ch required — install via 'brew install --cask blackhole-2ch blackhole-16ch'"
+  progress_write event=error message="BLACKHOLE_DEVICES_MISSING"
+  exit 1
+fi
+log "BlackHole devices: ${BLACKHOLE_2CH_NAME} + ${BLACKHOLE_16CH_NAME}"</code></pre>
+        <p>This short-circuits the run with an actionable hint if the host lacks the devices, rather than letting both producers connect and then timing out 45s later at <code>AUDIO_PIPELINE_BROKEN</code> with no diagnostic — which is what the Sprint 3 fake-device live attempt did.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.2: Change <code>launch_chrome</code> calls to pass device names; insert <code>set_audio_device_preference</code> immediately after each launch</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Lines 222-225 currently:</p>
+        <pre><code>launch_chrome "$PORT_A" "playbook-voice-1" "$VOICE_1_WAV"
+launch_chrome "$PORT_B" "playbook-voice-2" "$VOICE_2_WAV"</code></pre>
+        <p>Replace with:</p>
+        <pre><code>log "Launching Chrome A (port $PORT_A, device: $BLACKHOLE_2CH_NAME)..."
+launch_chrome "$PORT_A" "playbook-voice-1" "$BLACKHOLE_2CH_NAME"
+set_audio_device_preference "$PORT_A" "$BLACKHOLE_2CH_NAME"
+log "Launching Chrome B (port $PORT_B, device: $BLACKHOLE_16CH_NAME)..."
+launch_chrome "$PORT_B" "playbook-voice-2" "$BLACKHOLE_16CH_NAME"
+set_audio_device_preference "$PORT_B" "$BLACKHOLE_16CH_NAME"</code></pre>
+        <p>The localStorage preference must land BEFORE the lobby join (which happens further down at line 264) because <code>MediaService.start</code> → <code>AudioDeviceContext.enumerate()</code> fires at lobby mount. <code>launch_chrome</code> returns only after the remote-debugging port responds (i.e. Chrome has loaded <code>WEB_URL</code>), so page 0 is on <code>localhost:5050</code> and <code>eval</code>'s localStorage write goes through cleanly.</p>
+      </div>
+    </li>
+    <li data-task-id="4.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.3: Background <code>play-composite-wavs.mjs</code> before the producer poll</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>After the existing lobby-join + participant-count verification block (around line 289, just before the "Verify both audio producers are live" section at 291), insert the background playback invocation. <strong>Track the PID file via <code>track_temp</code> so cleanup (Task 4.4) can reliably kill it.</strong></p>
+        <pre><code>log "Starting parallel composite-WAV playback to two BlackHoles..."
+PLAY_PID_FILE=$(mktemp /tmp/end-poem-play-pid-XXXXX)
+track_temp "$PLAY_PID_FILE"
+nohup node "${SCRIPT_DIR}/play-composite-wavs.mjs" \
+  --voice-1 "$VOICE_1_WAV" --device-1 "$BLACKHOLE_2CH_NAME" \
+  --voice-2 "$VOICE_2_WAV" --device-2 "$BLACKHOLE_16CH_NAME" \
+  &gt;"$ERR_DIR/playback.log" 2&gt;&amp;1 &amp;
+echo $! &gt; "$PLAY_PID_FILE"
+progress_write event=setup phase=playback_started pid="$(cat "$PLAY_PID_FILE")"</code></pre>
+        <p><strong>Rationale for placement after join+verify, before producer poll:</strong> the producer poll needs the audio to be flowing, so playback must start before it. Putting it after the join avoids racing the lobby join against audio-worker registration — the audio-worker only consumes from producers, which only register after join.</p>
+      </div>
+    </li>
+    <li data-task-id="4.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.4: Update <code>cleanup()</code> to kill the playback PID</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>In the <code>cleanup()</code> function near the top of the file (currently lines 34-46), add the playback-PID kill AFTER the Chrome-port kills and BEFORE the lobby DELETE curl:</p>
+        <pre><code>  # Kill the composite-WAV playback (naudiodon holds PortAudio handles)
+  if [ -n "${PLAY_PID_FILE:-}" ] &amp;&amp; [ -f "$PLAY_PID_FILE" ]; then
+    local pp
+    pp=$(cat "$PLAY_PID_FILE" 2&gt;/dev/null || true)
+    if [ -n "$pp" ]; then
+      kill "$pp" 2&gt;/dev/null || true
+      # Kill any stragglers (naudiodon worker threads)
+      pkill -P "$pp" 2&gt;/dev/null || true
+    fi
+  fi</code></pre>
+        <p>PortAudio streams that aren't quit cleanly can leave the device busy for the next playbook run — proper termination matters.</p>
+      </div>
+    </li>
+    <li data-task-id="4.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.5: Delete the dead python <code>json.load</code> double-read block at lines 297-303</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Lines 297-303 contain a broken <code>AUDIO_PRODUCERS=$(echo "$PRODUCERS_JSON" | python3 -c "... json.load(sys.stdin) if isinstance(json.load(sys.stdin), list) else [] ... data = json.loads(sys.argv[1]) if len(sys.argv) > 1 else producers ...")</code> block. The second <code>json.load</code> on an exhausted stdin raises <code>ValueError</code>; the <code>sys.argv[1]</code> reference is never satisfied (no <code>$PRODUCERS_JSON</code> is passed as argv); the resulting <code>AUDIO_PRODUCERS</code> is always <code>"0"</code>. The cluster that actually computes the right <code>AUDIO_COUNT</code> is at lines 305-310. The dead block produces a variable that's never read by the actual gate check. <strong>Delete lines 297-303 in their entirety.</strong> Keep lines 305-310.</p>
+        <p>If any error message references <code>$AUDIO_PRODUCERS</code> after the dead-block deletion, replace that reference with <code>$AUDIO_COUNT</code> (it's the actual value).</p>
+      </div>
+    </li>
+    <li data-task-id="4.6">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.6: Fix <code>--pipeline-only</code> JSON emission to stdout (the seam-test contract bug)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/backend/src/e2e/seam-audio-worker-harness.test.ts"></data>
+        <p>Lines 396-404 currently:</p>
+        <pre><code>if [ "$PIPELINE_ONLY" = true ]; then
+  log "=== Pipeline-only mode: gate passed, collecting final state ==="
+  sleep 5
+  SHAPES_0=$(execute get_canvas_shapes '{}' 0 "$PORT_A" 2&gt;&gt;"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
+  SHAPES_1=$(execute get_canvas_shapes '{}' 0 "$PORT_B" 2&gt;&gt;"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
+  log "Pipeline-only complete: ..."
+  progress_write event=complete mode="pipeline-only"
+  exit 0
+fi</code></pre>
+        <p>The problem: <code>log</code> writes to stderr (line 98); <code>progress_write</code> writes to a file (line 115); neither writes the result JSON to stdout. The seam test <code>seam-audio-worker-harness.test.ts:55</code> does <code>JSON.parse(stdout)</code> on an empty string → <code>SyntaxError: Unexpected end of JSON input</code> → the test FAILS when SKIP is false (i.e. when ASSEMBLYAI_API_KEY + Chrome are present). This is the Sprint 3 audit's critical blocker — Sprint 4 inherits the fix.</p>
+        <p><strong>Replace lines 396-404 with:</strong></p>
+        <pre><code>if [ "$PIPELINE_ONLY" = true ]; then
+  log "=== Pipeline-only mode: gate passed, assembling minimal JSON result bundle ==="
+  sleep 5
+  FINAL_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$PORT_A" 2&gt;/dev/null || echo '{"entries":[]}')
+  # Use sys.argv[1] (NOT stdin) — avoids the double-read bug pattern that Task 4.5 deletes
+  PIPELINE_RESULT=$(python3 -c "
+import json, sys
+transcript = json.loads(sys.argv[1])
+entries = transcript.get('entries', transcript.get('content', []))
+if not isinstance(entries, list):
+    entries = []
+speakers = sorted({e.get('participantId') or e.get('speaker') or '' for e in entries if isinstance(e, dict)})
+print(json.dumps({
+    'playbook': 'end-poem-distiller',
+    'mode': 'pipeline-only',
+    'transcript': transcript,
+    'transcript_entries': entries,
+    'speaker_count': len(speakers),
+    'speakers': ','.join(speakers),
+}))
+" "$FINAL_TRANSCRIPT")
+  progress_write event=complete mode="pipeline-only" speaker_count="$(echo "$PIPELINE_RESULT" | python3 -c 'import sys,json; print(json.load(sys.stdin)["speaker_count"])')"
+  # Emit the JSON result bundle to STDOUT (seam test expects JSON.parse(stdout))
+  echo "$PIPELINE_RESULT"
+  exit 0
+fi</code></pre>
+        <p><strong>The bundle shape</strong> — <code>{ playbook, mode, transcript, transcript_entries, speaker_count, speakers }</code> — is the minimal contract the seam test reads. Update the seam test's parse chain (Task 7.2) to match: <code>result.transcript_entries ?? result.transcript?.entries ?? []</code>.</p>
+        <p><strong>Verify:</strong> Running <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code> produces valid JSON on stdout — <code>bash ... --pipeline-only | python3 -c "import sys, json; d=json.load(sys.stdin); print(d['speaker_count'], d['speakers'])"</code> prints <code>2 ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb']</code> (only after Task 7 lands AND the live run succeeds — Task 10 acceptance).</p>
+      </div>
+    </li>
+    <li data-task-id="4.7">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.7: Refresh the header comment (lines 1-22)</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
+        <p>Update the file header to describe the two-instance BlackHole + naudiodon flow: two Chrome instances, one per speaker, each with <code>getUserMedia</code> constrained to its assigned BlackHole via <code>caroline:selectedDeviceId</code> localStorage preference (set by <code>set_audio_device_preference</code> in <code>test-helpers.sh</code>); audio delivered to each BlackHole by <code>play-composite-wavs.mjs</code> (naudiodon dual-stream); composite WAVs built by <code>build-composite-wavs.mjs</code>. Prerequisites: BlackHole 2ch + 16ch installed via cask; portaudio + naudiodon installed; Docker app stack up.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. CDP-Bridge Cleanup</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: Delete orphan <code>capture_audio</code> branch at <code>cdp-bridge.mjs:193-213</code></strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p>Lines 193-213 are an orphan branch with a comment header ("<code>// For capture_audio: pre-fetch the WAV in Node.js…</code>") and a live <code>if (toolName === 'capture_audio' &amp;&amp; params.url &amp;&amp; typeof params.url === 'string') { … }</code> code block. The <code>capture_audio</code> WebMCP tool was deleted in Sprint 3 Task 1.3 (registration in <code>useWebMCPTools.ts</code> and definition in <code>packages/shared/src/agent/tools.ts</code> are both gone). The branch's precondition (<code>toolName === 'capture_audio'</code>) can never be true; the prefetch base64 logic is dead. The three audit agents independently flagged it as a Sprint 3 residual that the verification criterion 2 (<code>rg -n "capture_audio|captureAudio" apps/ packages/</code>) catches.</p>
+        <p><strong>Delete lines 193-213 in their entirety.</strong></p>
+        <p>The remaining code below line 213 (<code>const result = await evalInPage(...)</code> etc.) becomes the unconditional execute path; verify the brace structure still falls through correctly into the next branch.</p>
+        <p><strong>Verify:</strong> <code>node -c apps/web/e2e/cdp-bridge.mjs</code> (syntax). <code>rg -n "capture_audio|captureAudio" apps/ packages/</code> returns only the expected MediaService comment (per Sprint 3 Task 1.3 — retained by design).</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Add a dedicated <code>set-localstorage &lt;key&gt; &lt;value&gt;</code> CDP action (optional)</strong>
+        <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
+        <p><strong>OPTIONAL — defer if doing this in Task 1.3 with existing <code>eval</code> is cleaner.</strong> The <code>eval</code> action at <code>cdp-bridge.mjs:305</code> already covers localStorage writes for the harness path; a dedicated action would be syntactic sugar with no new capability. Only add if the <code>${device_name@Q}</code> escaping in Task 1.3 proves fragile enough to warrant a .. separate code path. If skipped, document in the change rationale that <code>eval</code> is the production harness route, not a temporary workaround.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Seam Test Fix</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 6.1: Switch to <code>describe.skipIf(SKIP)</code> + broaden SKIP conditions</strong>
+        <data data-files="apps/backend/src/e2e/seam-audio-worker-harness.test.ts"></data>
+        <p>Replace lines 1-74 in their entirety with the following. <strong>The current SKIP is set async in <code>beforeAll</code> and consumed inside <code>it()</code> as <code>if (SKIP) return</code> — which causes Vitest to report the test as <strong>PASSED</strong> when SKIP is true (no assertions execute but the <code>it</code> body returns successfully). The sprint spec requires <code>describe.skipIf(SKIP)</code> so SKIPPED is reported honestly.</strong></p>
+        <pre><code>/**
+ * Real-Seam Contract Test: Audio Worker → Backend Transcription (Seam 1 extended)
+ *
+ * Exercises the audio-worker → backend transcription seam using:
+ *  - Two-instance BlackHole harness (BlackHole 2ch + BlackHole 16ch devices)
+ *  - naudiodon parallel composite-WAV playback (host Node process)
+ *  - Per-Chrome `caroline:selectedDeviceId` localStorage label → AudioDeviceContext
+ *    label→GUID resolver → getUserMedia({audio:{deviceId:{exact:GUID}}})
+ *  - Real AssemblyAI StreamingTranscriber (v3) endpoint
+ *
+ * Skip if ASSEMBLYAI_API_KEY unset OR Chrome not installed OR
+ * BlackHole 2ch + 16ch not both present OR naudiodon not importable.
+ */
+import { describe, it, expect } from 'vitest';
+import { execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..');
+const PLAYBOOK_PATH = path.join(REPO_ROOT, 'apps', 'web', 'e2e', 'end-poem-playbook.sh');
+const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+function blackholesPresent(): boolean {
+  try {
+    const out = execSync('system_profiler SPAudioDataType', { encoding: 'utf-8', timeout: 5000 });
+    return /BlackHole[^:\n]*2ch/.test(out) &amp;&amp; /BlackHole[^:\n]*16ch/.test(out);
+  } catch { return false; }
+}
+
+function naudiodonImportable(): boolean {
+  try { require.resolve('naudiodon'); return true; } catch { return false; }
+}
+
+const SKIP = !process.env['ASSEMBLYAI_API_KEY']
+  || !fs.existsSync(CHROME_PATH)
+  || !fs.existsSync(PLAYBOOK_PATH)
+  || !blackholesPresent()
+  || !naudiodonImportable();
+
+describe.skipIf(SKIP)('seam: audio-worker → backend transcription (real AssemblyAI + two-BlackHole + naudiodon harness)', () =&gt; {
+  it('both BlackHole-fed Chrome instances produce transcripts attributed to distinct speaker UUIDs', () =&gt; {
+    const stdout = execSync(
+      `bash "${PLAYBOOK_PATH}" --pipeline-only`,
+      { cwd: REPO_ROOT, timeout: 180_000, encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 }
+    );
+    const result = JSON.parse(stdout);
+    const entries = result.transcript_entries ?? result.transcript?.entries ?? result.transcript ?? [];
+    const speakers = new Set(
+      entries.map((e: { participantId?: string; speaker?: string }) =&gt;
+        e.participantId || e.speaker || '')
+    );
+    expect(speakers.has('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')).toBe(true);
+    expect(speakers.has('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')).toBe(true);
+    expect(result.speaker_count).toBeGreaterThanOrEqual(2);
+  }, 200_000);
+});</code></pre>
+        <p><strong>Key changes from current:</strong></p>
+        <ul>
+          <li><code>describe.skipIf(SKIP)</code> instead of <code>describe('...') + if(SKIP) return</code>.</li>
+          <li>SYNC <code>const SKIP</code> at module load — drop the async <code>beforeAll</code>. Use <code>createRequire(import.meta.url).resolve('naudiodon')</code> (the file is ESM under Vitest).</li>
+          <li>SKIP now includes both BlackHole devices AND naudiodon importability.</li>
+          <li>Removed the try/catch swallow around <code>execSync</code> — non-zero playbook exits surface as real failures in Vitest's diff (the previous catch+rethrow with <code>{cause:e}</code> only confused the resolution).</li>
+          <li>Header comment describes the new architecture (covers the SEAMS.md update too — Task 9.2 cross-references this).</li>
+        </ul>
+        <p><strong>If <code>describe.skipIf</code> is not supported in the installed Vitest</strong> (root devDependency <code>vitest ^4.1.5</code> — verify by reading <code>node_modules/vitest/dist/*.d.ts</code>): fall back to <code>describe.skip(NAME, () =&gt; { ... })</code> gated by <code>SKIP ? 'skipped: ASSEMBLYAI_API_KEY + Chrome + BlackHoles + naudiodon required' : ''</code>. <code>describe.skipIf</code> IS supported in Vitest ≥1.0, so this fallback is unlikely to trigger.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>7. Toolchain Bug Fixes (unblocks Docs vitest)</h3>
+  <ol>
+    <li data-task-id="7.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.1: Hoist <code>verifications_across_sprints</code> from <code>printReport</code> into the exported <code>queryOpenTasks()</code> return</strong>
+        <data data-files="Docs/scripts/query-open-tasks.mjs"></data>
+        <p><strong>The bug:</strong> <code>queryOpenTasks()</code> at line 104 returns <code>{ total_open, tasks, open_verifications, verifications }</code> WITHOUT the <code>verifications_across_sprints</code> field, but <code>printReport</code> at line 140 recomputes it and emits it at line 145. The Vitest test at <code>Docs/scripts/query-open-tasks.test.ts:128</code> asserts <code>expect(result.verifications_across_sprints).toBe(1)</code> — the test fails today with <code>expected undefined to be 1</code>. The Docs vitest suite isn't picked up by root <code>test:ci</code> (workspace globs only include <code>apps/*</code> + <code>packages/*</code> per <code>vitest.workspace.ts</code>), so Sprint 3's "test:ci green" claim was silently eliding this test failure.</p>
+        <p><strong>Fix:</strong> Move the sprint-count computation INTO <code>queryOpenTasks()</code>, just before the <code>return</code> statement. Add <code>verifications_across_sprints: sprintCount</code> to the returned object. Delete the local <code>sprintCount</code> compute at <code>printReport</code> line 140; change the output object at line 145 to read <code>verifications_across_sprints: result.verifications_across_sprints</code>.</p>
+        <pre><code>// Inside queryOpenTasks(), just before `return { ... }`:
+const sprintCount = new Set(verifications.map(v =&gt;
+  `${v.epic}/phase-${v.phase}/sprint-${v.sprint}`)).size;
+return {
+  total_open: total,
+  tasks,
+  open_verifications: totalVerifications,
+  verifications_across_sprints: sprintCount,  // NEW FIELD
+  verifications,
+};</code></pre>
+        <p><strong>Verify:</strong> <code>pnpm exec vitest run Docs/scripts/query-open-tasks.test.ts</code> green (the test at line 128 passes).</p>
+      </div>
+    </li>
+    <li data-task-id="7.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.2: Audit <code>mark-tasks-complete.test.ts</code> for symmetric field-return issue</strong>
+        <data data-files="Docs/scripts/mark-tasks-complete.test.ts"></data>
+        <p>Read <code>Docs/scripts/mark-tasks-complete.test.ts</code>. The file already has a <code>SPRINT_WITH_GATE_HTML</code> fixture and tests the acceptance-gate logic from Sprint 3 Task 6.2. Run it via <code>pnpm exec vitest run Docs/scripts/mark-tasks-complete.test.ts</code> — if it passes, no change. If it asserts a return-shape field only present in a print function, apply the same hoist pattern as Task 7.1. (Sprint 3 audit suggested it probably already passes — verify, don't assume.)</p>
+      </div>
+    </li>
+    <li data-task-id="7.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.3: Fix Sprint 3 sprint.html Task 5.1 <code>data-files</code> path at line 311</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
+        <p>Line 311 currently declares <code>data-files="apps/audio-worker/src/e2e/seam-audio-worker-harness.test.ts"</code> but the actual test file is at <code>apps/backend/src/e2e/seam-audio-worker-harness.test.ts</code> (verified by glob, matches the SEAMS.md convention). <code>node Docs/scripts/check-doc-drift.mjs</code> flags this as <code>status: missing</code>. <strong>Change the <code>data-files</code> attribute at line 311 to</strong> <code>apps/backend/src/e2e/seam-audio-worker-harness.test.ts</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="7.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.4: Fix Sprint 3 sprint.html verification checkbox #13 command at lines 505-506</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
+        <p>Lines 505-506 currently show <code>pnpm --filter @caroline/docs test --run</code> OR <code>node --test Docs/scripts/</code>. <code>@caroline/docs</code> package doesn't exist (<code>pnpm-workspace.yaml</code> only globs <code>apps/*</code> + <code>packages/*</code>). <code>node --test</code> fails because the test files depend on Vitest globals like <code>it.skipIf</code>. Replace with:</p>
+        <pre><code>&lt;code&gt;pnpm exec vitest run Docs/scripts/query-open-tasks.test.ts Docs/scripts/mark-tasks-complete.test.ts&lt;/code&gt;</code></pre>
+        <p><strong>If Vitest workspace mode rejects paths outside globs</strong> (workspace globs only include <code>apps/*</code> and <code>packages/*</code>): invoke <code>pnpm exec vitest run --root . Docs/scripts/...</code>, or fall back to adding a minimal <code>Docs/scripts/vitest.config.ts</code> extending the root and appending to <code>vitest.workspace.ts</code>. The executing agent verifies by running the command once: if it executes <code>N tests</code>, the command is good; if it prints "No test files found", apply the workspace-config fallback. <strong>Runtime verification required before committing this doc command.</strong></p>
+      </div>
+    </li>
+    <li data-task-id="7.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.5: Add a Sprint 3 "blocked / superseded by Sprint 4" marker + Sprint 4 in-progress row to <code>epic-backlog.html</code></strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-backlog.html"></data>
+        <p>The existing capture_audio strike-through row (lines 65-71) stays. Add a NEW row in the deferred-features table immediately after it (before line 72's "Prompt engineering" row) for Sprint 4 in-progress:</p>
+        <pre><code>&lt;tr&gt;
+  &lt;td&gt;Phase 6 / Sprint 4 in-progress (Two-Instance BlackHole Pivot)&lt;/td&gt;
+  &lt;td&gt;Pivot the End-Poem audio-injection harness from the Sprint 3 fake-device approach (which failed live at &lt;code&gt;AUDIO_PIPELINE_BROKEN&lt;/code&gt; on 2026-06-30) to a two-instance BlackHole architecture (BlackHole 2ch + 16ch) with per-Chrome &lt;code&gt;caroline:selectedDeviceId&lt;/code&gt; localStorage label → &lt;code&gt;AudioDeviceContext&lt;/code&gt; label→GUID resolver → per-Chrome &lt;code&gt;getUserMedia({audio:{deviceId:{exact}}})&lt;/code&gt; constraint. Playback via &lt;code&gt;naudiodon&lt;/code&gt; dual-stream to two named BlackHoles. No system-default swap. See &lt;a href="phase-6/sprint-4-two-instance-blackhole-harness-pivot/sprint.html"&gt;Sprint 4 plan&lt;/a&gt;.&lt;/td&gt;
+  &lt;td&gt;Sprint 3's fake-device bet failed empirically — the user directive reframed the bar to "allow Chrome to operate as a real user would use it." Two BlackHole devices restore audible debuggability alongside the per-Chrome deviceId constraint.&lt;/td&gt;
+  &lt;td&gt;—&lt;/td&gt;
+  &lt;td&gt;In-progress&lt;/td&gt;
+&lt;/tr&gt;</code></pre>
+      </div>
+    </li>
+    <li data-task-id="7.6">
+      <input type="checkbox">
+      <div>
+        <strong>Task 7.6: Fix verifications-checklist.spec.ts comments at lines 198, 211, 225</strong>
+        <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
+        <p>Sprint 3 Task 1.3 deleted <code>capture_audio</code> from <code>TOOL_DEFINITIONS</code>, reducing the tool count from 29 → 28 (and 25 → 24 external). The test assertions at lines 186, 192 correctly expect <code>28</code> / <code>24</code>, but the inline comments at 198, 211, 225 still say <code>29 tools (25 external + 4 internal)</code>, <code>all 25 external tools visible</code>, <code>all 29 tools visible</code>. <strong>Update the comments to match the assertions</strong>:</p>
+        <ul>
+          <li>Line 198: <code>// Register all 29 tools (25 external + 4 internal)</code> → <code>// Register all 28 tools (24 external + 4 internal)</code></li>
+          <li>Line 211: <code>// External filter: all 25 external tools visible, 0 internal</code> → <code>// External filter: all 24 external tools visible, 0 internal</code></li>
+          <li>Line 225: <code>// Unfiltered: all 29 tools visible</code> → <code>// Unfiltered: all 28 tools visible</code></li>
+        </ul>
+        <p><strong>Verify:</strong> <code>pnpm --filter @caroline/web test --run verification-checklist</code> still passes (assertions unchanged, comments now match).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>8. Documentation Updates</h3>
+  <ol>
+    <li data-task-id="8.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 8.1: Add a "Pivot Addendum" to the Sprint 3 sprint.html rationale (the fake-device bet failed live; pivoted in Sprint 4)</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
+        <p>In Sprint 3's sprint.html, within the existing <code>&lt;section id="rationale"&gt;</code> (lines 27-34), insert a new subsection explaining the pivot rationale: the fake-device bet failed live (the 2026-06-30 <code>--pipeline-only</code> run aborted at <code>AUDIO_PIPELINE_BROKEN</code> at 20:43:04Z despite both producers connecting — the two-Chrome model itself was sound, but the fake-device bytes never flowed); the user directive reframed the bar to "allow Chrome to operate as a real user would use it"; the pivot (executed in Sprint 4 — link to the new sprint folder) replaces the fake-device path with two-instance BlackHole devices + per-Chrome <code>deviceId</code> constraint (no system-default swap — the original single-instance BlackHole blocker is structurally dispatched via per-Chrome deviceId targeting) + naudiodon dual-stream parallel playback. Note that this <em>supersedes</em> the original rationale arguing BlackHole teardown; the teardown was correct for the old single-instance + <code>SwitchAudioSource</code> swap architecture, but two-instance-with-deviceId sidesteps every limitation the old architecture had.</p>
+      </div>
+    </li>
+    <li data-task-id="8.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 8.2: Update SEAMS.md Seam 1 covering-test description for the new SKIP conditions</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Line 17 currently describes the seam test as "<code>real-seam — two-Chrome fake-mic harness, AssemblyAI Streaming v3, skip if ASSEMBLYAI_API_KEY or Chrome absent</code>". Update to: <code>real-seam — two-instance BlackHole harness (BlackHole 2ch + 16ch) with naudiodon parallel playback + per-Chrome caroline:selectedDeviceId label→GUID resolver via AudioDeviceContext; AssemblyAI Streaming v3; skip if ASSEMBLYAI_API_KEY unset OR Chrome absent OR both BlackHole devices absent OR naudiodon unimportable; exercises end-poem-playbook.sh --pipeline-only</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="8.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 8.3: Update <code>Docs/playbooks/end-poem-distiller.playbook.html</code> lines 32 + 36 for the new flow</strong>
+        <data data-files="Docs/playbooks/end-poem-distiller.playbook.html"></data>
+        <p>Line 32 currently: "<em>Uses BlackHole on macOS for real-mic audio path, or captureStream replaceTrack fallback on other platforms.</em>". Replace with: "<em>Uses two-instance BlackHole on macOS (BlackHole 2ch for Voice 1 + BlackHole 16ch for Voice 2) with <code>naudiodon</code> parallel composite-WAV playback and per-Chrome <code>caroline:selectedDeviceId</code> localStorage label → <code>AudioDeviceContext</code> label→GUID resolver → <code>getUserMedia({audio:{deviceId:{exact}}})</code>. No system-default swap. Other platforms unsupported (BlackHole/naudiodon/PortAudio are macOS-native).</em>"</p>
+        <p>Line 36 currently: "<em>Deps: Chrome, BlackHole (macOS) or captureStream fallback</em>". Replace with: "<em>Deps: Chrome, BlackHole 2ch + BlackHole 16ch (<code>brew install --cask blackhole-2ch blackhole-16ch</code>), PortAudio (<code>brew install portaudio</code>), <code>naudiodon</code> (root <code>package.json</code> devDependency via <code>pnpm install</code>), <code>ASSEMBLYAI_API_KEY</code>.</em>"</p>
+      </div>
+    </li>
+    <li data-task-id="8.4">
+      <input type="checkbox">
+      <div>
+        <strong>Task 8.4: Update <code>.opencode/skills/end-poem-stress-test/SKILL.md</code> and <code>.opencode/agents/end-poem-stress-test.md</code> for the new flow</strong>
+        <data data-files=".opencode/skills/end-poem-stress-test/SKILL.md, .opencode/agents/end-poem-stress-test.md"></data>
+        <p class="note" style="background:#fef3c7; padding:0.5em 1em; margin:0.5em 0;"><strong>Note (2026-06-30 audit):</strong> Neither <code>.opencode/agents/end-poem-stress-test.md</code> nor <code>.opencode/skills/end-poem-stress-test/SKILL.md</code> exist on disk. The agent file path was provided in the plan but was never created; the skill file was also never created. The architecture updates described below would apply if/when these files are scaffolded. For now, the canonical playbook documentation lives in <code>Docs/playbooks/end-poem-distiller.playbook.html</code> (updated in Task 8.3) and the playbook script itself (<code>apps/web/e2e/end-poem-playbook.sh</code>).</p>
+        <p><code>SKILL.md</code> architecture table (rows ~33-39): update Row C (Coordinator) — change "launches two Chrome instances with per-voice composite WAVs" to "launches two Chrome instances each bound to its own BlackHole device (2ch + 16ch) via per-Chrome <code>caroline:selectedDeviceId</code> localStorage label preference; starts parallel composite-WAV playback via <code>naudiodon</code> to the two BlackHole output devices; waits for transcription from both continuous streams, captures snapshots, collects final state". Row A (Chrome) — change "each with per-process fake-audio-device WAV" to "each capturing from a distinct BlackHole device via <code>deviceId: { exact }</code> constraint (Voice 1: BlackHole 2ch, Voice 2: BlackHole 16ch)". Update the Prerequisites section (~lines 44-65): add steps for <code>bash apps/web/e2e/setup-blackhole-instances.sh</code> + <code>brew install portaudio</code> + <code>pnpm install</code> (naudiodon is a root devDep so <code>pnpm install</code> at the repo root surfaces it). Update the troubleshooting section "Audio doesn't reach AssemblyAI" (around lines 418-424) — replace the fake-device flag mention with: "Verify both BlackHole devices are visible via <code>system_profiler SPAudioDataType | grep BlackHole</code>; verify <code>play-composite-wavs.mjs</code> started cleanly (<code>cat $ERR_DIR/playback.log</code>); verify <code>localStorage['caroline:selectedDeviceId']</code> is set on each Chrome instance via <code>node_cdp eval --port 9222 --page-index 0 \"localStorage.getItem('caroline:selectedDeviceId')\"</code>; check audio-worker logs (<code>docker compose -p caroline-app logs audio-worker | tail -20</code>)."</p>
+        <p><code>end-poem-stress-test.md</code>: update any "fake-audio" / "fake-device" prose. Add to the abort-flag table's <code>AUDIO_PIPELINE_BROKEN</code> row: "first check BlackHole device visibility + naudiodon playback process liveness before suspecting mediasoup/AssemblyAI."</p>
+      </div>
+    </li>
+    <li data-task-id="8.5">
+      <input type="checkbox">
+      <div>
+        <strong>Task 8.5: Add a Phase 6 retrospective "Sprint 4 Plan" section</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html"></data>
+        <p>After the existing <code>&lt;section id="sprint-3-plan"&gt;</code> (lines 86-91), append <code>&lt;section id="sprint-4-plan"&gt;</code> noting: <strong>Sprint 3's fake-device approach failed live</strong> (the 2026-06-30 <code>--pipeline-only</code> run aborted at <code>AUDIO_PIPELINE_BROKEN</code> at 20:43:04Z despite both producers connecting). The audit (3 independent subagents — DeepSeek V4 Pro + Nemotron 3 Ultra + GLM 5.2 cross-grounded via synthesis) surfaced that the Seam 1 real-seam test was structurally broken: <code>--pipeline-only</code> emitted zero stdout, so the seam test's <code>JSON.parse(stdout)</code> threw SyntaxError. The user directive reframed the bar — "allow Chrome to operate as a real user would use it" — and chose a two-instance BlackHole architecture (BlackHole 2ch + 16ch). Sprint 4 executes the pivot alongside the audit findings. The retrospective's overall <code>data-status="blocked"</code> stays until Sprint 4 + Sprint 2 both pass.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>9. Phase Structure + Index Update</h3>
+  <ol>
+    <li data-task-id="9.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 9.1: Add Sprint 4 row to phase-6/index.html, epic-overview.html Phase Structure table</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/index.html, Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
+        <p><code>phase-6/index.html</code> sprints table: add a new row with <code>data-status="planned"</code> linking to <code>sprint-4-two-instance-blackhole-harness-pivot/sprint.html</code>, named "Two-Instance BlackHole Audio-Harness Pivot".</p>
+        <p><code>epic-overview.html</code> Phase Structure table (the Phase 6 rowspan at lines 183-208): change the Phase 6 rowspan from 4 to 5 (4 sprints + 1); add the Sprint 4 row with <code>data-status="planned"</code> depending on "Phase 6 / Sprint 0 + Sprint 1 + Sprint 3" (Sprint 3's empirical fake-device failure is a precondition — Sprint 4 only makes sense in response to it). Update Sprint 2's dependency line to also reference Sprint 4 ("Sprint 2 variance measurement cannot execute until Sprint 4's harness pivot lands"). Keep Sprint 2's status as <code>blocked</code>.</p>
+        <p><strong>After editing:</strong> run <code>node Docs/scripts/generate-index.mjs</code> to propagate the new structure, then <code>node Docs/scripts/validate-docs.mjs</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Two virtual audio devices</td><td>BlackHole 2ch + BlackHole 16ch (<code>brew install --cask blackhole-2ch blackhole-16ch</code>) — two distinct system audio devices, each picker-able as a discrete mic in Chrome's device picker. No system-default swap — per-Chrome deviceId targeting.</td></tr>
+      <tr><td>Device-targeted audio playback</td><td><code>ffmpeg</code> audiotoolbox muxer (<code>brew install ffmpeg</code>) — spawns two independent <code>ffmpeg</code> child processes, each piping a composite WAV to its assigned BlackHole device by CoreAudio device index resolved at launch via <code>-list_devices true</code>. Replaces <code>naudiodon</code> (PortAudio Node binding) which segfaults on arm64 macOS due to x86-only bundled libportaudio. ffmpeg is a universal arm64 binary, requires no native compilation, and handles real-time pacing internally — no manual byte-pump loop.</td></tr>
+      <tr><td>Per-Chrome device selection</td><td>Existing <code>caroline:selectedDeviceId</code> localStorage key (per <code>AudioDeviceContext.tsx:6</code>) — set to a BlackHole LABEL via <code>cdp-bridge eval</code> before first navigation; <code>AudioDeviceContext</code> resolves label→GUID via a new fallback branch in <code>enumerateDevices()</code>; MediaService.builds <code>{audio:{deviceId:{exact:GUID}}}</code> unchanged.</td></tr>
+      <tr><td>Composite WAV builder</td><td>Unchanged from Sprint 3 Task 2.1 — <code>apps/web/e2e/build-composite-wavs.mjs</code> reads <code>manifest.json</code>, emits trimmed composite WAVs with <code>opposite-voice_duration + GAP</code> silence gaps. PCM via <code>wav-helpers.mjs</code> extracted in Task 3.1.</td></tr>
+      <tr><td>Harness orchestration</td><td>Bash (<code>test-helpers.sh</code>, <code>end-poem-playbook.sh</code>) — unchanged language; updated to pass device names + background <code>ffmpeg</code> playback + properly emit JSON in <code>--pipeline-only</code> mode.</td></tr>
+      <tr><td>CDP bridge</td><td><code>apps/web/e2e/cdp-bridge.mjs</code> — orphan <code>capture_audio</code> branch deleted (Task 5.1). Existing <code>eval</code> action used for localStorage writes.</td></tr>
+      <tr><td>Real-seam contract test</td><td>Vitest, <code>describe.skipIf(SKIP)</code>, synchronous module-load SKIP computation, broadened to include BlackHole 2ch+16ch + ffmpeg availability.</td></tr>
+      <tr><td>Doc regeneration</td><td><code>generate-index.mjs</code>, <code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li>
+      <input type="checkbox">
+      <span><code>rg -n "use-fake-device|use-file-for-fake-audio" apps/web/e2e/</code> returns zero hits (fake-device flags fully removed)</span>
+      <code>rg -n "use-fake-device|use-file-for-fake-audio" apps/web/e2e/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>rg -n "page_index" apps/web/e2e/</code> returns zero hits (typo fix landed)</span>
+      <code>rg -n "page_index" apps/web/e2e/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>rg -n "capture_audio" apps/web/e2e/cdp-bridge.mjs</code> returns zero hits (orphan branch deleted)</span>
+      <code>rg -n "capture_audio" apps/web/e2e/cdp-bridge.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>AudioDeviceContext.tsx</code> tests pass: (a) GUID match unchanged, (b) label "BlackHole 16ch" → resolved to <code>bh16guid</code>, (c) unmatched label → first-input fallback</span>
+      <code>pnpm --filter @caroline/web test --run AudioDeviceContext</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>apps/web/e2e/setup-blackhole-instances.sh</code> exits 1 if either missing, exports <code>BLACKHOLE_2CH_NAME</code>, <code>BLACKHOLE_16CH_NAME</code>, <code>BLACKHOLES_AVAILABLE=1</code></span>
+      <code>eval "$(bash apps/web/e2e/setup-blackhole-instances.sh)" &amp;&amp; echo $BLACKHOLE_2CH_NAME | $BLACKHOLE_16CH_NAME</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>apps/web/e2e/play-composite-wavs.mjs</code> syntax valid; exports <code>resolveDevices</code> + <code>playPair</code>; smoke test passes with mocked naudiodon</span>
+      <code>pnpm exec vitest run apps/web/e2e/play-composite-wavs.test.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>Docs/scripts/query-open-tasks.test.ts:128</code> no longer fails — the <code>verifications_across_sprints</code> field is now in the <code>queryOpenTasks()</code> return</span>
+      <code>pnpm exec vitest run Docs/scripts/query-open-tasks.test.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm typecheck</code> zero errors (<code>AudioDeviceContext</code> label-fallback compiles; <code>cdp-bridge</code> post-capture_audio-removal still parses)</span>
+      <code>pnpm typecheck</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm lint</code> zero errors (no stale comments in <code>verification-checklist.spec.ts</code>; no orphan imports from <code>cdp-bridge</code> cleanup)</span>
+      <code>pnpm lint</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>pnpm test:ci</code> all green (web: 27 files; backend: 30 files; shared: 18 files; testing: 1 file; audio-worker: 2 files; ascent: 5 files — no regressions; the test-count changes from Sprint 3 are self-consistent)</span>
+      <code>pnpm test:ci</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><strong>Closure contract — live</strong>: <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code> against a deployed stack (<code>docker compose up -d --build</code>) completes end-to-end, emits a JSON bundle on stdout with <code>speaker_count=2</code> AND both <code>aaaaaaaa-aaaa-…</code> AND <code>bbbbbbbb-bbbb-…</code> UUIDs in the speakers list, no <code>AUDIO_PIPELINE_BROKEN</code></span>
+      <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only | python3 -m json.tool</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>seam-audio-worker-harness.test.ts</code> PASSES when <code>ASSEMBLYAI_API_KEY</code> + Chrome + both BlackHoles + naudiodon are present; <strong>reports as SKIPPED (not silently passes)</strong> when any are missing</span>
+      <code>pnpm --filter @caroline/backend exec vitest run src/e2e/seam-audio-worker-harness.test.ts</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>node Docs/scripts/validate-docs.mjs</code> + <code>generate-index.mjs</code> + <code>check-doc-drift.mjs</code> all clean</span>
+      <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>node Docs/scripts/query-open-tasks.mjs --epic v1.5-architecture-consolidation --phase 6</code> output includes <code>verifications_across_sprints</code> as a top-level field</span>
+      <code>node Docs/scripts/query-open-tasks.mjs --epic v1.5-architecture-consolidation --phase 6</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Sprint 3 sprint.html Task 5.1 <code>data-files</code> path corrected to <code>apps/backend/src/e2e/seam-audio-worker-harness.test.ts</code>; Sprint 3 verification checkbox #13 command runnable</span>
+      <code>rg -n "apps/audio-worker/src/e2e/seam-audio-worker-harness" Docs/epics/</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>epic-backlog.html</code> has a Sprint 4 in-progress row linking to the new sprint plan</span>
+      <code>rg -n "Sprint 4" Docs/epics/v1.5-architecture-consolidation/epic-backlog.html</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span><code>phase-6/index.html</code> + <code>epic-overview.html</code> Phase Structure table updated to include Sprint 4 with <code>data-status="planned"</code></span>
+      <code>node Docs/scripts/generate-index.mjs --dry-run</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>Phase 6 retrospective <code>&lt;section id="sprint-4-plan"&gt;</code> appended</span>
+      <code>rg -n "sprint-4-plan" Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html</code>
+    </li>
+    <li>
+      <input type="checkbox">
+      <span>After live closure contract passes AND seam test passes: pipe JSON manifest of all 9 task IDs + the verification checkboxes to <code>mark-tasks-complete.mjs</code>. <strong>Note</strong>: <code>data-acceptance-gate="required"</code> on this article prevents the script from auto-flipping <code>data-status</code> to <code>completed</code> — verification checkboxes must be hand-checked by a human after the live run logs confirm success.</span>
+      <code>echo '{"tasks":[...]}' | node Docs/scripts/mark-tasks-complete.mjs (with manual verification-checkbox hand-check after)</code>
+    </li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">v1.5 Architecture Consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 4: Two-Instance BlackHole Audio-Harness Pivot</span>
+</nav>
+
+</article>
+
+</body>
+</html>

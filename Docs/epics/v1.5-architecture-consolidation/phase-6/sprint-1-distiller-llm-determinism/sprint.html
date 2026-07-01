@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Distiller LLM Determinism Pin — Phase 6 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="1" data-status="completed">
+
+<!-- Phase 6 audit (2026-06-30): Sprint 1 is verifiably code-complete. The 10 #verification
+     checkboxes below were left unchecked by mark-tasks-complete.mjs (which only counts
+     data-task-id). Tick them now — all 10 are demonstrable today against the shipped code. -->
+
+<header>
+  <h1>Sprint 1: Distiller LLM Determinism Pin</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 6 / Sprint 0 — Streaming Transcription RTT (deterministic input is the prerequisite; without it, pinning the LLM only fixes half the variance)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Pin the distiller LLM to <code>temperature=0</code> and a configurable seed so identical transcript batches produce identical tool-call outputs. Sprint 0 lands deterministic transcript input (each canned WAV → exactly one <code>transcript.final</code>); this sprint finishes the determinism contract by eliminating LLM token-sampling variance at the output stage. After Sprints 0 + 1 together, two runs of the same End-Poem audio should produce the same shape set (modulo Redis stream ordering micro-timing, which Phase 6 / Sprint 2 will measure).</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Source of variance:</strong> <code>apps/backend/src/services/distiller-worker.service.ts</code> calls <code>this.llmClient.chat.completions.create(...)</code> at two sites with <code>temperature: 0.3</code> and no seed. DeepSeek's API uses OpenAI-compatible sampling — at <code>temperature=0.3</code>, the same prompt produces different tool-call sequences run-to-run (different shape names, different extracted concepts, different counts). The End-Poem rubric is wholly computed from these shapes, so LLM stochasticity directly produces rubric-score variance across runs even when the transcript is identical.</p>
+  <p><strong>User directive:</strong> "Keep current cadence, pin LLM seed + temperature=0". The distiller's XAutoClaim trigger rate (idle=30s, block=5s) is NOT being tightened in this sprint — the user explicitly chose cadence-stability over cadence-density. The ~2 LLM invocations per 25-turn test is acceptable as long as each invocation is deterministic; with <code>temperature=0</code>, both calls produce identical output across runs given identical transcript context.</p>
+  <p><strong>Seed semantics — honest disclosure:</strong> DeepSeek's <code>seed</code> field (OpenAI-compat passthrough) provides <em>best-effort</em> determinism, not a hard guarantee — providers cache seed-group determinism for limited time windows, and within "best-effort" they reserve the right to drift on infrastructure-side changes. <code>temperature=0</code> is the stronger lever and is the primary determinism mechanism here; <code>seed=42</code> is a courtesy backup that nudges the provider toward cache reuse. Document this honestly in the env description so future maintainers don't assume <code>seed</code> alone guarantees identical bytes across years.</p>
+  <p><strong>Cadence deferred to backlog:</strong> The user's separate instruction "distiller needs to run less frequently, so as to smooth the window of text it operates on" is acknowledged and not actioned here. Pinning temperature=0 + seed already collapses the variance; cadence tuning would only matter if we wanted to reduce LLM call count for billing reasons, which is a separate opt epic.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Change <code>temperature: 0.3</code> → <code>temperature: 0</code> at both LLM call sites in <code>distiller-worker.service.ts</code></li>
+      <li>Add <code>seed</code> field (default 42) to both LLM call sites; allow override via <code>DISTILLER_LLM_SEED</code> env var; allow disable via <code>DISTILLER_LLM_SEED=unset</code></li>
+      <li>Add <code>seed?: number</code> to the <code>DeepSeekChatCompletionCreateParams</code> interface in <code>packages/shared/src/distiller/llm-utils.ts</code> alongside the existing <code>thinking?</code> field — third-party API extension typed at the boundary per AGENTS.md mandate</li>
+      <li>Add boundary-justification comments at each LLM call site per AGENTS.md ("Justify <code>unknown</code> with Comments" mandate extends to third-party API extensions)</li>
+      <li>Document <code>DISTILLER_LLM_SEED=42</code> in <code>.env.example</code> with the honest best-effort determinism note</li>
+      <li>Update the existing distiller-worker tests so any snapshot-style assertions still pass with <code>temperature=0</code> — most likely no test changes needed since tests don't assert exact LLM output, but verify via <code>pnpm --filter @caroline/backend test --run</code></li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Distiller cadence tuning</strong> — XAutoClaim <code>XAUTOCLAIM_IDLE_MS</code> / <code>BLOCK_MS</code> / <code>DISTILLER_CONTEXT_WINDOW</code> are unchanged. The user explicitly chose cadence stability over cadence density. Backlog: a future epic can tighten the cadence if billing becomes a concern or if "one-shot end-of-session distiller call" is desired for ultimate determinism.</li>
+      <li><strong>Migrating off DeepSeek</strong> — provider remains configurable via <code>DISTILLER_PROVIDER</code>; <code>seed</code> only applies if the active provider honors it (DeepSeek does via the OpenAI client; baseten behavior depends on its own API and is not the production target).</li>
+      <li><strong>Prompt engineering for tool diversity</strong> — the End-Poem test report noted zero arrows and zero frames in the distiller output (only text shapes). This is a prompt quality issue, not a determinism issue. It belongs in a separate distiller-quality epic, not in Phase 6.</li>
+      <li><strong>Integrating partial transcripts into distiller context</strong> — Sprint 0 explicitly does NOT publish partials downstream. The distiller continues to operate on <code>transcript.final</code> entries only. If we later want partial-driven distiller triggers (real-time mid-utterance shape creation), that's a Phase 6 successor epic.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Type The <code>seed</code> Field At The Provider Boundary</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Extend DeepSeekChatCompletionCreateParams with seed</strong>
+        <data data-files="packages/shared/src/distiller/llm-utils.ts"></data>
+        <p>At <code>llm-utils.ts:52-54</code>, the existing <code>DeepSeekChatCompletionCreateParams</code> interface already extends the OpenAI params with a <code>thinking?</code> field. Add <code>seed</code> the same way:</p>
+        <pre><code>/**
+ * DeepSeek-specific extension to the OpenAI Chat Completions params.
+ * DeepSeek adds a `thinking` field (not in the openai typings) that controls
+ * the model's reasoning mode, and accepts an OpenAI-compat `seed` field for
+ * best-effort deterministic decoding. Both are typed at this boundary — used
+ * instead of `as any` at call sites per AGENTS.md escape-hatch prohibition.
+ */
+export interface DeepSeekChatCompletionCreateParams extends OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming {
+  thinking?: { type: 'enabled' | 'disabled' };
+  seed?: number;
+}</code></pre>
+        <p>The comment block now also justifies <code>seed</code> as a third-party API extension typed at the boundary — this satisfies AGENTS.md's "Justify <code>unknown</code> with Comments" mandate which extends to all third-party contract boundaries.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Pin LLM Temperature and Seed In The Distiller Worker</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Add a DISTILLER_LLM_SEED env reader</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>At the top of <code>distiller-worker.service.ts</code>, near the existing <code>CONTEXT_WINDOW</code> env read at <code>:17</code>, add:</p>
+        <pre><code>// LLM determinism: temperature=0 is the primary lever; seed is a best-effort
+// cache reuse hint honored by DeepSeek via OpenAI-compat passthrough. Set
+// DISTILLER_LLM_SEED=unset to disable seeding if provider drift becomes an issue.
+const DISTILLER_LLM_SEED_RAW = process.env['DISTILLER_LLM_SEED'] ?? '42';
+const DISTILLER_LLM_SEED = DISTILLER_LLM_SEED_RAW === 'unset' ? undefined : parseInt(DISTILLER_LLM_SEED_RAW, 10);</code></pre>
+        <p>Place this near the existing imports/constants so it's clear the seed is module-scoped, not per-call. The <code>unset</code> escape hatch matters for prod debugging — if a future DeepSeek model update produces pathological cache hits via a stale seed, an operator can flip the env and restart without a code change.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Update the primary LLM call site</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>At <code>distiller-worker.service.ts</code> around line 203-213 (the primary <code>chat.completions.create</code> call), the current <code>baseParams</code> is:</p>
+        <pre><code>const baseParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+  model: getDefaultModel(),
+  messages,
+  tools: WHITEBOARD_TOOLS,
+  tool_choice: hasTranscriptContent ? 'required' : 'auto',
+  temperature: 0.3,
+  parallel_tool_calls: true,
+};
+const params = (isDeepSeekProvider()
+  ? { ...baseParams, thinking: { type: 'disabled' as const } }
+  : baseParams) as DeepSeekChatCompletionCreateParams;</code></pre>
+        <p>Change to:</p>
+        <pre><code>// LLM determinism (Phase 6 / Sprint 1): temperature=0 collapse token-sampling
+// variance; seed=42 (best-effort DeepSeek cache reuse) further nudges determinism.
+const baseParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
+  model: getDefaultModel(),
+  messages,
+  tools: WHITEBOARD_TOOLS,
+  tool_choice: hasTranscriptContent ? 'required' : 'auto',
+  temperature: 0, // pinned — was 0.3
+  parallel_tool_calls: true,
+};
+const deepSeekExtensions: Partial&lt;DeepSeekChatCompletionCreateParams&gt; = isDeepSeekProvider()
+  ? { thinking: { type: 'disabled' as const }, ...(DISTILLER_LLM_SEED !== undefined ? { seed: DISTILLER_LLM_SEED } : {}) }
+  : {};
+const params = { ...baseParams, ...deepSeekExtensions } as DeepSeekChatCompletionCreateParams;</code></pre>
+        <p>Preserve the existing <code>isDeepSeekProvider()</code> branch — non-DeepSeek providers (baseten) ignore <code>thinking</code> AND <code>seed</code>; the conditional spread pattern handles both.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Update the zero-tool-calls retry LLM call site</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>At <code>distiller-worker.service.ts</code> around line 275-292 (the retry path that fires <code>tool_choice: 'required'</code> with an augmented user message when the primary call returned zero tool calls despite substantive transcript content), apply the same edits as Task 2.2: change <code>temperature: 0.3</code> → <code>temperature: 0</code> and add the same <code>deepSeekExtensions</code> spread with the seed. Keep the existing retry semantics — the retry only fires on the (now rarer) zero-tool-call path; once temperature=0 collapses token-sampling variance, this retry should fire consistently or not at all for a given input.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Documentation</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Document DISTILLER_LLM_SEED in .env.example</strong>
+        <data data-files=".env.example"></data>
+        <p>Add near the existing <code>DISTILLER_*</code> entries (e.g. <code>DISTILLER_PROVIDER</code>, <code>DISTILLER_CONTEXT_WINDOW</code>):</p>
+        <pre><code># Distiller LLM determinism (Phase 6 / Sprint 1)
+# temperature=0 collapses token-sampling variance. The seed is a best-effort
+# DeepSeek cache-reuse hint — DeepSeek reserves the right to drift seed-group
+# determinism across infrastructure changes; temperature=0 is the primary lever.
+# Set to "unset" to disable seeding if a provider-side cache drift is suspected.
+DISTILLER_LLM_SEED=42</code></pre>
+      </div>
+    </li>
+
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Boundary comment at DeepSeek call sites</strong>
+        <data data-files="apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>Per AGENTS.md "Justify <code>unknown</code> with Comments" mandate (which extends to all third-party API extensions), the existing <code>(... as DeepSeekChatCompletionCreateParams)</code> cast should already carry a comment noting this is the DeepSeek third-party boundary. Verify it does; if missing, add:</p>
+        <pre><code>// DeepSeek API extension boundary — typed via DeepSeekChatCompletionCreateParams
+// in @caroline/shared; the openai SDK accepts arbitrary passthrough fields.</code></pre>
+        <p>This is the <em>pre-approved</em> escape hatch location per AGENTS.md: "HTTP request body parsing (before Zod validation)" exempts LLM output parsing, and the symmetry applies at request construction. The cast here is at the typed conversion boundary, not a silent double-assertion.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>LLM client</td><td>OpenAI SDK against DeepSeek API — <code>chat.completions.create</code></td></tr>
+      <tr><td>Provider boundary</td><td><code>DeepSeekChatCompletionCreateParams</code> in <code>@caroline/shared</code>, typed extension of OpenAI params</td></tr>
+      <tr><td>Env config</td><td><code>DISTILLER_LLM_SEED</code> (default 42, "unset" to disable) — module-scoped parse in <code>distiller-worker.service.ts</code></td></tr>
+      <tr><td>Tests</td><td>Existing <code>distiller-worker.service.test.ts</code> (or equivalent) — re-run; no new tests required unless snapshots assert exact tokens</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input checked type="checkbox"><span><code>grep -n "temperature: 0.3" apps/backend/src/services/distiller-worker.service.ts</code> returns zero hits (both call sites pinned to 0)</span><code>grep -n "temperature: 0.3" apps/backend/src/services/distiller-worker.service.ts</code></li>
+    <li><input checked type="checkbox"><span><code>grep -n "seed" apps/backend/src/services/distiller-worker.service.ts</code> shows the seed wiring at both call sites + <code>DISTILLER_LLM_SEED</code> env reader</span><code>grep -n "seed" apps/backend/src/services/distiller-worker.service.ts</code></li>
+    <li><input checked type="checkbox"><span>Both LLM call sites have a visible comment block explaining the determinism contract</span></li>
+    <li><input checked type="checkbox"><span><code>DeepSeekChatCompletionCreateParams</code> interface in <code>llm-utils.ts</code> includes <code>seed?: number</code></span><code>grep -n "seed" packages/shared/src/distiller/llm-utils.ts</code></li>
+    <li><input checked type="checkbox"><span><code>.env.example</code> documents <code>DISTILLER_LLM_SEED=42</code> with the best-effort determinism note</span></li>
+    <li><input checked type="checkbox"><span><code>pnpm typecheck</code> zero errors</span><code>pnpm typecheck</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm lint</code> zero errors</span><code>pnpm lint</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm --filter @caroline/backend test --run</code> green — distiller-worker tests pass with pinned temperature=0</span><code>pnpm --filter @caroline/backend test --run</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm test:ci</code> all green (no regressions; LLM call sites still type-check against the extended param interface)</span><code>pnpm test:ci</code></li>
+    <li><input checked type="checkbox"><span><code>validate-docs.mjs</code> clean</span><code>node Docs/scripts/validate-docs.mjs</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Distiller LLM Determinism Pin</span>
+</nav>
+
+</article>
+
+</body>
+</html>

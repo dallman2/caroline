@@ -100,7 +100,7 @@ describe('WebMCP verification checklist', () => {
         expect(toolNames, `missing tool: ${name}`).toContain(name);
       }
 
-      expect(toolNames.length).toBe(29);
+      expect(toolNames.length).toBe(28);
     });
 
     it('external tools are correctly flagged', async () => {
@@ -109,7 +109,7 @@ describe('WebMCP verification checklist', () => {
       const external = getExternalTools();
       const internal = getInternalTools();
 
-      expect(external.length).toBe(25);
+      expect(external.length).toBe(24);
       expect(internal.length).toBe(4);
 
       external.forEach((t) => expect(t.external).toBe(true));
@@ -182,7 +182,7 @@ describe('WebMCP verification checklist', () => {
 
     it('external count matches TOOL_DEFINITIONS (24 external, 4 internal)', async () => {
       const { getExternalTools, getInternalTools } = await import('@caroline/shared');
-      expect(getExternalTools().length).toBe(25);
+      expect(getExternalTools().length).toBe(24);
       expect(getInternalTools().length).toBe(4);
     });
   });
@@ -195,7 +195,7 @@ describe('WebMCP verification checklist', () => {
 
       const { registerTool, getTools, unregisterTool } = await import('../lib/webmcp');
 
-      // Register all 29 tools (25 external + 4 internal)
+      // Register all 28 tools (24 external + 4 internal)
       for (const name of [...externalNames, ...internalNames]) {
         registerTool({
           name,
@@ -208,7 +208,7 @@ describe('WebMCP verification checklist', () => {
       const externalResult = getTools(true);
       const allResult = getTools(false);
 
-      // External filter: all 25 external tools visible, 0 internal
+      // External filter: all 24 external tools visible, 0 internal
       for (const name of externalNames) {
         expect(
           externalResult.find((t: { name: string }) => t.name === name),
@@ -222,7 +222,7 @@ describe('WebMCP verification checklist', () => {
         ).toBeUndefined();
       }
 
-      // Unfiltered: all 29 tools visible
+      // Unfiltered: all 28 tools visible
       for (const name of externalNames) {
         expect(allResult.find((t: { name: string }) => t.name === name)).toBeDefined();
       }
@@ -238,7 +238,7 @@ describe('WebMCP verification checklist', () => {
 
     it('external count matches TOOL_DEFINITIONS', async () => {
       const { getExternalTools, getInternalTools } = await import('@caroline/shared');
-      expect(getExternalTools().length).toBe(25);
+      expect(getExternalTools().length).toBe(24);
       expect(getInternalTools().length).toBe(4);
     });
   });

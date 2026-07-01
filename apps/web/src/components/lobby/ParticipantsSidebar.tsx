@@ -48,7 +48,7 @@ function ParticipantTile({ p, globalMuted }: { p: Participant; globalMuted: bool
   const hasVideo = p.videoStream !== null;
 
   return (
-    <div className={`flex flex-col items-stretch gap-2 p-3 bg-bg border border-border rounded-sm ${p.isLocal ? 'ring-1 ring-accent/20' : ''}`} data-participant-id={p.userId}>
+    <div className={`flex flex-col items-stretch gap-2 p-3 bg-bg/40 border border-border rounded-sm ${p.isLocal ? 'ring-1 ring-accent/20' : ''}`} data-participant-id={p.userId}>
       <div className="flex items-center gap-2">
         <span className="text-xs font-semibold text-text-h">{p.displayName}</span>
         {p.isLocal && <span className="text-[9px] font-mono text-text uppercase tracking-wider">You</span>}
@@ -60,7 +60,7 @@ function ParticipantTile({ p, globalMuted }: { p: Participant; globalMuted: bool
         )}
       </div>
       {hasVideo ? (
-        <div className="relative w-full aspect-[4/3] bg-bg border border-border rounded-sm overflow-hidden flex items-center justify-center">
+        <div className="relative w-full aspect-[4/3] bg-bg/30 border border-border rounded-sm overflow-hidden flex items-center justify-center">
           <video
             ref={videoRef}
             className="w-full h-full object-cover"
@@ -103,7 +103,7 @@ export const ParticipantsSidebar: React.FC<ParticipantsSidebarProps> = ({
   onCameraChange,
 }) => {
   return (
-    <aside className="w-full h-full flex flex-col bg-bg-inset">
+    <aside className="w-full h-full flex flex-col bg-bg-inset/30">
       <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
         {participants.length === 0 && (
           <div className="text-text opacity-50 text-center mt-10 text-[11px] font-mono tracking-wider">
@@ -114,7 +114,7 @@ export const ParticipantsSidebar: React.FC<ParticipantsSidebarProps> = ({
           <ParticipantTile key={p.userId} p={p} globalMuted={globalMuted} />
         ))}
       </div>
-      <div className="flex items-center justify-between px-3 py-1.5 border-t border-border bg-bg">
+      <div className="flex items-center justify-between px-3 py-1.5 border-t border-border bg-bg/20">
         <VideoControls
           isVideoOn={isVideoOn}
           onToggleVideo={onToggleVideo}

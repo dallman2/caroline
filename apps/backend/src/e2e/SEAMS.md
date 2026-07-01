@@ -10,11 +10,11 @@
 
 | Property | Value |
 |----------|-------|
-| **Producer** | `apps/audio-worker/src/TranscriptionManager.ts:252-263` |
+| **Producer** | `apps/audio-worker/src/TranscriptionManager.ts` — `publishUtterance()` (called from `turn` event handler with `end_of_turn=true`) |
 | **Consumer** | Redis Stream (`lobby:<id>:stream`) + Pub/Sub channel (`transcription:utterance`) |
-| **Contract** | XADD with fields defined by `UTTERANCE_STREAM_FIELDS` (`@caroline/shared`): `userId`, `speaker`, `type`, `content`, `timestamp`. Max length 10000. Field drift structurally prevented — producer and test share the constant. |
+| **Contract** | Audio Worker opens a per-producer AssemblyAI `StreamingTranscriber` (v3, `wss://streaming.assemblyai.com/v3/ws`) WebSocket; PCM frames sent via `sendAudio` as decoded; `turn` events with `end_of_turn=true` published to Redis `transcription:utterance` channel and `xadd`'d to `lobby:{id}:stream`. Fields defined by `UTTERANCE_STREAM_FIELDS` (`@caroline/shared`): `userId`, `speaker`, `type`, `content`, `timestamp`. Max length 10000. `turn` events with `end_of_turn=false` (partials) are diagnostic only. Field drift structurally prevented — producer and test share the constant. |
 | **Side effects** | Pub/Sub publish for real-time SSE delivery |
-| **Covering test** | `seam-audio-redis.test.ts` (this sprint, parameterized by `UTTERANCE_STREAM_FIELDS`), `pipeline.integration.test.ts:84-111` |
+| **Covering test** | `TranscriptionManager.test.ts` (`@low-signal: mocks WebSocket boundary`), `pipeline.integration.test.ts:84-111` (real-seam end-to-end via End-Poem playbook), `seam-audio-worker-harness.test.ts` (real-seam — two-instance BlackHole harness (BlackHole 2ch + 16ch) with ffmpeg parallel playback via audiotoolbox muxer + per-Chrome caroline:selectedDeviceId label→GUID resolver via AudioDeviceContext; AssemblyAI Streaming v3; skip if ASSEMBLYAI_API_KEY unset OR Chrome absent OR both BlackHole devices absent OR ffmpeg unavailable; exercises `end-poem-playbook.sh --pipeline-only`) |
 | **Status** | ✅ Covered |
 
 ### Seam 2: Redis → In-Process Distiller

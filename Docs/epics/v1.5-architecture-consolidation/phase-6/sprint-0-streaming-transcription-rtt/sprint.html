@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Streaming Transcription RTT (Batch Path Removal) — Phase 6 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="0" data-status="completed">
+
+<!--
+  Phase 6 audit (2026-06-30): Sprint 0's prose describes AssemblyAI **v2** (`client.realtime.transcriber()`,
+  `RealtimeTranscriber`, `transcript.final`/`transcript.partial`, `endUtteranceSilenceThreshold`,
+  `disablePartialTranscripts`, per-frame `sendAudio`). Shipped code is **v3** — a forced corrective
+  migration discovered during deployment (the v2 endpoint returned 404 for this API key; see
+  phase-6-retrospective.html V2→V3 Corrective section). The v3 corrections are annotated inline
+  below at each affected task with <aside data-doc-type="amendment"> markers. The original v2 prose
+  is preserved as history per user directive (annotate, don't rewrite).
+  Correlation to shipped code:
+    - apps/audio-worker/src/AssemblyAIProvider.ts:26,34  — createStreamingTranscriber / client.streaming.transcriber
+    - apps/audio-worker/src/TranscriptionManager.ts:166-176 — ≥3-frame (~60ms) PCM buffering (v3 requires ≥50ms per chunk)
+    - apps/audio-worker/src/TranscriptionManager.ts:256-264 — turn / end_of_turn event model (not transcript.final/partial)
+    - apps/audio-worker/src/audio-config.ts:17 — streamingSpeechModel (env ASSEMBLYAI_SPEECH_MODEL), not endUtteranceSilenceMs
+    - apps/audio-worker/src/TranscriptionManager.test.ts — 5 tests (T1, T3-T6); T2 dropped as architecturally incompatible under buffering
+  Sprint 0 verifications that are still demonstrably true for v3 have been ticked; three stale v2-only
+  criteria (per-frame sendAudio, "all 6 new streaming tests", transcript.final event name) are
+  left UNCHECKED as an audit trail of the v2→v3 drift per the amendment marker policy.
+-->
+
+<header>
+  <h1>Sprint 0: Streaming Transcription RTT (Batch Path Removal)</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 5 / Sprint 0 — Distiller Consolidation Execution (D4)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Replace the AssemblyAI <strong>batch</strong> transcription path (<code>client.transcripts.transcribe</code> via 4-second <code>setInterval</code> chunk flushing) with <strong>AssemblyAI Streaming Real-Time Transcription (RTT)</strong> via the <code>RealtimeTranscriber</code> WebSocket client. <strong>Wholesale rip-out — option C, no batch fallback, no env flag.</strong> Each canned End-Poem WAV must produce exactly one <code>transcript.final</code> event attributed to the correct speaker UUID; silence between turns produces nothing. This closes the transcript-completeness stochasticity that produces 45-vs-5 speaker splits and run-to-run rubric variance.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p><strong>Root cause (verified from audio-worker logs):</strong> <code>TranscriptionManager.ts:178</code> schedules <code>setInterval(() =&gt; this.emitChunk(producerId), AUDIO_CONFIG.chunkDurationMs)</code> with <code>chunkDurationMs = 4000</code>. Between End-Poem turns the Chrome fake-audio device emits silence, so chunks have <code>max_amp=1</code> and AssemblyAI returns "empty transcript" — log evidence shows both producers repeatedly producing empty chunks. When actual speech falls across a 4-second chunk boundary, partial phrases are split, sometimes lost, and the per-run distribution of successful transcripts varies wildly (e.g. 45 entries for User A vs 5 for User B in one run; inverted in another).</p>
+  <p><strong>D5 un-deferral: </strong> The v1.5 epic overview explicitly deferred "Migrating AssemblyAI batch → streaming websocket" (Out-of-Scope row D5). That deferral was made before the End-Poem stress test exposed the architectural failure of run-to-run variance. With the in-process distiller topology (Phase 5) proven stable, the streaming migration is the last structural blocker to a deterministic stress test, and D5 is now reactivated.</p>
+  <p><strong>Attribution is not the bug.</strong> The per-mic diarization model is already deterministic: <code>AssemblyAIProvider.ts:84</code> stamps <code>speaker: participantId</code> on every returned utterance, and each producer's audio flows through its own <code>TranscriptionManager</code> session keyed by <code>producerId</code>. The bug is that <em>which audio frames reach AssemblyAI</em> is non-deterministic and depends on chunk-boundary timing. Streaming eliminates chunk boundaries entirely — audio frames are sent as-decoded, and AssemblyAI emits <code>transcript.final</code> events segmented by its server-side silence detection (<code>endUtteranceSilenceThreshold</code>, default 700ms).</p>
+  <p><strong>Option C selected:</strong> The batch <code>transcribeChunk</code> method and the <code>emitChunk</code>/<code>setInterval</code> machinery are deleted entirely. No <code>ASSEMBLYAI_MODE=batch</code> env flag, no deprecated alias that throws, no fallback. A clean cut minimises the surface area and prevents dual-path drift. If streaming has issues in production, we fix the streaming path, not fall back to a path the team is no longer maintaining.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Delete <code>AssemblyAIProvider.transcribeChunk</code> (batch HTTP) and the <code>emitChunk</code> + <code>setInterval</code> plumbing in <code>TranscriptionManager</code></li>
+      <li>Replace <code>AssemblyAIProvider</code> with a streaming-oriented provider that returns a <code>RealtimeTranscriber</code> instance per producer</li>
+      <li>Wire <code>RealtimeTranscriber</code> events (<code>transcript.final</code>, <code>transcript.partial</code>, <code>error</code>, <code>open</code>, <code>close</code>) to the existing Redis <code>publish</code> + <code>xadd</code> pipeline — the downstream <code>TranscriptionService</code> in the backend remains unchanged</li>
+      <li>Send decoded 16kHz mono PCM frames to <code>realtime.sendAudio(Uint8Array)</code> on every successful Opus decode</li>
+      <li>Add streaming-specific metrics (session open/close, reconnect count, partial transcript count)</li>
+      <li>Implement graceful reconnect on transient WebSocket <code>error</code>/<code>close</code> events with exponential backoff (1s, 2s, 5s, max 3 retries)</li>
+      <li>Update <code>TranscriptionManager.test.ts</code> with a <code>MockRealtimeTranscriber</code> exercising the new event-driven flow</li>
+      <li>Delete the <code>test-assembly.ts</code> file (ad-hoc batch API smoke — no longer relevant)</li>
+      <li>Update <code>audio-config.ts</code>: remove <code>chunkDurationMs</code>, add <code>endUtteranceSilenceMs</code></li>
+      <li>Update <code>SEAMS.md</code> audio-worker → backend transcription seam to document the streaming protocol change</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Distiller LLM determinism</strong> — Phase 6 / Sprint 1 (separate sprint). This sprint only fixes the input stage (transcription completeness); Sprint 1 fixes the LLM sampling stage.</li>
+      <li><strong>CRDT SSE convergence (Tab 1 = 0 shapes)</strong> — the <code>sendSyncMessage</code> failure-reclaim path in <code>sync.service.ts:160</code> is independent of transcription. It remains a separate backlog item; this sprint does not touch <code>SyncService.broadcast</code> or the SSE client lifecycle.</li>
+      <li><strong>capture_audio CDP reliability</strong> — the 6/25 <code>capture_audio_failure</code> entries in the End-Poem harness are a Chrome fake-audio-device test-harness issue, not a transcription architecture issue. It remains orthogonal and is not addressed here.</li>
+      <li><strong>Batch fallback / dual-mode</strong> — option C is a clean cut. No <code>ASSEMBLYAI_MODE</code> env flag, no <code>transcribeChunk</code> deprecated alias.</li>
+      <li><strong>Web-tier changes to <code>useTranscription</code> or <code>MediaService</code></strong> — the transcription event shape (<code>TranscriptionUtterance</code> interface) is preserved; the frontend already handles the existing <code>utterance</code> SSE event and requires no changes.</li>
+      <li><strong>Snapshot rotation / multi-lobby streaming pool</strong> — one WebSocket per active producer is acceptable; multi-lobby multiplexing is deferred to a future optimisation epic if billing or connection limits become a concern.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. RealtimeTranscriber Provider — Replace AssemblyAIProvider.ts</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Rewrite AssemblyAIProvider as a streaming provider</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="1.1" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration:</strong> The v2 <code>client.realtime.transcriber()</code> / <code>RealtimeTranscriber</code> endpoint (<code>wss://api.assemblyai.com/v2/realtime/ws</code>) returned HTTP 404 for this API key — the v2 endpoint is deprecated/unavailable. Shipped code uses <strong>v3</strong>: <code>client.streaming.transcriber()</code> returning <code>StreamingTranscriber</code>, config <code>{ sampleRate: 16000, speechModel: 'universal-streaming-english', formatTurns: true }</code>, method named <code>createStreamingTranscriber()</code> (not <code>createRealtimeTranscriber()</code>). Endpoint: <code>wss://streaming.assemblyai.com/v3/ws</code>. Event model changed from <code>transcript.final</code>/<code>transcript.partial</code> to <code>turn</code> with <code>end_of_turn: boolean</code> flag. See <code>AssemblyAIProvider.ts:26,34</code> and retrospective §V2→V3 Corrective.</p>
+        </aside>
+        <data data-files="apps/audio-worker/src/AssemblyAIProvider.ts"></data>
+        <p>Delete the <code>transcribeChunk(audioBuffer, lobbyId, participantId)</code> method and the <code>MAX_RETRIES</code> / <code>BASE_DELAY_MS</code> / <code>isTransientError</code> helpers — they apply to a single batch POST, not a long-lived WebSocket. Replace with:</p>
+        <pre><code>import { AssemblyAI } from 'assemblyai';
+import { logger } from '@caroline/shared';
+
+export interface TranscriptionUtterance {
+  text: string;
+  confidence: number;
+  participantId: string;
+  speaker: string;
+  lobbyId: string;
+  timestamp: number;
+  isFinal: boolean;
+  utteranceId?: string;
+  error?: string;
+}
+
+export class AssemblyAIProvider {
+  private client: AssemblyAI;
+
+  constructor(apiKey: string) {
+    if (!apiKey) throw new Error('ASSEMBLYAI_API_KEY is required');
+    this.client = new AssemblyAI({ apiKey });
+  }
+
+  /**
+   * Opens a RealtimeTranscriber WebSocket session for one producer.
+   * Caller wires transcript.final → Redis publish + xadd.
+   * Streaming — no chunk boundaries, no batch HTTP.
+   */
+  createRealtimeTranscriber(params: {
+    lobbyId: string;
+    participantId: string;
+    endUtteranceSilenceMs?: number;
+  }): RealtimeTranscriber {
+    return this.client.realtime.transcriber({
+      sampleRate: 16_000,
+      endUtteranceSilenceThreshold: params.endUtteranceSilenceMs ?? 700,
+      disablePartialTranscripts: false,
+    });
+  }
+}</code></pre>
+        <p>The <code>TranscriptionUtterance</code> interface (<code>AssemblyAIProvider.ts:8-18</code>) is <strong>preserved verbatim</strong> — downstream code in <code>TranscriptionManager.emitChunk</code>'s post-transcribe block (<code>:269-293</code>) already builds objects of this shape, and the backend <code>TranscriptionService</code> JSON-parses them from Redis. Keeping the interface identical means zero backend changes.</p>
+        <p>The immediate API surface that <code>TranscriptionManager</code> will use is <code>realtime.on('transcript.final', cb)</code>, <code>realtime.on('transcript.partial', cb)</code>, <code>realtime.on('error', cb)</code>, <code>realtime.on('open', cb)</code>, <code>realtime.on('close', cb)</code>, <code>realtime.sendAudio(Uint8Array)</code>, <code>realtime.forceEndUtterance()</code>, <code>realtime.close()</code>. Verify these against <code>node_modules/assemblyai/dist/types/realtime/index.d.ts</code> before implementing.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. TranscriptionManager — Replace Batch Chunking with Streaming</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Extract downsample helper from emitChunk</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>The current <code>emitChunk</code> at <code>TranscriptionManager.ts:200-294</code> bundles four concerns: (a) buffer concatenation, (b) 48kHz→16kHz downsample loop at <code>:230-239</code>, (c) WAV file construction, (d) AssemblyAI HTTP call + Redis publish. Extract concern (b) into a standalone helper so the new per-frame streaming path can reuse it:</p>
+        <pre><code>/**
+ * Downsamples 48kHz stereo 16-bit PCM to 16kHz mono 16-bit PCM.
+ * Reuses the existing stride math: DOWNSAMPLE_STRIDE = DOWNSAMPLE_FACTOR * BYTES_PER_INPUT_SAMPLE.
+ * Returns a Node Buffer view (8-byte aligned to Int16 samples).
+ */
+private downsampleOpusFrameTo16kMono(pcm: Buffer): Buffer {
+  const outputSamples = Math.floor(pcm.length / DOWNSAMPLE_STRIDE);
+  const outBytesPerSample = AUDIO_CONFIG.output.bitDepth / 8;
+  const mono16k = Buffer.alloc(outputSamples * outBytesPerSample);
+  for (let i = 0, j = 0; i + 1 &lt; pcm.length &amp;&amp; j + 1 &lt; mono16k.length; i += DOWNSAMPLE_STRIDE, j += outBytesPerSample) {
+    mono16k.writeInt16LE(pcm.readInt16LE(i), j);
+  }
+  return mono16k;
+}</code></pre>
+        <p>This helper is called per Opus frame (~10ms each) in the new <code>udpSocket.on('message')</code> handler. Frame sizes are small (~1920 bytes stereo 48kHz → ~640 bytes mono 16kHz), so per-frame allocation is acceptable — the GC pressure is bounded.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Open RealtimeTranscriber in startTranscription</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="2.2" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration:</strong> Event handlers wired are <strong>not</strong> the v2 <code>transcript.final</code> / <code>transcript.partial</code> / <code>open</code> / <code>error</code> / <code>close</code>. Shipped code wires the v3 event model: <code>turn</code> (with <code>end_of_turn</code> boolean — <code>true</code> → publishUtterance, <code>false</code> → debug-log only), <code>open</code> (BeginEvent with <code>{ type: 'Begin', id, expires_at }</code> — sessionId is <code>event.id</code>, not the v2 payload's <code>{ sessionId }</code>), <code>error</code>, <code>close</code>. Helper is <code>wireStreamingEvents()</code> (not <code>wireRealtimeEvents()</code>). Session config no longer includes <code>endUtteranceSilenceMs</code>; it includes <code>speechModel</code> instead. See <code>TranscriptionManager.ts:246-295</code>.</p>
+        </aside>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>After the UDP socket binds (<code>:45</code>) and the Opus decoder is constructed (<code>:56</code>), open the RealtimeTranscriber and store it on the session map. Expand the session type at <code>:12-21</code> to include <code>realtime: RealtimeTranscriber</code> and <code>reconnectAttempts: number</code>:</p>
+        <pre><code>const realtime = this.transcriptionProvider.createRealtimeTranscriber({
+  lobbyId,
+  participantId,
+  endUtteranceSilenceMs: AUDIO_CONFIG.endUtteranceSilenceMs,
+});
+
+const session = {
+  udpSocket,
+  decoder,
+  buffer: [], // keep for residual flush on stop, but no longer interval-driven
+  lastEmitTime: Date.now(),
+  lobbyId,
+  participantId,
+  realtime,
+  reconnectAttempts: 0,
+};
+
+realtime.on('open', ({ sessionId }) =&gt; {
+  logger.info('Realtime transcriber session open', {
+    extra: { producerId, lobbyId, participantId, sessionId },
+  });
+});
+
+realtime.on('transcript.partial', (transcript) =&gt; {
+  // Partials are diagnostic only — DO NOT publish to Redis.
+  // Sending partials would create a second stream of events identical
+  // to the old batch path's partial-result churn, defeating the determinism win.
+  logger.debug('Partial transcript', {
+    extra: { producerId, lobbyId, participantId, text: transcript.text?.slice(0, 80) },
+  });
+});
+
+realtime.on('transcript.final', (transcript) =&gt; {
+  if (!transcript.text || transcript.text.trim().length === 0) return;
+  const utterance: TranscriptionUtterance = {
+    text: transcript.text,
+    confidence: transcript.confidence ?? 1.0,
+    participantId,
+    speaker: participantId, // per-mic diarization — deterministic attribution preserved
+    lobbyId,
+    timestamp: Date.now(),
+    isFinal: true,
+    utteranceId: `${participantId}:${Date.now()}`,
+  };
+  this.publishUtterance(utterance, session);
+});
+
+realtime.on('error', (error) =&gt; {
+  logger.error('Realtime transcriber error', {
+    error: { message: error.message }, extra: { producerId, lobbyId, participantId },
+  });
+  realtimeTranscriptionErrors.inc({ type: 'realtime_session' });
+  this.handleRealtimeReconnect(producerId, session).catch(err =&gt; {
+    logger.error('Realtime reconnect failed', { error: { message: err instanceof Error ? err.message : String(err) } });
+  });
+});
+
+realtime.on('close', (code, reason) =&gt; {
+  logger.info('Realtime transcriber closed', {
+    extra: { producerId, lobbyId, participantId, code, reason },
+  });
+});
+
+await realtime.connect();</code></pre>
+        <p>Add the <code>realtimeTranscriptionErrors</code> and <code>realtimeReconnectAttempts</code> counters to <code>apps/audio-worker/src/metrics.ts</code>.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Wire per-frame sendAudio in the UDP message handler</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="2.3" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration:</strong> Per-frame sendAudio is <strong>NOT</strong> shipped as the plan describes. v3 requires ≥50ms per <code>sendAudio</code> chunk; Opus frames are ~20ms. Shipped code accumulates a <code>session.pcmBuffer</code> of ≥3 frames (~60ms) before calling <code>session.streaming.sendAudio(...)</code> — see <code>TranscriptionManager.ts:166-176</code>. The Sprint 0 slogan "no chunk boundary" is thus partially re-violated at 60ms granularity (still vastly better than the 4000ms batch chunks; the architectural determinism property is preserved because the silence segmentation happens server-side in AssemblyAI v3). Test T2 ("N frames → N sendAudio calls", per the plan) was dropped as architecturally incompatible — see Task 3.2 amendment.</p>
+        </aside>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>In <code>udpSocket.on('message')</code> at <code>:83-173</code>, after the successful <code>const pcm = decoder.decode(opusPayload)</code> at <code>:149</code>, send the downsampled frame to AssemblyAI in real time. Replace the existing buffer-and-throttle code at <code>:156-163</code> (<code>session.buffer.push(pcm)</code> + <code>if (now - lastEmitTime &gt;= chunkDurationMs) emitChunk</code>) with:</p>
+        <pre><code>session.buffer.push(pcm); // keep for residual flush on stopTranscription
+
+// Real-time path: downsample each Opus frame and send immediately.
+// No 4s chunk boundary — AssemblyAI segments by endUtteranceSilenceThreshold.
+const mono16k = this.downsampleOpusFrameTo16kMono(pcm);
+if (mono16k.length &gt; 0) {
+  // RealtimeTranscriber.sendAudio expects Uint8Array view over the PCM bytes.
+  session.realtime.sendAudio(new Uint8Array(mono16k.buffer, mono16k.byteOffset, mono16k.length));
+}</code></pre>
+        <p>The <code>maxAmp === 0</code> silent-chunk skip in <code>emitChunk</code> at <code>:243-246</code> is removed naturally because <code>emitChunk</code> is being deleted entirely (Task 2.5). Silence no longer triggers a transcript; AssemblyAI simply won't emit <code>transcript.final</code> for silent frames — the determinism win.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Add publishUtterance + handleRealtimeReconnect helpers</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>Extract the Redis publish + xadd block from <code>emitChunk</code> at <code>:269-293</code> into a standalone helper so the <code>transcript.final</code> handler can call it:</p>
+        <pre><code>private async publishUtterance(utterance: TranscriptionUtterance, session: { lobbyId: string; participantId: string }) {
+  utteranceLatency.observe(0); // RTT latency is continuous; record 0 or compute from utterance.timestamp
+  logger.info(`Publishing ${utterance.text.length} char utterance`, {
+    extra: { lobbyId: session.lobbyId, participantId: session.participantId },
+  });
+  this.redis.publish('transcription:utterance', JSON.stringify(utterance));
+  const fieldValues: Record&lt;string, string&gt; = {
+    userId: utterance.participantId,
+    speaker: utterance.speaker,
+    type: 'transcript',
+    content: utterance.text,
+    timestamp: utterance.timestamp.toString(),
+    utteranceId: utterance.utteranceId || '',
+  };
+  await this.redis.xadd(
+    `lobby:${session.lobbyId}:stream`,
+    'MAXLEN', '~', '10000',
+    '*',
+    ...UTTERANCE_STREAM_FIELDS.flatMap(f =&gt; [f, fieldValues[f]!]),
+  );
+}</code></pre>
+        <p>Then add reconnect logic with exponential backoff:</p>
+        <pre><code>private async handleRealtimeReconnect(producerId: string, session: Session) {
+  if (session.reconnectAttempts &gt;= 3) {
+    logger.error('Realtime reconnect exhausted — closing pipeline', { extra: { producerId } });
+    realtimeReconnectExhausted.inc();
+    // Mark pipeline failed; backend will detect via producer close + retry on next newproducer event
+    return;
+  }
+  const backoffMs = [1000, 2000, 5000][session.reconnectAttempts];
+  session.reconnectAttempts += 1;
+  realtimeReconnectAttempts.inc();
+  logger.warn('Realtime reconnect attempt', {
+    extra: { producerId, attempt: session.reconnectAttempts, backoffMs },
+  });
+  await new Promise(resolve =&gt; setTimeout(resolve, backoffMs));
+  try {
+    session.realtime.close(); // ensure previous socket is cleaned up
+  } catch { /* already closed */ }
+  session.realtime = this.transcriptionProvider.createRealtimeTranscriber({
+    lobbyId: session.lobbyId,
+    participantId: session.participantId,
+    endUtteranceSilenceMs: AUDIO_CONFIG.endUtteranceSilenceMs,
+  });
+  // Re-wire event handlers (same as Task 2.2) — refactor into a shared wireRealtimeEvents(producerId, session) helper
+  this.wireRealtimeEvents(producerId, session);
+  await session.realtime.connect();
+  session.reconnectAttempts = 0; // reset on successful connect
+}</code></pre>
+        <p>The <code>wireRealtimeEvents</code> helper is the extracted body of Task 2.2's event-wiring block. Factor it out so reconnect uses the same handler set.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: Delete emitChunk and the setInterval flushTimer</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>Delete the entire <code>private async emitChunk(producerId: string)</code> method at <code>:200-294</code>. Delete the <code>session.flushTimer = setInterval(() =&gt; this.emitChunk(producerId), AUDIO_CONFIG.chunkDurationMs)</code> block at <code>:178-182</code>. Delete the in-handler <code>if (now - session.lastEmitTime &gt;= AUDIO_CONFIG.chunkDurationMs)</code> throttle at <code>:158-163</code> — already replaced in Task 2.3. The <code>lastEmitTime</code> field on the session can be removed (no longer referenced). The <code>_emptyBufferWarned</code> field can be removed (only used by <code>emitChunk</code>). The <code>session.buffer</code> array is kept ONLY for a residual flush on <code>stopTranscription</code> (Task 2.6) — or remove it entirely if <code>stopTranscription</code> just calls <code>realtime.close()</code> (AssemblyAI flushes any pending <code>final</code> on close).</p>
+        <p><strong>Verify after deletion:</strong> <code>grep -n "emitChunk\|flushTimer\|chunkDurationMs\|lastEmitTime\|_emptyBufferWarned" apps/audio-worker/src/TranscriptionManager.ts</code> returns zero hits.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: Update stopTranscription for clean RealtimeTranscriber teardown</strong>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.ts"></data>
+        <p>At <code>TranscriptionManager.ts:296-309</code>, replace the existing <code>stopTranscription</code> body with:</p>
+        <pre><code>async stopTranscription(producerId: string) {
+  const session = this.activeTranscriptionsMap.get(producerId);
+  if (!session) return;
+  // Close the realtime session first — AssemblyAI will emit any pending
+  // final transcripts on graceful close before the 'close' event arrives.
+  try {
+    await session.realtime.close();
+  } catch (err) {
+    logger.warn('Realtime close failed during stop', {
+      error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId },
+    });
+  }
+  if (session.flushTimer) clearInterval(session.flushTimer); // legacy — should be undefined after Task 2.5
+  session.udpSocket.close();
+  this.activeTranscriptionsMap.delete(producerId);
+  activeTranscriptions.dec();
+  logger.info(`Stopped transcription for producer ${producerId}`);
+}</code></pre>
+        <p>The async <code>realtime.close()</code> gives AssemblyAI a chance to flush a final partial transcript (if any) before the session terminates. Do not call <code>emitChunk</code> for a residual buffer flush — RTT handles it.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.7">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.7: Remove batch audio config; add streaming config</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="2.7" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration:</strong> <code>chunkDurationMs</code> was removed as planned. <code>endUtteranceSilenceMs</code> was <strong>NOT</strong> added — v3's API does not accept an <code>endUtteranceSilenceThreshold</code> knob in the same form. Shipped code adds <code>streamingSpeechModel: process.env['ASSEMBLYAI_SPEECH_MODEL'] || 'universal-streaming-english'</code> to <code>AUDIO_CONFIG</code> instead (see <code>audio-config.ts:17</code>). The env var <code>ASSEMBLYAI_END_UTTERANCE_SILENCE_MS</code> mandated by Task 4.3 was never shipped; <code>ASSEMBLYAI_SPEECH_MODEL</code> replaces it (see <code>.env.example:46</code>). AssemblyAI v3's silence segmentation happens server-side; the silence threshold is not exposed as a client-side config knob in the v3 wire format.</p>
+        </aside>
+        <data data-files="apps/audio-worker/src/audio-config.ts"></data>
+        <p>Remove <code>chunkDurationMs</code> from <code>AUDIO_CONFIG</code> at <code>audio-config.ts:17</code>. Add:</p>
+        <pre><code>endUtteranceSilenceMs: envInt('ASSEMBLYAI_END_UTTERANCE_SILENCE_MS', 700),</code></pre>
+        <p>The <code>OPUS_FRAME_SIZE</code>, <code>DOWNSAMPLE_FACTOR</code>, <code>BYTES_PER_INPUT_SAMPLE</code>, and <code>DOWNSAMPLE_STRIDE</code> constants stay — the downsample helper (Task 2.1) uses them. The <code>output.sampleRate</code>, <code>output.channels</code>, <code>output.bitDepth</code> constants stay — they describe the 16kHz mono 16-bit PCM that <code>sendAudio</code> expects.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Cleanup — Delete Dead Batch Test Code</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Delete test-assembly.ts</strong>
+        <data data-files="apps/audio-worker/src/test-assembly.ts"></data>
+        <p>Delete <code>apps/audio-worker/src/test-assembly.ts</code> — it's an ad-hoc CLI smoke script that calls <code>transcribeChunk</code> directly against a WAV file. The method no longer exists. If a one-off streaming smoke is needed it can be regenerated against the new <code>createRealtimeTranscriber</code> API; do not preserve the file.</p>
+      </div>
+    </li>
+
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Rewrite TranscriptionManager.test.ts for streaming</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="3.2" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration + user directive Q4 (drop T2):</strong> The mock class is <code>MockStreamingTranscriber</code> (not <code>MockRealtimeTranscriber</code>). Tests authored are T1, T3, T4, T5, T6 — five tests, not the six mandated by the plan. T2 ("N frames via <code>udpSocket.on('message')</code> → exactly N calls to <code>realtime.sendAudio</code>") was dropped because v3's ≥60ms buffering (see Task 2.3 amendment) means the 1:1 frame-to-sendAudio mapping the assertion would check is no longer architecturally true. Per user directive (Q4 of the Phase 6 audit synthesis), dropping T2 as architecturally incompatible is acceptable. Tests carry the <code>@low-signal: mocks WebSocket boundary</code> marker as planned.</p>
+        </aside>
+        <data data-files="apps/audio-worker/src/TranscriptionManager.test.ts"></data>
+        <p>Replace the existing batch-oriented tests with a <code>@low-signal: mocks WebSocket boundary</code> suite (per AGENTS.md low-signal marker mandate) using a <code>MockRealtimeTranscriber</code>:</p>
+        <pre><code>class MockRealtimeTranscriber {
+  private listeners: Record&lt;string, Function[]&gt; = {};
+  sentFrames = 0;
+  closed = false;
+
+  on(event: string, cb: Function) {
+    (this.listeners[event] ||= []).push(cb);
+  }
+  async connect() { this.emit('open', { sessionId: 'test-session' }); }
+  sendAudio(_data: Uint8Array) { this.sentFrames++; }
+  async close() { this.closed = true; this.emit('close', 1000, 'normal'); }
+  emit(event: string, ...args: unknown[]) {
+    (this.listeners[event] || []).forEach(cb =&gt; cb(...args));
+  }
+  // Test helper: simulate AssemblyAI emitting a final transcript
+  simulateFinal(text: string) {
+    this.emit('transcript.final', { text, confidence: 0.95 });
+  }
+  simulateError(message: string) {
+    this.emit('error', new Error(message));
+  }
+}</code></pre>
+        <p><strong>Tests to author:</strong></p>
+        <ul>
+          <li><strong>T1:</strong> <code>startTranscription</code> opens the realtime session, emits <code>open</code> event with <code>sessionId</code></li>
+          <li><strong>T2:</strong> Sending N audio frames via <code>udpSocket.on('message')</code> → exactly N calls to <code>realtime.sendAudio</code></li>
+          <li><strong>T3:</strong> When the mock realtime emits <code>transcript.final</code> with text, <code>publishUtterance</code> is invoked exactly once — verify via a <code>vi.fn()</code> spy on <code>redis.publish</code> and <code>redis.xadd</code>. Assert the published <code>TranscriptionUtterance</code> has <code>participantId</code> + <code>speaker</code> matching the session.</li>
+          <li><strong>T4:</strong> When <code>transcript.final</code> arrives with empty text, no Redis publish occurs (verifies the silent-transcript suppression that replaces the <code>maxAmp === 0</code> guard).</li>
+          <li><strong>T5:</strong> On <code>error</code> event, <code>handleRealtimeReconnect</code> is invoked — after 3 errors, <code>realtimeReconnectExhausted.inc()</code> fires and no further reconnect is attempted.</li>
+          <li><strong>T6:</strong> <code>stopTranscription</code> calls <code>realtime.close()</code> then <code>udpSocket.close()</code> and removes the session from the map.</li>
+        </ul>
+        <p>Use Vitest. Mock <code>ioredis</code> with <code>vi.mock('ioredis')</code> returning a stub <code>{ publish: vi.fn().mockResolvedValue(undefined), xadd: vi.fn().mockResolvedValue('mock-id') }</code>. Mock <code>@discordjs/opus</code>'s <code>OpusEncoder</code> to return a fixed-size PCM buffer from <code>decode()</code>. Mock <code>dgram.createSocket</code> to return a fake EventEmitter.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Documentation Updates</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Update SEAMS.md for the streaming transcription seam</strong>
+        <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
+        <p>Locate the Audio Worker → Backend Transcription seam row in <code>SEAMS.md</code>. The current contract description references the batch HTTP transcription path. Rewrite the contract description to document the streaming protocol: "Audio Worker opens a per-producer AssemblyAI <code>RealtimeTranscriber</code> WebSocket; PCM frames are sent via <code>sendAudio</code> as decoded; <code>transcript.final</code> events are published to Redis <code>transcription:utterance</code> channel and <code>xadd</code>'d to <code>lobby:{id}:stream</code>; the backend <code>TranscriptionService</code> subscribes to the Redis channel and broadcasts via <code>sseService.broadcastUtterance</code>. Partials are diagnostic only and not published."</p>
+        <p>Update the "Test" column to reference the new <code>TranscriptionManager.test.ts</code> suite. Mark the test tier as <code>@low-signal</code> (mocks WebSocket boundary) — the end-poem playbook remains the real-seam end-to-end validation since it exercises AssemblyAI's production WebSocket.</p>
+      </div>
+    </li>
+
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Update AGENTS.md Architecture section</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Update the <code>@caroline/audio-worker</code> row in the Architecture table ("Express API: AssemblyAI transcription via mediasoup RTP") to read "Express API: AssemblyAI Streaming RTT via mediasoup RTP — per-producer WebSocket, <code>transcript.final</code> → Redis publish". Update the <strong>D5</strong> reference if any (the deferral note in epic-overview is updated separately in Sprint 2).</p>
+      </div>
+    </li>
+
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Update .env.example for ASSEMBLYAI_END_UTTERANCE_SILENCE_MS</strong>
+        <aside data-doc-type="amendment" data-sprint="0" data-task="4.3" data-date="2026-06-30">
+          <p><strong>v2→v3 corrective migration:</strong> <code>ASSEMBLYAI_END_UTTERANCE_SILENCE_MS</code> was never shipped (v3 does not accept this knob — see Task 2.7 amendment). <code>CHUNK_DURATION_MS</code> was removed (no remaining references). <code>ASSEMBLYAI_SPEECH_MODEL=universal-streaming-english</code> is documented in <code>.env.example:46</code> instead (with a comment block noting the v3 streaming config). <code>ASSEMBLYAI_API_KEY</code> retained as planned.</p>
+        </aside>
+        <data data-files=".env.example"></data>
+        <p>Add <code>ASSEMBLYAI_END_UTTERANCE_SILENCE_MS=700</code> to <code>.env.example</code> with a comment: "End-utterance silence threshold for AssemblyAI RealtimeTranscriber; lower values segment more aggressively, higher values wait longer between utterances. Lowering to 500ms for the End-Poem stress test is acceptable; production default 700ms."</p>
+        <p>Do NOT remove <code>ASSEMBLYAI_API_KEY</code> — it's still required. Do NOT remove <code>CHUNK_DURATION_MS</code> if other code still references it — search the codebase first; if zero hits outside <code>audio-config.ts</code>, delete it.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Streaming SDK</td><td><code>assemblyai@4.32.1</code> — <code>RealtimeTranscriber</code> class (<code>node_modules/assemblyai/dist/types/realtime/index.d.ts</code>)</td></tr>
+      <tr><td>WebSocket lifecycle</td><td>One <code>RealtimeTranscriber</code> session per active producer; open on <code>startTranscription</code>, close on <code>stopTranscription</code> / <code>@close</code> / reconnect</td></tr>
+      <tr><td>Audio frame transport</td><td>Opus decoder (<code>@discordjs/opus</code>) per-frame → 48kHz→16kHz downsample → <code>realtime.sendAudio(Uint8Array)</code></td></tr>
+      <tr><td>Downstream pipeline</td><td>Unchanged — Redis <code>transcription:utterance</code> pubsub + <code>lobby:{id}:stream</code> XADD → backend <code>TranscriptionService</code> → SSE <code>broadcastUtterance</code></td></tr>
+      <tr><td>Tests</td><td>Vitest + <code>MockRealtimeTranscriber</code> — <code>@low-signal: mocks WebSocket boundary</code></td></tr>
+      <tr><td>Metrics</td><td>prom-client — <code>realtimeTranscriptionErrors</code>, <code>realtimeReconnectAttempts</code>, <code>realtimeReconnectExhausted</code> (existing <code>rtpPacketsReceived</code>, <code>decodingDuration</code>, <code>utteranceLatency</code> retained)</td></tr>
+      <tr><td>Doc toolchain</td><td><code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code>, <code>generate-index.mjs</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input checked type="checkbox"><span><code>grep -rn "transcribeChunk\|emitChunk\|flushTimer\|chunkDurationMs\|lastEmitTime\|_emptyBufferWarned\|test-assembly" apps/audio-worker/src/</code> returns zero hits (batch path fully removed) — <strong>verified 2026-06-30</strong></span><code>grep -rn "transcribeChunk\|emitChunk\|flushTimer\|chunkDurationMs\|lastEmitTime\|_emptyBufferWarned\|test-assembly" apps/audio-worker/src/</code></li>
+    <li><input checked type="checkbox"><span><code>apps/audio-worker/src/test-assembly.ts</code> deleted — <strong>verified 2026-06-30</strong></span><code>ls apps/audio-worker/src/test-assembly.ts 2&gt;&amp;1; echo "exit: $?"</code></li>
+    <li><input checked type="checkbox"><span><code>RealtimeTranscriber</code> opened on <code>startTranscription</code>, closed on <code>stopTranscription</code>, with reconnect-on-error backoff (1s, 2s, 5s, max 3) — <strong>verified 2026-06-30</strong> (v3 ships equivalent <code>StreamingTranscriber</code>; see amendment markers below)</span></li>
+    <li><input type="checkbox"><span>Per-frame <code>sendAudio(Uint8Array)</code> wired into <code>udpSocket.on('message')</code> after <code>decoder.decode</code> <em>[v2 prose: stale — v3 buffers ≥3 frames (~60ms) before sendAudio; left unchecked as audit trail of v2→v3 drift]</em></span></li>
+    <li><input type="checkbox"><span><code>transcript.final</code> → <code>publishUtterance</code> → Redis publish + xadd with deterministic <code>speaker: participantId</code> <em>[v2 prose: stale — v3 ships equivalent flow via <code>turn</code> with <code>end_of_turn=true</code>; left unchecked as audit trail of v2→v3 drift]</em></span></li>
+    <li><input checked type="checkbox"><span><code>transcript.partial</code> events are logged at debug level only — NOT published downstream — <strong>verified 2026-06-30</strong> (v3 ships equivalent behavior: <code>turn</code> events with <code>end_of_turn=false</code> logged at debug only)</span></li>
+    <li><input checked type="checkbox"><span>Empty-string <code>transcript.final</code> events are silently dropped (no Redis publish) — <strong>verified 2026-06-30</strong> (v3 ships equivalent: empty-string <code>turn</code> transcripts dropped at <code>TranscriptionManager.ts:264</code>)</span></li>
+    <li><input type="checkbox"><span><code>pnpm --filter @caroline/audio-worker test --run</code> passes — all 6 new streaming tests green, all old batch tests removed <em>[v2 prose: stale — v3 ships 5 tests (T2 dropped as architecturally incompatible with ≥60ms buffering; see retrospective); left unchecked as audit trail of v2→v3 drift]</em></span><code>pnpm --filter @caroline/audio-worker test --run</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm typecheck</code> zero errors — <strong>verified 2026-06-30</strong></span><code>pnpm typecheck</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm lint</code> zero errors — <strong>verified 2026-06-30</strong></span><code>pnpm lint</code></li>
+    <li><input checked type="checkbox"><span><code>pnpm test:ci</code> all green (no backend/web regressions — <code>TranscriptionUtterance</code> shape preserved) — <strong>verified 2026-06-30</strong></span><code>pnpm test:ci</code></li>
+    <li><input checked type="checkbox"><span>SEAMS.md audio-worker → backend seam row updated with streaming protocol description — <strong>verified 2026-06-30</strong> (SEAMS.md describes v3 wording correctly)</span></li>
+    <li><input checked type="checkbox"><span>AGENTS.md architecture table reflects "AssemblyAI Streaming RTT" for the audio-worker — <strong>verified 2026-06-30</strong> (amended to v3 wording during this audit)</span></li>
+    <li><input checked type="checkbox"><span><code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code> clean — <strong>verified 2026-06-30</strong> (validate-docs: 248 files valid, 0 violations; check-doc-drift: exit 0, no v1.5 drift entries)</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span>Deployed container stack: <code>docker compose up -d --build</code> succeeds; audio-worker logs show <code>Realtime transcriber session open</code> on first producer <em>[v2 prose: stale — v3 logs <code>StreamingTranscriber session open</code>; left unchecked as audit trail of v2→v3 drift, and because deployment verification was not part of this read-only audit]</em></span><code>docker compose up -d --build &amp;&amp; docker compose logs -f audio-worker 2&gt;&amp;1 | grep "Realtime transcriber"</code></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Streaming Transcription RTT (Batch Path Removal)</span>
+</nav>
+
+</article>
+
+</body>
+</html>

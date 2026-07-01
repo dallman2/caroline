@@ -42,8 +42,8 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
   const isLoading = !!loadingStatus && loadingStatus.status !== 'ready' && loadingStatus.status !== 'error';
 
   return (
-    <aside className="w-full h-full flex flex-col bg-bg-inset">
-      <header className="h-12 flex items-center justify-end px-4 border-b border-border bg-bg">
+    <aside className="w-full h-full flex flex-col bg-bg-inset/30">
+      <header className="h-12 flex items-center justify-end px-4 border-b border-border bg-bg/20">
         <button
           className={`text-[9px] px-2 py-1 border border-border bg-bg-inset text-text font-mono cursor-pointer rounded-xs ${mode === 'shared-mic' ? 'bg-accent text-white border-accent' : ''}`}
           onClick={onModeToggle}
@@ -109,7 +109,7 @@ export const TranscriptSidebar: React.FC<TranscriptSidebarProps> = ({
           </div>
         )}
         {isLoading && (
-          <div className="flex flex-col gap-3 mt-5 p-4 bg-bg border border-border rounded-sm">
+          <div className="flex flex-col gap-3 mt-5 p-4 bg-bg/30 border border-border rounded-sm">
             <div className="text-[11px] font-mono text-text text-center">{loadingStatus?.message}</div>
             {loadingStatus?.progress !== undefined && (
               <div className="w-full h-1 bg-bg-inset rounded-sm overflow-hidden">
