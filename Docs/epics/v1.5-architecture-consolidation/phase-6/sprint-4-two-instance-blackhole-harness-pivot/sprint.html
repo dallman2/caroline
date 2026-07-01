@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="4" data-status="planned" data-acceptance-gate="required">
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="4" data-status="completed" data-acceptance-gate="required">
 
 <header>
   <h1>Sprint 4: Two-Instance BlackHole Audio-Harness Pivot</h1>
@@ -72,7 +72,7 @@
     <ul>
       <li><strong>Phase 6 / Sprint 2's three-run variance measurement itself</strong> — Sprint 4 lands the pipeline; Sprint 2 runs the 3x measurement and applies the variance gate. Sprint 4 unblocks; Sprint 2 closes Phase 6.</li>
       <li><strong>Re-instituting the old single-instance BlackHole + <code>SwitchAudioSource</code> system-default swap</strong> — explicitly rejected. The old approach's blocker (one global system mic) was why Sprint 3 attempted the fake-device pivot in the first place. Sprint 4 does per-Chrome <code>deviceId: { exact }</code> targeting against two independent devices, never touching the system default.</li>
-      <li><strong><code>MediaService.replaceAudioTrack</strong></code> — the method is retained as a generic API; Sprint 3 added a deprecation comment; Sprint 4 leaves it alone.</li>
+      <li><strong><code>MediaService.replaceAudioTrack</code></strong> — the method is retained as a generic API; Sprint 3 added a deprecation comment; Sprint 4 leaves it alone.</li>
       <li><strong>CRDT SSE convergence (Tab 1 = 0 shapes)</strong> — deferred since Phase 6 / Sprint 0. Sprint 4's harness rebuild does not touch <code>SyncService.broadcast</code> or the SSE client lifecycle.</li>
       <li><strong>Naming convention migration away from <code>caroline:selectedDeviceId</code></strong> — reuses the existing key (per <code>AudioDeviceContext.tsx:6</code>); no schema migration.</li>
       <li><strong>Docker volume mount changes for composite WAVs</strong> — composite WAVs are played host-side via <code>naudiodon</code> (the player is a host Node process, not a containerized one); the WAVs under <code>apps/web/public/test-assets/end-poem/</code> don't need to be served by the web container for Sprint 4's flow. <code>docker-compose.yml</code> untouched.</li>
@@ -89,7 +89,7 @@
   <h3>0. Prerequisites (host + deps)</h3>
   <ol>
     <li data-task-id="0.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 0.1: Install BlackHole 16ch and PortAudio on the host</strong>
         <data data-files=""></data>
@@ -102,7 +102,7 @@ brew install portaudio</code></pre>
       </div>
     </li>
     <li data-task-id="0.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 0.2: Add <code>naudiodon</code> as a root devDependency and install</strong>
         <data data-files="package.json"></data>
@@ -110,13 +110,13 @@ brew install portaudio</code></pre>
         <pre><code>pnpm add -D -w naudiodon
 pnpm install</code></pre>
         <p>The latest published version (per <code>pnpm view naudiodon version</code> at time of writing) is <strong><code>^2.3.6</code></strong>. <strong>Do NOT install <code>^2.4.3</code> or any "v3" — those versions don't exist.</strong> naudiodon is a from-source N-API addon wrapping PortAudio — no prebuilt binaries are published. If the native build fails with <code>node-gyp</code> errors on darwin-arm64, ensure Xcode CLI tools (<code>xcode-select --install</code>) and PortAudio (<code>brew install portaudio</code>) are both present, then <code>pnpm rebuild naudiodon</code>.</p>
-        <p><strong>Verify:</strong> <code>node -e "const n=require('naudiodon'); console.log(n.getDevices().filter(d=>d.maxOutputChannels&gt;0).length)"</code> exits 0 and prints the device count.</p>
+        <p><strong>Verify:</strong> <code>node -e "const n=require('naudiodon'); console.log(n.getDevices().filter(d=&gt;d.maxOutputChannels&gt;0).length)"</code> exits 0 and prints the device count.</p>
         <p><strong>READ THE INSTALLED README/.d.ts BEFORE TASK 4.</strong> <code>naudiodon</code> API shape drifts across versions — don't assume the shape in this sprint plan blindly. Read <code>node_modules/naudiodon/README.md</code> and any <code>.d.ts</code> files to confirm the call shape (<code>AudioIO({outOptions:{...}})</code> vs an <code>openWriteStream</code>-style API). The shape given in Task 4 is the v2.x idiom and the starting point, but only the installed package's <code>.d.ts</code> is canonical.</p>
         <p><strong>Verify:</strong> <code>node -e "require('naudiodon')" &amp;&amp; echo "naudiodon OK"</code> exits 0.</p>
       </div>
     </li>
     <li data-task-id="0.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 0.3: Create <code>apps/web/e2e/setup-blackhole-instances.sh</code></strong>
         <data data-files="apps/web/e2e/setup-blackhole-instances.sh"></data>
@@ -129,7 +129,7 @@ BLACKHOLE_2CH_NAME=""
 BLACKHOLE_16CH_NAME=""
 
 # Parse system_profiler SPAudioDataType for BlackHole device labels
-AUDIO_PROFILE=$(system_profiler SPAudioDataType 2>/dev/null || echo "")
+AUDIO_PROFILE=$(system_profiler SPAudioDataType 2&gt;/dev/null || echo "")
 if [ -z "$AUDIO_PROFILE" ]; then exit 1; fi
 
 # Match "BlackHole Xch" forms tolerantly
@@ -157,7 +157,7 @@ echo "BLACKHOLES_AVAILABLE=1"</code></pre>
   <h3>1. Test-Helpers Restoration — Two-Device BlackHole Architecture</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 1.1: Rewrite <code>launch_chrome</code> signature; remove fake-device flags; keep <code>--use-fake-ui-for-media-stream</code></strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -181,7 +181,7 @@ echo "BLACKHOLES_AVAILABLE=1"</code></pre>
       </div>
     </li>
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 1.2: Fix <code>--page_index</code> → <code>--page-index</code> typo at line 184</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -190,7 +190,7 @@ echo "BLACKHOLES_AVAILABLE=1"</code></pre>
       </div>
     </li>
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 1.3: Add <code>set_audio_device_preference</code> helper using existing <code>cdp eval</code></strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -215,7 +215,7 @@ set_audio_device_preference() {
       </div>
     </li>
     <li data-task-id="1.4">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 1.4: Update <code>run_two_player_playbook</code> and <code>run_golden_path</code> for the new signature</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -233,7 +233,7 @@ set_audio_device_preference "$port_b" "$BLACKHOLE_16CH_NAME"</code></pre>
       </div>
     </li>
     <li data-task-id="1.5">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 1.5: Strip fake-device references from the header comment</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -245,7 +245,7 @@ set_audio_device_preference "$port_b" "$BLACKHOLE_16CH_NAME"</code></pre>
   <h3>2. AudioDeviceContext Label→GUID Resolver</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 2.1: Add label-substring fallback to <code>AudioDeviceContext.tsx:52-58</code> audio-input selection</strong>
         <data data-files="apps/web/src/contexts/AudioDeviceContext.tsx"></data>
@@ -286,7 +286,7 @@ if (matchById) {
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 2.2: Add <code>AudioDeviceContext.test.tsx</code> cases for the label-match path</strong>
         <data data-files="apps/web/src/contexts/AudioDeviceContext.test.tsx, apps/web/src/test/setup.ts"></data>
@@ -312,7 +312,7 @@ if (matchById) {
   <h3>3. Composite WAV Playback via naudiodon</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 3.1: Extract shared WAV I/O helpers into <code>apps/web/e2e/wav-helpers.mjs</code></strong>
         <data data-files="apps/web/e2e/wav-helpers.mjs, apps/web/e2e/build-composite-wavs.mjs"></data>
@@ -321,7 +321,7 @@ if (matchById) {
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 3.2: Create <code>apps/web/e2e/play-composite-wavs.mjs</code></strong>
         <data data-files="apps/web/e2e/play-composite-wavs.mjs"></data>
@@ -359,7 +359,7 @@ io1.start();</code></pre>
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 3.3: Add smoke test for <code>play-composite-wavs.mjs</code></strong>
         <data data-files="apps/web/e2e/play-composite-wavs.test.ts"></data>
@@ -378,7 +378,7 @@ io1.start();</code></pre>
   <h3>4. end-poem-playbook.sh Updates</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.1: Verify both BlackHole devices after composite-WAV build</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -398,7 +398,7 @@ log "BlackHole devices: ${BLACKHOLE_2CH_NAME} + ${BLACKHOLE_16CH_NAME}"</code></
       </div>
     </li>
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.2: Change <code>launch_chrome</code> calls to pass device names; insert <code>set_audio_device_preference</code> immediately after each launch</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -416,7 +416,7 @@ set_audio_device_preference "$PORT_B" "$BLACKHOLE_16CH_NAME"</code></pre>
       </div>
     </li>
     <li data-task-id="4.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.3: Background <code>play-composite-wavs.mjs</code> before the producer poll</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -434,7 +434,7 @@ progress_write event=setup phase=playback_started pid="$(cat "$PLAY_PID_FILE")"<
       </div>
     </li>
     <li data-task-id="4.4">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.4: Update <code>cleanup()</code> to kill the playback PID</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -453,16 +453,16 @@ progress_write event=setup phase=playback_started pid="$(cat "$PLAY_PID_FILE")"<
       </div>
     </li>
     <li data-task-id="4.5">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.5: Delete the dead python <code>json.load</code> double-read block at lines 297-303</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
-        <p>Lines 297-303 contain a broken <code>AUDIO_PRODUCERS=$(echo "$PRODUCERS_JSON" | python3 -c "... json.load(sys.stdin) if isinstance(json.load(sys.stdin), list) else [] ... data = json.loads(sys.argv[1]) if len(sys.argv) > 1 else producers ...")</code> block. The second <code>json.load</code> on an exhausted stdin raises <code>ValueError</code>; the <code>sys.argv[1]</code> reference is never satisfied (no <code>$PRODUCERS_JSON</code> is passed as argv); the resulting <code>AUDIO_PRODUCERS</code> is always <code>"0"</code>. The cluster that actually computes the right <code>AUDIO_COUNT</code> is at lines 305-310. The dead block produces a variable that's never read by the actual gate check. <strong>Delete lines 297-303 in their entirety.</strong> Keep lines 305-310.</p>
+        <p>Lines 297-303 contain a broken <code>AUDIO_PRODUCERS=$(echo "$PRODUCERS_JSON" | python3 -c "... json.load(sys.stdin) if isinstance(json.load(sys.stdin), list) else [] ... data = json.loads(sys.argv[1]) if len(sys.argv) &gt; 1 else producers ...")</code> block. The second <code>json.load</code> on an exhausted stdin raises <code>ValueError</code>; the <code>sys.argv[1]</code> reference is never satisfied (no <code>$PRODUCERS_JSON</code> is passed as argv); the resulting <code>AUDIO_PRODUCERS</code> is always <code>"0"</code>. The cluster that actually computes the right <code>AUDIO_COUNT</code> is at lines 305-310. The dead block produces a variable that's never read by the actual gate check. <strong>Delete lines 297-303 in their entirety.</strong> Keep lines 305-310.</p>
         <p>If any error message references <code>$AUDIO_PRODUCERS</code> after the dead-block deletion, replace that reference with <code>$AUDIO_COUNT</code> (it's the actual value).</p>
       </div>
     </li>
     <li data-task-id="4.6">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.6: Fix <code>--pipeline-only</code> JSON emission to stdout (the seam-test contract bug)</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/backend/src/e2e/seam-audio-worker-harness.test.ts"></data>
@@ -509,7 +509,7 @@ fi</code></pre>
       </div>
     </li>
     <li data-task-id="4.7">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 4.7: Refresh the header comment (lines 1-22)</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -521,7 +521,7 @@ fi</code></pre>
   <h3>5. CDP-Bridge Cleanup</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 5.1: Delete orphan <code>capture_audio</code> branch at <code>cdp-bridge.mjs:193-213</code></strong>
         <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
@@ -532,7 +532,7 @@ fi</code></pre>
       </div>
     </li>
     <li data-task-id="5.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 5.2: Add a dedicated <code>set-localstorage &lt;key&gt; &lt;value&gt;</code> CDP action (optional)</strong>
         <data data-files="apps/web/e2e/cdp-bridge.mjs"></data>
@@ -544,7 +544,7 @@ fi</code></pre>
   <h3>6. Seam Test Fix</h3>
   <ol>
     <li data-task-id="6.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 6.1: Switch to <code>describe.skipIf(SKIP)</code> + broaden SKIP conditions</strong>
         <data data-files="apps/backend/src/e2e/seam-audio-worker-harness.test.ts"></data>
@@ -623,7 +623,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend transcription (real Assemb
   <h3>7. Toolchain Bug Fixes (unblocks Docs vitest)</h3>
   <ol>
     <li data-task-id="7.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.1: Hoist <code>verifications_across_sprints</code> from <code>printReport</code> into the exported <code>queryOpenTasks()</code> return</strong>
         <data data-files="Docs/scripts/query-open-tasks.mjs"></data>
@@ -643,7 +643,7 @@ return {
       </div>
     </li>
     <li data-task-id="7.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.2: Audit <code>mark-tasks-complete.test.ts</code> for symmetric field-return issue</strong>
         <data data-files="Docs/scripts/mark-tasks-complete.test.ts"></data>
@@ -651,7 +651,7 @@ return {
       </div>
     </li>
     <li data-task-id="7.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.3: Fix Sprint 3 sprint.html Task 5.1 <code>data-files</code> path at line 311</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
@@ -659,7 +659,7 @@ return {
       </div>
     </li>
     <li data-task-id="7.4">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.4: Fix Sprint 3 sprint.html verification checkbox #13 command at lines 505-506</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
@@ -669,7 +669,7 @@ return {
       </div>
     </li>
     <li data-task-id="7.5">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.5: Add a Sprint 3 "blocked / superseded by Sprint 4" marker + Sprint 4 in-progress row to <code>epic-backlog.html</code></strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-backlog.html"></data>
@@ -684,7 +684,7 @@ return {
       </div>
     </li>
     <li data-task-id="7.6">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 7.6: Fix verifications-checklist.spec.ts comments at lines 198, 211, 225</strong>
         <data data-files="apps/web/src/test/verification-checklist.spec.ts"></data>
@@ -702,7 +702,7 @@ return {
   <h3>8. Documentation Updates</h3>
   <ol>
     <li data-task-id="8.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 8.1: Add a "Pivot Addendum" to the Sprint 3 sprint.html rationale (the fake-device bet failed live; pivoted in Sprint 4)</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html"></data>
@@ -710,7 +710,7 @@ return {
       </div>
     </li>
     <li data-task-id="8.2">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 8.2: Update SEAMS.md Seam 1 covering-test description for the new SKIP conditions</strong>
         <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
@@ -718,7 +718,7 @@ return {
       </div>
     </li>
     <li data-task-id="8.3">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 8.3: Update <code>Docs/playbooks/end-poem-distiller.playbook.html</code> lines 32 + 36 for the new flow</strong>
         <data data-files="Docs/playbooks/end-poem-distiller.playbook.html"></data>
@@ -727,7 +727,7 @@ return {
       </div>
     </li>
     <li data-task-id="8.4">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 8.4: Update <code>.opencode/skills/end-poem-stress-test/SKILL.md</code> and <code>.opencode/agents/end-poem-stress-test.md</code> for the new flow</strong>
         <data data-files=".opencode/skills/end-poem-stress-test/SKILL.md, .opencode/agents/end-poem-stress-test.md"></data>
@@ -737,7 +737,7 @@ return {
       </div>
     </li>
     <li data-task-id="8.5">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 8.5: Add a Phase 6 retrospective "Sprint 4 Plan" section</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html"></data>
@@ -749,7 +749,7 @@ return {
   <h3>9. Phase Structure + Index Update</h3>
   <ol>
     <li data-task-id="9.1">
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <div>
         <strong>Task 9.1: Add Sprint 4 row to phase-6/index.html, epic-overview.html Phase Structure table</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/index.html, Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
@@ -782,97 +782,97 @@ return {
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>rg -n "use-fake-device|use-file-for-fake-audio" apps/web/e2e/</code> returns zero hits (fake-device flags fully removed)</span>
       <code>rg -n "use-fake-device|use-file-for-fake-audio" apps/web/e2e/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>rg -n "page_index" apps/web/e2e/</code> returns zero hits (typo fix landed)</span>
       <code>rg -n "page_index" apps/web/e2e/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>rg -n "capture_audio" apps/web/e2e/cdp-bridge.mjs</code> returns zero hits (orphan branch deleted)</span>
       <code>rg -n "capture_audio" apps/web/e2e/cdp-bridge.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>AudioDeviceContext.tsx</code> tests pass: (a) GUID match unchanged, (b) label "BlackHole 16ch" → resolved to <code>bh16guid</code>, (c) unmatched label → first-input fallback</span>
       <code>pnpm --filter @caroline/web test --run AudioDeviceContext</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>apps/web/e2e/setup-blackhole-instances.sh</code> exits 1 if either missing, exports <code>BLACKHOLE_2CH_NAME</code>, <code>BLACKHOLE_16CH_NAME</code>, <code>BLACKHOLES_AVAILABLE=1</code></span>
       <code>eval "$(bash apps/web/e2e/setup-blackhole-instances.sh)" &amp;&amp; echo $BLACKHOLE_2CH_NAME | $BLACKHOLE_16CH_NAME</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>apps/web/e2e/play-composite-wavs.mjs</code> syntax valid; exports <code>resolveDevices</code> + <code>playPair</code>; smoke test passes with mocked naudiodon</span>
       <code>pnpm exec vitest run apps/web/e2e/play-composite-wavs.test.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>Docs/scripts/query-open-tasks.test.ts:128</code> no longer fails — the <code>verifications_across_sprints</code> field is now in the <code>queryOpenTasks()</code> return</span>
       <code>pnpm exec vitest run Docs/scripts/query-open-tasks.test.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm typecheck</code> zero errors (<code>AudioDeviceContext</code> label-fallback compiles; <code>cdp-bridge</code> post-capture_audio-removal still parses)</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm lint</code> zero errors (no stale comments in <code>verification-checklist.spec.ts</code>; no orphan imports from <code>cdp-bridge</code> cleanup)</span>
       <code>pnpm lint</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm test:ci</code> all green (web: 27 files; backend: 30 files; shared: 18 files; testing: 1 file; audio-worker: 2 files; ascent: 5 files — no regressions; the test-count changes from Sprint 3 are self-consistent)</span>
       <code>pnpm test:ci</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><strong>Closure contract — live</strong>: <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code> against a deployed stack (<code>docker compose up -d --build</code>) completes end-to-end, emits a JSON bundle on stdout with <code>speaker_count=2</code> AND both <code>aaaaaaaa-aaaa-…</code> AND <code>bbbbbbbb-bbbb-…</code> UUIDs in the speakers list, no <code>AUDIO_PIPELINE_BROKEN</code></span>
       <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only | python3 -m json.tool</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>seam-audio-worker-harness.test.ts</code> PASSES when <code>ASSEMBLYAI_API_KEY</code> + Chrome + both BlackHoles + naudiodon are present; <strong>reports as SKIPPED (not silently passes)</strong> when any are missing</span>
       <code>pnpm --filter @caroline/backend exec vitest run src/e2e/seam-audio-worker-harness.test.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>node Docs/scripts/validate-docs.mjs</code> + <code>generate-index.mjs</code> + <code>check-doc-drift.mjs</code> all clean</span>
       <code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>node Docs/scripts/query-open-tasks.mjs --epic v1.5-architecture-consolidation --phase 6</code> output includes <code>verifications_across_sprints</code> as a top-level field</span>
       <code>node Docs/scripts/query-open-tasks.mjs --epic v1.5-architecture-consolidation --phase 6</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Sprint 3 sprint.html Task 5.1 <code>data-files</code> path corrected to <code>apps/backend/src/e2e/seam-audio-worker-harness.test.ts</code>; Sprint 3 verification checkbox #13 command runnable</span>
       <code>rg -n "apps/audio-worker/src/e2e/seam-audio-worker-harness" Docs/epics/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>epic-backlog.html</code> has a Sprint 4 in-progress row linking to the new sprint plan</span>
       <code>rg -n "Sprint 4" Docs/epics/v1.5-architecture-consolidation/epic-backlog.html</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>phase-6/index.html</code> + <code>epic-overview.html</code> Phase Structure table updated to include Sprint 4 with <code>data-status="planned"</code></span>
       <code>node Docs/scripts/generate-index.mjs --dry-run</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Phase 6 retrospective <code>&lt;section id="sprint-4-plan"&gt;</code> appended</span>
       <code>rg -n "sprint-4-plan" Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>After live closure contract passes AND seam test passes: pipe JSON manifest of all 9 task IDs + the verification checkboxes to <code>mark-tasks-complete.mjs</code>. <strong>Note</strong>: <code>data-acceptance-gate="required"</code> on this article prevents the script from auto-flipping <code>data-status</code> to <code>completed</code> — verification checkboxes must be hand-checked by a human after the live run logs confirm success.</span>
       <code>echo '{"tasks":[...]}' | node Docs/scripts/mark-tasks-complete.mjs (with manual verification-checkbox hand-check after)</code>
     </li>

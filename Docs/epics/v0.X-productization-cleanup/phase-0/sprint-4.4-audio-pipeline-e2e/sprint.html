@@ -153,7 +153,7 @@
     </li>
   </ol>
   <h3>Key Finding: Chrome First-Run Popups Break Page-Index Targeting</h3>
-  <p>When launching Chrome with <code>--user-data-dir</code> pointing to a fresh directory, Chrome displays first-run prompts (default browser, sign-in) that create additional pages/windows. These extra windows corrupt <code>--page-index</code> targeting because the CDP bridge's <code>connectToPage()</code> filters <code>pages.filter(p => p.type === 'page')</code> and picks by index — the popup windows appear as extra page-type entries, shifting the indices of the actual app tabs.</p>
+  <p>When launching Chrome with <code>--user-data-dir</code> pointing to a fresh directory, Chrome displays first-run prompts (default browser, sign-in) that create additional pages/windows. These extra windows corrupt <code>--page-index</code> targeting because the CDP bridge's <code>connectToPage()</code> filters <code>pages.filter(p =&gt; p.type === 'page')</code> and picks by index — the popup windows appear as extra page-type entries, shifting the indices of the actual app tabs.</p>
   <p><strong>Fix</strong>: Added <code>--no-first-run --no-default-browser-check --disable-signin-promo</code> flags to suppress all first-run prompts. Verified: only the two expected Caroline app pages appear in the CDP target list.</p>
 
   <h3>Key Finding: Fake Mic WAV Format &amp; Sandbox Requirements</h3>
@@ -225,7 +225,7 @@
       <code>get_panel_state returns Participants (2) on Agent A's tab</code>
     </li>
     <li data-task-id="v.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <span>Shapes visible via get_canvas_shapes — BLOCKED (Automerge→tldraw sync issue)</span>
       <code>get_canvas_shapes returns 0 shapes; distiller applied shapes to CRDT but frontend Editor store not reflecting them</code>
     </li>

@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.6" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v0.X-productization-cleanup" data-phase="0" data-sprint="7.6" data-status="completed">
 
 <header>
   <h1>Sprint 7.6: CRDT Automerge Sync Fix</h1>
@@ -172,16 +172,16 @@ this.activeDocs.set(lobbyId, merged);</code></pre>
       </div>
     </li>
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Rebuild and redeploy distiller with fixes</strong>
         <data data-files="apps/distiller/src/llm.ts,apps/distiller/src/context.ts,apps/backend/src/services/sync.service.ts"></data>
         <p>Build distiller and restart all services (pnpm dev). Verify backend starts cleanly with no SSE/sync errors. Check distiller logs for DeepSeek API calls.</p>
-        <code>pnpm --filter @caroline/distiller build && pnpm dev</code>
+        <code>pnpm --filter @caroline/distiller build &amp;&amp; pnpm dev</code>
       </div>
     </li>
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Rerun End Poem stress test (short mode)</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh,apps/web/e2e/end-poem-verification.mjs"></data>
@@ -193,7 +193,7 @@ this.activeDocs.set(lobbyId, merged);</code></pre>
           <li>Rubric score ≥ 9/12 (maintaining V4-Flash quality gains)</li>
           <li>Arrows, frames, and update_shape calls visible on canvas (not just in backend)</li>
         </ul>
-        <code>bash apps/web/e2e/end-poem-playbook.sh && node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
+        <code>bash apps/web/e2e/end-poem-playbook.sh &amp;&amp; node apps/web/e2e/end-poem-verification.mjs --file /tmp/end-poem-result.json</code>
       </div>
     </li>
   </ol>

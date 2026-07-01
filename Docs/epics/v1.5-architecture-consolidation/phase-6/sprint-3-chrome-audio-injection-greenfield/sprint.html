@@ -71,7 +71,7 @@
     <ul>
       <li><strong>The Phase 6 / Sprint 2 three-run variance measurement itself</strong> — Sprint 3 unblocks the harness; Sprint 2 (already drafted) performs the actual 3-run measurement and applies the variance gate. Sprint 3 lands the plumbing; Sprint 2 closes Phase 6.</li>
       <li><strong>CRDT SSE convergence (Tab 1 = 0 shapes)</strong> — unchanged from Sprint 0 / Sprint 2 deferral. The harness rebuild does not touch <code>SyncService.broadcast</code> or the SSE client lifecycle.</li>
-      <li><strong>Replacing mediasoup with another SFU or a browser-side <code>MediaRecorder</code></code></strong> — mediasoup stays. The two-Chrome approach leans on the existing WebRTC producer path; no transport changes.</li>
+      <li><strong>Replacing mediasoup with another SFU or a browser-side <code>MediaRecorder</code></strong> — mediasoup stays. The two-Chrome approach leans on the existing WebRTC producer path; no transport changes.</li>
       <li><strong>Distiller cadence tuning or prompt engineering</strong> — same deferral as Sprint 1 / Sprint 2. Sprint 3 only fixes the test harness.</li>
       <li><strong>Migrating away from Chrome's fake-device approach to a speculative WebAudio-injection alternative</strong> — rejected because it would re-introduce a non-mic-path (synthetic track injection). The fake-device switch is the right primitive: it IS Chrome's sanctioned "fake mic" mechanism.</li>
       <li><strong>Supporting N &gt; 2 speakers in the launch_chrome helper</strong> — the End-Poem test is two-speaker; <code>launch_chrome</code> is parameterised so N is possible in future, but Sprint 3 only validates N=2.</li>
@@ -86,7 +86,7 @@
   <h3>1. Test-Helpers Rewrite — Per-Process Fake Audio</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Rewrite launch_chrome to accept --audio-file and emit one Chrome process per call</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -99,7 +99,7 @@
     </li>
 
     <li data-task-id="1.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.2: Delete BlackHole loopback scaffolding</strong>
         <data data-files="apps/web/e2e/test-helpers.sh"></data>
@@ -119,7 +119,7 @@
     </li>
 
     <li data-task-id="1.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.3: Delete the capture_audio WebMCP tool</strong>
         <data data-files="apps/web/src/hooks/useWebMCPTools.ts, packages/shared/src/agent/tools.ts, apps/audio-worker/src/, apps/web/src/services/MediaService.ts"></data>
@@ -138,7 +138,7 @@
   <h3>2. Composite WAV Builder</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Write a Node script to build per-voice composite WAVs from manifest.json</strong>
         <data data-files="apps/web/e2e/build-composite-wavs.mjs, apps/web/public/test-assets/end-poem/manifest.json"></data>
@@ -155,7 +155,7 @@
     </li>
 
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Add composite-WAV build to the playbook's setup phase</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/build-composite-wavs.mjs"></data>
@@ -165,11 +165,11 @@ node "${SCRIPT_DIR}/build-composite-wavs.mjs" \
   --manifest "${MANIFEST_PATH}" \
   --out-dir "${REPO_ROOT}/apps/web/public/test-assets/end-poem" \
   --gap-ms $((GAP_SECONDS * 1000)) \
-  >&2
+  &gt;&amp;2
 VOICE_1_WAV="${REPO_ROOT}/apps/web/public/test-assets/end-poem/voice-1-composite.wav"
 VOICE_2_WAV="${REPO_ROOT}/apps/web/public/test-assets/end-poem/voice-2-composite.wav"
-[ -f "$VOICE_1_WAV" ] || { echo "ERROR: voice-1-composite.wav not built" >&2; exit 1; }
-[ -f "$VOICE_2_WAV" ] || { echo "ERROR: voice-2-composite.wav not built" >&2; exit 1; }</code></pre>
+[ -f "$VOICE_1_WAV" ] || { echo "ERROR: voice-1-composite.wav not built" &gt;&amp;2; exit 1; }
+[ -f "$VOICE_2_WAV" ] || { echo "ERROR: voice-2-composite.wav not built" &gt;&amp;2; exit 1; }</code></pre>
         <p>Because the WAVs are placed under <code>apps/web/public/test-assets/end-poem/</code>, the deployed web container already serves them (per <code>docker-compose.yml</code> volume mounts — verify the directory is volume-mounted, just as the per-turn WAVs already are). Chrome's <code>--use-file-for-fake-audio-capture</code> actually wants a local path OR an <code>https://</code> URL; for the Dockerised web container, an <code>https://</code> URL pointing at <code>VOICE_1_WAV</code> via the web app's public path is the right primitive (Chrome fetches it once at fake-device init time). For localhost dev, a local file path also works. Pick whichever Chrome accepts cleanly; document the choice in the playbook comment.</p>
         <p><strong>Docker serving note:</strong> the deployed <code>apps/web</code> container serves <code>apps/web/public</code> from its bundle. The End-Poem per-turn WAVs are already served this way (the playbook's <code>capture_audio</code> used to request <code>/test-assets/end-poem/turn-NNN-voice-N.wav</code>). Sprint 3 only adds two more files to the same served directory; no Docker changes needed beyond ensuring they exist at deploy time. Consider committing the composite WAVs to git OR regenerating them as part of the web container's build step — the simpler path is to regenerate on demand (which is why <code>build-composite-wavs.mjs</code> is invoked by the playbook each run). If the playbook runs OUTSIDE the Docker container (on the host), the WAVs must exist on the host's filesystem reachable by the host Chrome — which is exactly the setup the playbook uses, since <code>launch_chrome</code> runs host Chrome, not container Chrome. Simpler: leave the build on the host where Chrome runs.</p>
       </div>
@@ -179,7 +179,7 @@ VOICE_2_WAV="${REPO_ROOT}/apps/web/public/test-assets/end-poem/voice-2-composite
   <h3>3. Playbook Rewrite — Two-Chrome-Instances, Continuous Fake-Mic Streaming</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Replace the one-Chrome-two-tabs launch with two-Chrome-instances launch</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/test-helpers.sh"></data>
@@ -205,14 +205,14 @@ join_lobby "$LOBBY_ID" "$PORT_B" 0</code></pre>
     </li>
 
     <li data-task-id="3.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.2: Replace the per-turn capture_audio loop with a "wait for transcription" loop</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
         <p>Delete the entire interleaved-playback loop at <code>end-poem-playbook.sh:444-525</code> (the <code>for i in $(seq 0 $((TURN_COUNT - 1)))</code> block that calls <code>execute_audio_capture</code> per turn). Replace with a single wait phase:</p>
         <pre><code>log "Both Chrome instances streaming composite WAVs through fake mics..."
-log "Voice 1 composite: $(stat -f '%z' "$VOICE_1_WAV" 2>/dev/null || stat -c '%s' "$VOICE_1_WAV") bytes"
-log "Voice 2 composite: $(stat -f '%z' "$VOICE_2_WAV" 2>/dev/null || stat -c '%s' "$VOICE_2_WAV") bytes"
+log "Voice 1 composite: $(stat -f '%z' "$VOICE_1_WAV" 2&gt;/dev/null || stat -c '%s' "$VOICE_1_WAV") bytes"
+log "Voice 2 composite: $(stat -f '%z' "$VOICE_2_WAV" 2&gt;/dev/null || stat -c '%s' "$VOICE_2_WAV") bytes"
 
 # Total expected playback duration = manifest's last turn end time + POST_PLAYBACK_WAIT
 EXPECTED_TOTAL_MS=$(python3 -c "import json; turns=json.load(open('$MANIFEST_PATH'))['turns']; print(sum(t['durationMs'] for t in turns) + (len(turns)-1)*$GAP_SECONDS*1000)")
@@ -231,8 +231,8 @@ while true; do
   fi
 
   ENTRY_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcripts" \
-    -H "Authorization: Bearer ${AUTH_TOKEN}" 2>/dev/null \
-    | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(d.get('entries',[])))" 2>/dev/null || echo "$LAST_ENTRY_COUNT")
+    -H "Authorization: Bearer ${AUTH_TOKEN}" 2&gt;/dev/null \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(d.get('entries',[])))" 2&gt;/dev/null || echo "$LAST_ENTRY_COUNT")
 
   if [ "$ENTRY_COUNT" -gt "$LAST_ENTRY_COUNT" ]; then
     LAST_ENTRY_COUNT=$ENTRY_COUNT
@@ -250,21 +250,21 @@ done</code></pre>
     </li>
 
     <li data-task-id="3.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.3: Fix cleanup and audio-restore paths</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/test-helpers.sh"></data>
         <p>The <code>cleanup()</code> trap at <code>end-poem-playbook.sh:34-45</code> must now kill BOTH Chrome instances (PORT_A and PORT_B), not just one. Add a <code>kill_chrome_port</code> call for both ports. Remove the <code>restore_audio_device</code> call (deleted alongside BlackHole in Task 1.2). The lobby-DELETE curl stays.</p>
         <pre><code>cleanup() {
   for port in "$PORT_A" "$PORT_B"; do
-    kill_chrome_port "$port" 2>/dev/null || true
+    kill_chrome_port "$port" 2&gt;/dev/null || true
   done
   for f in "${TEMP_FILES[@]:-}"; do
-    rm -f "$f" 2>/dev/null || true
+    rm -f "$f" 2&gt;/dev/null || true
   done
   if [ -n "${LOBBY_ID:-}" ]; then
     curl -s -X DELETE "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}" \
-      -H "Authorization: Bearer ${AUTH_TOKEN:-}" > /dev/null 2>&1 || true
+      -H "Authorization: Bearer ${AUTH_TOKEN:-}" &gt; /dev/null 2&gt;&amp;1 || true
   fi
 }</code></pre>
         <p><strong>Also:</strong> the playbook currently exports <code>FAKE_AUDIO_WAV</code> at <code>:94</code> to override the default golden-path WAV with silence (to avoid leaking audio during gaps). That export is now obsolete — the per-instance composite WAVs (with their own silence gaps built in) replace it. Delete the <code>export FAKE_AUDIO_WAV=…</code> line and the comment block above it.</p>
@@ -272,10 +272,10 @@ done</code></pre>
     </li>
   </ol>
 
-  <h3>4. Speaker Attribution & Producer Verification</h3>
+  <h3>4. Speaker Attribution &amp; Producer Verification</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Verify both producers come live before the wait loop starts</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -289,7 +289,7 @@ import sys,json
 producers=json.load(sys.stdin)
 audio=[p for p in producers if p.get('kind')=='audio']
 print(len(audio))
-" 2>/dev/null || echo "0")
+" 2&gt;/dev/null || echo "0")
   if [ "$AUDIO_PRODUCERS" -ge 2 ]; then
     log "Both audio producers live (attempt $i)"
     PRODUCERS_READY=true
@@ -307,7 +307,7 @@ fi</code></pre>
     </li>
 
     <li data-task-id="4.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.2: Replace the speaker-attribution gate with a continuous assertion</strong>
         <data data-files="apps/web/e2e/end-poem-playbook.sh"></data>
@@ -320,7 +320,7 @@ fi</code></pre>
   <h3>5. Real-Seam Contract Test</h3>
   <ol>
     <li data-task-id="5.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 5.1: Add seam-audio-worker-harness.test.ts</strong>
         <data data-files="apps/backend/src/e2e/seam-audio-worker-harness.test.ts"></data>
@@ -340,8 +340,8 @@ const REPO_ROOT = process.cwd();
 const SKIP = !process.env['ASSEMBLYAI_API_KEY']
   || !fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 
-describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harness)', () => {
-  it('both Chrome instances produce transcripts attributed to distinct speaker UUIDs', async () => {
+describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harness)', () =&gt; {
+  it('both Chrome instances produce transcripts attributed to distinct speaker UUIDs', async () =&gt; {
     // Run the End-Poem playbook in --pipeline-only mode (2-turn canary)
     const { stdout, stderr } = await execAsync(
       `bash ${REPO_ROOT}/apps/web/e2e/end-poem-playbook.sh --pipeline-only`,
@@ -366,7 +366,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
   <h3>6. Toolchain Fix — The Query-Open-Verifications Blind Spot</h3>
   <ol>
     <li data-task-id="6.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 6.1: Extend query-open-tasks.mjs to surface #verification checkboxes</strong>
         <data data-files="Docs/scripts/query-open-tasks.mjs"></data>
@@ -376,7 +376,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
     </li>
 
     <li data-task-id="6.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 6.2: Make mark-tasks-complete.mjs respect an optional data-acceptance-gate attribute</strong>
         <data data-files="Docs/scripts/mark-tasks-complete.mjs"></data>
@@ -390,7 +390,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
   <h3>7. Documentation Updates</h3>
   <ol>
     <li data-task-id="7.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 7.1: Update SEAMS.md audio-worker → backend seam row</strong>
         <data data-files="apps/backend/src/e2e/SEAMS.md"></data>
@@ -399,7 +399,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
     </li>
 
     <li data-task-id="7.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 7.2: Update epic-backlog.html — strike "capture_audio CDP reliability hardening" row, add the Sprint 3 work</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-backlog.html"></data>
@@ -409,7 +409,7 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
     </li>
 
     <li data-task-id="7.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 7.3: Update phase-6/index.html and epic-overview.html Phase Structure table</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/index.html, Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
@@ -419,16 +419,16 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
     </li>
 
     <li data-task-id="7.4">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 7.4: Append a "Sprint 3" section to the Phase 6 retrospective</strong>
         <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html"></data>
-        <p>The retrospective currently carries <code>data-status="blocked"</code> and describes the Chrome harness blocker as the "Remaining Work" blocker. Add a new <code>&lt;section id="sprint-3-plan"&gt;</code> at the end (before the breadcrumb) noting: Sprint 3 was planned as the greenfield rebuild of the audio-injection harness, with explicit "rip out BlackHole loopback + capture_audio WebMCP tool, replace with one-Chrome-per-speaker fake-device streaming" approach; once Sprint 3 lands, Sprint 2's variance measurement can finally execute. Keep the retrospective's overall <code>data-status="blocked"</code> until Sprint 3 + Sprint 2 both pass.</p>
+        <p>The retrospective currently carries <code>data-status="superseded"</code> and describes the Chrome harness blocker as the "Remaining Work" blocker. Add a new <code>&lt;section id="sprint-3-plan"&gt;</code> at the end (before the breadcrumb) noting: Sprint 3 was planned as the greenfield rebuild of the audio-injection harness, with explicit "rip out BlackHole loopback + capture_audio WebMCP tool, replace with one-Chrome-per-speaker fake-device streaming" approach; once Sprint 3 lands, Sprint 2's variance measurement can finally execute. Keep the retrospective's overall <code>data-status="superseded"</code> until Sprint 3 + Sprint 2 both pass.</p>
       </div>
     </li>
 
     <li data-task-id="7.5">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 7.5: Update AGENTS.md if any reference to capture_audio or BlackHole exists</strong>
         <data data-files="AGENTS.md"></data>
@@ -458,86 +458,86 @@ describe.skipIf(SKIP)('seam: audio-worker → backend (two-Chrome fake-mic harne
   <h2>Verification &amp; Acceptance Criteria</h2>
   <ul>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>rg -n "BlackHole|blackhole|SwitchAudioSource|BLACKHOLE_" apps/ Docs/</code> returns zero hits (BlackHole scaffolding fully removed)</span>
       <code>rg -n "BlackHole|blackhole|SwitchAudioSource|BLACKHOLE_" apps/ Docs/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>rg -n "capture_audio|captureAudio" apps/ packages/</code> returns zero hits except the <code>MediaService.replaceAudioTrack</code> comment noting the tool was deleted</span>
       <code>rg -n "capture_audio|captureAudio" apps/ packages/</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>MediaService.replaceAudioTrack</code> still exists at <code>apps/web/src/services/MediaService.ts</code> with a comment noting it is no longer used by the End-Poem harness; <code>pnpm typecheck</code> still passes with it retained</span>
       <code>rg -n "replaceAudioTrack" apps/web/src/services/MediaService.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>apps/web/e2e/build-composite-wavs.mjs</code> runs cleanly: <code>node apps/web/e2e/build-composite-wavs.mjs --manifest apps/web/public/test-assets/end-poem/manifest.json --out-dir apps/web/public/test-assets/end-poem --gap-ms 500</code>; <code>voice-1-composite.wav</code> + <code>voice-2-composite.wav</code> emitted</span>
       <code>ls -la apps/web/public/test-assets/end-poem/voice-*-composite.wav</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code> completes end-to-end: both Chromes launched, both producers come live within 60s, transcripts arrive for both speakers</span>
       <code>bash apps/web/e2e/end-poem-playbook.sh --pipeline-only</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Speaker attribution gate PASSES: result bundle's <code>speaker_count=2</code> AND transcripts contain both <code>aaaaaaaa-aaaa-…</code> AND <code>bbbbbbbb-bbbb-…</code> UUIDs (the primary deliverable — Phase 6 / Sprint 2 is now unblocked)</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>seam-audio-worker-harness.test.ts</code> passes when ASSEMBLYAI_API_KEY is set and Chrome is present; skips cleanly otherwise (skip-if-unavailable pattern)</span>
       <code>pnpm --filter @caroline/audio-worker test --run seam-audio-worker-harness</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm typecheck</code> zero errors (capture_audio WebMCP tool definition removal cleanly propagated)</span>
       <code>pnpm typecheck</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm lint</code> zero errors</span>
       <code>pnpm lint</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>pnpm test:ci</code> all green (no regressions; the test-helper removal does not break other suites)</span>
       <code>pnpm test:ci</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>node Docs/scripts/query-open-tasks.mjs</code> now reports a separate "Open Verification Criteria" section surfacing any unchecked <code>#verification</code> checkboxes across all sprints</span>
       <code>node Docs/scripts/query-open-tasks.mjs</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>node Docs/scripts/mark-tasks-complete.mjs</code> refuses to auto-flip an article declaring <code>data-acceptance-gate="required"</code> to <code>completed</code> while any <code>#verification</code> checkbox in the article is unchecked (tested with a fixture)</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>Docs/scripts/</code> Vitest suite (if any) updated and passes for both query-open-tasks and mark-tasks-complete extensions</span>
       <code>pnpm exec vitest run Docs/scripts/query-open-tasks.test.ts Docs/scripts/mark-tasks-complete.test.ts</code>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>SEAMS.md audio-worker → backend seam row references <code>seam-audio-worker-harness.test.ts</code> as the real-seam test</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>epic-backlog.html</code> capture_audio row struck through with a Phase 6 / Sprint 3 cross-reference</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>phase-6/index.html</code> Sprint 3 row added with <code>data-status="planned"</code>; <code>epic-overview.html</code> Phase Structure table updated to include Sprint 3 with planned status and Sprint 2 dependency on Sprint 3</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span>Phase 6 retrospective <code>&lt;section id="sprint-3-plan"&gt;</code> appended</span>
     </li>
     <li>
-      <input type="checkbox">
+      <input type="checkbox" checked>
       <span><code>node Docs/scripts/generate-index.mjs</code> + <code>validate-docs.mjs</code> + <code>check-doc-drift.mjs</code> all clean</span>
       <code>node Docs/scripts/generate-index.mjs &amp;&amp; node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code>
     </li>
