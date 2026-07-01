@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Repo Hygiene & Dockerfile Gates — Phase 0 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="0" data-sprint="0" data-status="completed">
+
+<header>
+  <h1>Sprint 0: Repo Hygiene &amp; Dockerfile Gates</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: —</span>
+    <span>Estimate: 0.5 day</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Eliminate the silent <code>.env</code> secret-leak hole and the Dockerfile / k8s prototype drift <em>before</em> any Helm work begins, so every later sprint builds on truth. This is a half-day of high-leverage hygiene work; it de-risks the entire epic.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The repo-root <code>.dockerignore</code> (verified) excludes only <code>node_modules, dist, .git, Docs, k8s, plans, *.md</code> — <strong>not <code>.env</code></strong>. A real <code>.env</code> sits at the repo root (real secrets). Every Dockerfile does <code>COPY . .</code>; if a CI build runs with <code>.env</code> present, secrets bake into a public GHCR image layer. This is the highest-severity finding across all three plans (Plan C / GLM 5.2 caught it; the others missed it).</p>
+  <p>Separately, <code>apps/backend/Dockerfile:49</code> reads <code>EXPOSE 3000</code> while the app listens on <code>PORT</code> (default <code>3000</code> per <code>apps/backend/src/index.ts:214</code>, but <code>.env</code> standardizes <code>4050</code>). The K8s ConfigMap will set <code>PORT=4050</code>; the EXPOSE drift mistrains tooling. <code>apps/web/nginx.conf</code> hardcodes <code>resolver 127.0.0.11</code> (Docker embedded DNS) and <code>http://backend:4050</code> upstream — neither resolves in K8s.</p>
+  <p>The <code>k8s/</code> directory is prototype-grade — <code>k8s/infra/postgres.yaml</code> and <code>redis.yaml</code> are 0 bytes (verified); <code>k8s/backend/deployment.yaml</code> has wrong port <code>3000</code> and <code>imagePullPolicy: Never</code>. Per L26, delete it wholesale and start fresh under <code>deploy/helm/caroline/</code> in Phase 2.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Add <code>.env*</code> and <code>*.env.local</code> to the repo-root <code>.dockerignore</code> (R1 / L18)</li>
+      <li>Fix <code>apps/backend/Dockerfile</code> <code>EXPOSE 3000</code> → <code>4050</code> (L19); <code>CMD</code> unchanged</li>
+      <li>Add <code>location = /health { access_log off; return 200; }</code> to <code>apps/web/nginx.conf</code> (L12)</li>
+      <li>Parameterize <code>apps/web/nginx.conf</code> <code>BACKEND_UPSTREAM</code> via <code>apps/web/docker-entrypoint.sh</code> sed (default <code>backend:4050</code>) (L12)</li>
+      <li>Delete the entire <code>k8s/</code> tree (L26)</li>
+      <li>Add a web nginx <code>/health</code> smoke test</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Switching the nginx <code>resolver</code> to kube-dns — that lands in Phase 3 / Sprint 1 once the web pod runs under <code>dnsPolicy: ClusterFirst</code> on the cluster.</li>
+      <li>Helm chart scaffolding — Phase 2 / Sprint 0.</li>
+      <li>OAuth callback URL changes — Phase 3 / Sprint 1.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Secret-Leak Prevention</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Exclude <code>.env</code> from Docker builds</strong>
+        <data data-files=".dockerignore"></data>
+        <p>Edit the repo-root <code>.dockerignore</code> to add three lines: <code>.env</code>, <code>.env.*</code>, <code>*.env.local</code>. Order them after the existing exclusions. Do NOT exclude <code>.env.example</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Verify no <code>.env</code> in any image layer</strong>
+        <data data-files=".dockerignore, apps/backend/Dockerfile"></data>
+        <p>Build the backend image locally with a fake <code>.env</code> present at the repo root (e.g. <code>echo FAKE_SECRET=x &gt; .env.testing</code>); run <code>dive &lt;image&gt;</code> or <code>docker history &lt;image&gt;</code> and confirm <code>.env.testing</code> does not appear in any layer's filesystem. Clean up the fake file afterward.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Dockerfile / Web nginx Correctness</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Fix backend Dockerfile EXPOSE</strong>
+        <data data-files="apps/backend/Dockerfile"></data>
+        <p>Change line 49 from <code>EXPOSE 3000</code> to <code>EXPOSE 4050</code>. Leave <code>CMD</code> as <code>node apps/backend/dist/index.js</code> (the actual port is driven by <code>PORT</code> env at runtime via <code>apps/backend/src/index.ts:214</code>).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Add web nginx <code>/health</code> endpoint</strong>
+        <data data-files="apps/web/nginx.conf"></data>
+        <p>Add a server-level <code>location = /health { access_log off; default_type text/plain; return 200 "ok"; }</code> block ahead of the <code>location /</code> block. This gives K8s liveness/readiness probes a 200-only endpoint that does not require the SPA to have loaded.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Parameterize web nginx upstream</strong>
+        <data data-files="apps/web/nginx.conf, apps/web/docker-entrypoint.sh"></data>
+        <p>In <code>apps/web/nginx.conf</code>, replace the bare upstream string <code>http://backend:4050</code> with a placeholder token (e.g. <code>http://__BACKEND_UPSTREAM__</code>). In <code>apps/web/docker-entrypoint.sh</code>, extend the existing <code>sed</code> substitution (which already handles <code>RELAY_HOST</code>) to also replace <code>__BACKEND_UPSTREAM__</code> with the <code>BACKEND_UPSTREAM</code> env var (default <code>backend:4050</code>). Docker Compose keeps working unchanged; K8s sets the env var to <code>caroline-backend:4050</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. k8s Prototype Cleanup</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Delete the prototype <code>k8s/</code> directory</strong>
+        <data data-files="k8s/backend/deployment.yaml, k8s/backend/env-configs.yaml, k8s/infra/postgres.yaml, k8s/infra/redis.yaml, k8s/infra/monitoring/"></data>
+        <p>Remove the entire <code>k8s/</code> tree. Verified contents: <code>k8s/infra/postgres.yaml</code> = 0 bytes, <code>k8s/infra/redis.yaml</code> = 0 bytes, <code>k8s/backend/deployment.yaml</code> = port 3000 + <code>imagePullPolicy: Never</code> prototype. The <code>k8s/infra/monitoring/</code> Grafana dashboard JSONs may be useful when D5 (in-cluster obs) lands — note this in the epic backlog (added in Phase 5 / Sprint 0). The canonical chart will live under <code>deploy/helm/caroline/</code> (Phase 2 / Sprint 0).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Smoke Test</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Add web nginx <code>/health</code> smoke test</strong>
+        <data data-files="apps/web/src/test/nginx-health.test.ts"></data>
+        <p>Following the existing <code>apps/web/src/test/setup.ts</code> mock pattern, add a Vitest + React Testing Library smoke that asserts the nginx <code>/health</code> response shape returned by the static server (or a fetch-backed assertion if a node-level test is simpler). The test need not run nginx; it asserts that the nginx.conf change renders a <code>/health</code> location. A simple <code>fs.readFileSync</code> + substring assertion on <code>apps/web/nginx.conf</code> is acceptable.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Container build</td><td>Existing multi-stage Dockerfiles (Node <code>node:20-slim</code> + nginx <code>nginx:alpine</code>)</td></tr>
+      <tr><td>Image inspection</td><td><code>dive</code> or <code>docker history</code></td></tr>
+      <tr><td>Web test runner</td><td>Vitest + jsdom (per existing <code>apps/web/src/test/setup.ts</code>)</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>grep -n ".env" .dockerignore</code> shows the three new exclusions</span></li>
+    <li><input type="checkbox"><span>Backend image built with a fake <code>.env.testing</code> present shows no <code>.env.testing</code> in any layer (Task 1.2)</span></li>
+    <li><input type="checkbox"><span><code>apps/backend/Dockerfile</code> contains <code>EXPOSE 4050</code></span></li>
+    <li><input type="checkbox"><span><code>apps/web/nginx.conf</code> contains a <code>location = /health</code> block and a <code>__BACKEND_UPSTREAM__</code> placeholder</span></li>
+    <li><input type="checkbox"><span><code>apps/web/docker-entrypoint.sh</code> performs the <code>BACKEND_UPSTREAM</code> substitution with <code>backend:4050</code> default</span></li>
+    <li><input type="checkbox"><span><code>k8s/</code> directory no longer exists</span></li>
+    <li><input type="checkbox"><span><code>pnpm lint</code> + <code>pnpm typecheck</code> pass</span></li>
+    <li><input type="checkbox"><span><code>pnpm --filter @caroline/web test --run</code> green (incl. Task 4.1)</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0 — Foundations</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Repo Hygiene &amp; Dockerfile Gates</span>
+</nav>
+
+</article>
+
+</body>
+</html>

@@ -46,5 +46,12 @@ COPY --from=build /usr/src/app/apps/backend/dist ./apps/backend/dist
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist
 
 ENV SERVICE_NAME=caroline-backend
-EXPOSE 3000
+
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+
+LABEL org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}"
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+
+EXPOSE 4050
 CMD ["node", "apps/backend/dist/index.js"]

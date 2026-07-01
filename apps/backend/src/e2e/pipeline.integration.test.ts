@@ -22,18 +22,24 @@ const USER_ID = 'user-e2e';
 const STREAM_KEY = `lobby:${LOBBY_ID}:stream`;
 
 describe('Data Flow Pipeline (E2E Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
   let Automerge: typeof AutomergeNS;
 
   beforeAll(async () => {
     // Connect to test Redis (real instance, not a mock)
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
       console.warn('Skipping E2E pipeline test: Redis unavailable');
+      skipRedis = true;
       return;
     }
 
@@ -50,7 +56,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   afterAll(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     await redis.srem('distiller:active-lobbies', LOBBY_ID);
     try { await redis.xgroup('DESTROY', STREAM_KEY, 'distiller'); } catch { /* group may not exist */ }
     await redis.del(STREAM_KEY);
@@ -59,7 +65,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   it('Task 1.1: test harness is wired (Redis + Automerge + app)', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const mockAuthService = {
       verifyToken: vi.fn().mockReturnValue({ sub: USER_ID, email: 'e2e@test.com' }),
@@ -83,7 +89,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   it('Task 1.2: seed utterance into Redis stream and verify it appears', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const utterance = {
       userId: USER_ID,
@@ -112,7 +118,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   it('Task 1.3: distiller consumes stream and produces tool call', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Seed more transcript data for the distiller
     await redis.xadd(
@@ -154,7 +160,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   it('Task 1.4: applyDistillation commits to Automerge doc', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Initialize an Automerge doc
     let doc = Automerge.init<LobbyDoc>();
@@ -192,7 +198,7 @@ describe('Data Flow Pipeline (E2E Contract)', () => {
   });
 
   it('Task 1.5: Automerge doc serialization round-trip works', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Initialize server-side doc with test data
     let serverDoc = Automerge.init<LobbyDoc>();

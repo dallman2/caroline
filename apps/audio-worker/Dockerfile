@@ -44,5 +44,12 @@ COPY --from=build /usr/src/app/apps/audio-worker/dist ./apps/audio-worker/dist
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist
 
 ENV SERVICE_NAME=caroline-audio-worker
+
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+
+LABEL org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}"
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
+
 EXPOSE 4060
 CMD ["node", "apps/audio-worker/dist/index.js"]

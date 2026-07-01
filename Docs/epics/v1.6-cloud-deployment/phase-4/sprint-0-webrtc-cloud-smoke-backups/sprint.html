@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: WebRTC Cloud Smoke + Firewall + Backups — Phase 4 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="4" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: WebRTC Cloud Smoke + Firewall + Backups</h1>
+  <div class="meta">
+    <span>Phase: 4</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 3 / Sprint 1; OAuth callbacks registered; Civo firewall rules applied</span>
+    <span>Estimate: 2.5 days</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Prove that the full interactive loop works against the cloud deployment — OAuth login, multi-tab canvas sync over SSE, audio producer → transcript → Redis → distiller → canvas annotation — and stand up the nightly <code>pg_dump</code> CronJob against a 1&nbsp;GB backup PVC. Document the Civo firewall rules that make WebRTC UDP 40000–40100 reach browsers.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>This is the epic's integration milestone — everything before this sprint is plumbing. Per R3, the Civo firewall does not expose UDP 40000–40100 by default; opening those ports is part of this sprint. Per L17 the backup target is a local PVC + weekly <code>kubectl cp</code> (offsite B2 / Civo Object Store deferred to backlog D6). The <strong>anti-thrash cap</strong> from the epic overview applies here: if the WebRTC cloud smoke is still flaky after 1 full working day, fall back to documenting it as a backlog-deferred verification and proceed to Phase 5 closeout regardless — no spiral.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Civo firewall runbook — opening TCP 80/443 + UDP 40000–40100</li>
+      <li><code>pg_dump</code> CronJob (nightly) → 1&nbsp;GB backup PVC; weekly <code>kubectl cp</code> offsite</li>
+      <li>Cloud WebRTC smoke script — ICE candidates use the node's public IP, audio producer triggers transcription, transcript lands on SSE</li>
+      <li>Multi-tab canvas sync verification against the cloud URL</li>
+      <li>OAuth login verification for Google + GitHub</li>
+      <li>Distiller end-to-end smoke: transcript → Redis stream → in-process distiller → DeepSeek-via-DeepInfra → <code>applyDistillation</code> → shape on canvas</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Automated offsite backup to S3-compatible store (backlog D6)</li>
+      <li>In-cluster observability (backlog D5)</li>
+      <li>Load testing (deferred)</li>
+      <li>Multi-region (backlog D3)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Civo Firewall Runbook</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Open firewall rules</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-4/runbooks/civo-firewall.md"></data>
+        <p>Author a runbook that uses either the Civo dashboard or <code>civo firewall rule create</code> CLI (per current Civo API surface) to add: TCP 80 inbound to 0.0.0.0/0 (Traefik HTTP redirect), TCP 443 inbound to 0.0.0.0/0 (Traefik HTTPS), UDP 40000–40100 inbound to 0.0.0.0/0 (mediasoup WebRTC ICE candidates). Verify reachability from an external host: <code>nc -uv &lt;node-ip&gt; 40000</code> succeeds; <code>curl https://caroline.&lt;node-ip&gt;.sslip.io/health</code> takes the LB / NodePort path.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Backup CronJob</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Author <code>pg_dump</code> CronJob + backup PVC</strong>
+        <data data-files="deploy/helm/caroline/templates/backup-cronjob.yaml, deploy/helm/caroline/templates/backup-pvc.yaml, deploy/helm/caroline/values.yaml"></data>
+        <p>Add a <code>PersistentVolumeClaim</code> for the backup (1&nbsp;GB, <code>ReadWriteOnce</code>) and a <code>CronJob</code>: <code>schedule: "0 3 * * *"</code> (03:00 UTC daily), <code>jobTemplate</code> runs <code>pg_dump</code> writing to <code>/backups/$(date +%Y%m%d-%H%M%S).sql.gz</code> on the backup PVC. <code>successfulJobsHistoryLimit: 7</code>, <code>failedJobsHistoryLimit: 3</code>. Mount Postgres credentials via env/Secret. Add an optional retention hint in the runbook — rotate files older than 7 days via a tiny post-dump cleanup line in the same command.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Trigger a backup + verify</strong>
+        <data data-files="deploy/helm/caroline/templates/backup-cronjob.yaml"></data>
+        <p><code>kubectl -n caroline create job --from=cronjob/caroline-backup manual-backup-1</code>; watch <code>kubectl -n caroline logs job/manual-backup-1 -f</code> for completion; <code>kubectl cp caroline/&lt;postgres-or-backup-pod&gt;:/backups/ .</code> and verify the local file is a non-empty gzip. Document the weekly <code>kubectl cp</code> offsite step in a Phase 4 runbook.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Cloud WebRTC Smoke</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Author <code>scripts/verify-cloud-webrtc.sh</code></strong>
+        <data data-files="scripts/verify-cloud-webrtc.sh"></data>
+        <p>A shell script that either drives a headless browser (puppeteer) against the cloud URL or chains manual checklist prompts verifying: (a) opening <code>https://caroline.&lt;node-ip&gt;.sslip.io</code> returns the SPA, (b) Google login completes the round trip and sets a session cookie, (c) a lobby creation call succeeds, (d) <code>chrome://webrtc-internals</code> shows ICE candidates with the node public IP on UDP ports within 40000–40100, (e) an audio producer triggers a <code>/transcribe/start</code> call to the audio-worker, (f) transcript lines appear on the SSE stream within a few seconds, (g) the distiller processes the transcript into a shape that lands on the canvas. Mark the script <code>// @low-signal: requires live Civo</code> equivalent shell comment — this is a manual/live verification, not a CI test.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Run the cloud smoke against the live Civo cluster</strong>
+        <data data-files="scripts/verify-cloud-webrtc.sh, deploy/helm/caroline/values.prod.yaml"></data>
+        <p>Execute <code>scripts/verify-cloud-webrtc.sh</code> against the cloud URL. Two browser tabs under different Google users each create a canvas stroke; verify the other tab receives the stroke via SSE within ~1s. Trigger an audio producer (whispered End-Poem WAV if available, or live microphone), verify transcript lands, verify the distiller creates a shape. Capture screenshots/logs into the Phase 4 sprint folder as evidence (a <code>cloud-smoke-log.md</code> reference doc is acceptable). <strong>Anti-thrash cap: if this step is still flaky after 1 full working day, fall back to documenting the flaky portions as a backlog-deferred verification and proceed to Phase 5.</strong></p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Evidence + Runbook</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Capture cloud smoke evidence</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-4/sprint-0-webrtc-cloud-smoke-backups/cloud-smoke-log.html"></data>
+        <p>Reference doc (<code>data-doc-type="reference"</code>) summarizing what worked, what was deferred per the anti-thrash cap, screenshots/terminal output excerpts, and links to any cloud logs. They serve as the audit trail for the epic closeout acceptance criteria.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>WebRTC verification</td><td>puppeteer (headless) or manual checklist</td></tr>
+      <tr><td>Backups</td><td><code>pg_dump</code> shell script in a CronJob; 1&nbsp;GB backup PVC</td></tr>
+      <tr><td>Offsite shipping</td><td>weekly <code>kubectl cp</code> (manual)</td></tr>
+      <tr><td>Firewall</td><td>Civo dashboard / <code>civo firewall rule create</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Civo firewall rules verified open: TCP 80/443 + UDP 40000–40100 from an external host</span></li>
+    <li><input type="checkbox"><span>Google OAuth login round-trip completes against <code>https://caroline.&lt;node-ip&gt;.sslip.io</code></span></li>
+    <li><input type="checkbox"><span>GitHub OAuth login round-trip completes</span></li>
+    <li><input type="checkbox"><span>Two browser tabs see canvas edits propagate via SSE within ~1s</span></li>
+    <li><input type="checkbox"><span>WebRTC ICE candidates include the node's public IP on UDP ports 40000–40100 (verify via <code>chrome://webrtc-internals</code>)</span></li>
+    <li><input type="checkbox"><span>Audio producer triggers transcription; transcript lines appear on the SSE stream</span></li>
+    <li><input type="checkbox"><span>Distiller processes the transcript — DeepSeek via DeepInfra — and a shape lands on the canvas</span></li>
+    <li><input type="checkbox"><span>Backup CronJob ran once; <code>kubectl cp</code> retrieves a non-empty gzip file locally</span></li>
+    <li><input type="checkbox"><span>If the anti-thrash cap fired, the cloud-smoke-log reference doc explicitly enumerates which flows were deferred and why (each deferred item should land on the epic backlog in Phase 5 / Sprint 0)</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 4 — Hardening, Backups &amp; Cloud Smoke</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: WebRTC Cloud Smoke + Firewall + Backups</span>
+</nav>
+
+</article>
+
+</body>
+</html>

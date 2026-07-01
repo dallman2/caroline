@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Audio-worker, Web, Ingress &amp; TLS — Phase 3 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="3" data-sprint="1" data-status="planned">
+
+<header>
+  <h1>Sprint 1: Audio-worker, Web, Ingress &amp; TLS</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 3 / Sprint 0; cert-manager installed; sslip.io DNS resolves</span>
+    <span>Estimate: 2.5 days</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Bring the audio-worker (ClusterIP, non-hostNetwork), the web nginx (parameterized upstream, kube-dns resolver), and Traefik Ingress + cert-manager TLS up so <code>https://caroline.&lt;node-ip&gt;.sslip.io</code> serves the SPA, proxies <code>/api</code> + <code>/auth</code> to the backend, terminates TLS with a Let's Encrypt cert, and readies the cluster for OAuth callback registration.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Per L6 the cluster uses Civo's pre-installed Traefik (no nginx-ingress controller install — saves RAM on the 4&nbsp;GB node). Per L12 the web nginx upstream is parameterized via the Sprint 0 sed pattern. Per L7 the audio-worker is a normal ClusterIP pod — the backend reaches it at <code>http://audio-worker:4060</code> over the cluster network and the audio-worker's RTP send-back reaches the backend over the node's public IP (set in its env). Per L22 the hostname is <code>caroline.&lt;node-public-ip&gt;.sslip.io</code> — a free wildcard DNS that auto-resolves without any propagation delay.</p>
+  <p>The sprint ends at the point where TLS is live — at which point the operator must halt GHA-driven work and manually register the OAuth callback URLs in the Google + GitHub dashboards (L20, R2, R8 in the risk registry). The cloud smoke sprint (Phase 4 / Sprint 0) depends on this manual step completing.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Audio-worker Deployment + ClusterIP Service (port 4060) — NO <code>hostNetwork</code></li>
+      <li>Web Deployment + ClusterIP Service (port 80) — env <code>BACKEND_UPSTREAM=http://caroline-backend:4050</code>, <code>RELAY_HOST</code></li>
+      <li>Traefik <code>Ingress</code> routing <code>/</code> → web, <code>/api</code> + <code>/auth</code> → backend</li>
+      <li>cert-manager <code>ClusterIssuer</code> — LE staging + LE production issuers (use staging first)</li>
+      <li><code>Certificate</code> resource (or ingress annotation) issuing for <code>caroline.&lt;IP&gt;.sslip.io</code></li>
+      <li>Web nginx resolver → kube-dns (Phase 0 Sprint 0 parameterized the upstream; this sprint sets the resolver env at deploy time)</li>
+      <li>Wire <code>ASSEMBLYAI_API_KEY</code> + <code>MEDIASOUP_ANNOUNCED_IP</code> into audio-worker env</li>
+      <li>OAuth callback URL update runbook + manual update handoff</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>WebRTC cloud smoke — Phase 4 / Sprint 0 (depends on OAuth callbacks being live)</li>
+      <li>Civo firewall opening — Phase 4 / Sprint 0 runbook</li>
+      <li>Backups — Phase 4 / Sprint 0</li>
+      <li>Real domain purchase (L22 / D10) — backlog</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. cert-manager install</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Install cert-manager on the Civo cluster</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-3/runbooks/install-cert-manager.md"></data>
+        <p>Apply the cert-manager CRDs + Helm release per upstream docs (<code>helm install cert-manager jetstack/cert-manager --namespace cert-manager --create-namespace --set installCRDs=true</code>). Document the exact commands in a Phase 3 runbook. Verify <code>kubectl get pods -n cert-manager</code> shows the controller + webhook + cainjector all Ready before continuing.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Audio-worker Deployment</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Author audio-worker Deployment + Service</strong>
+        <data data-files="deploy/helm/caroline/templates/audio-worker-deployment.yaml, deploy/helm/caroline/templates/audio-worker-service.yaml"></data>
+        <p>Deployment: <code>replicas: 1</code>, <strong><code>hostNetwork: false</code> (default — explicitly false to make intent clear)</strong>, normal DNS policy (web pod pattern), <code>containerPort 4060</code>, image <code>ghcr.io/&lt;owner&gt;/caroline-audio-worker:{{ .Values.global.imageTag }}</code>, readinessProbe + livenessProbe on <code>/health</code>. Resource requests ~128&nbsp;Mi / 200m. Env via <code>envFrom</code> with ConfigMap + Secret: <code>ASSEMBLYAI_API_KEY</code>, <code>REDIS_URL</code>, <code>MEDIASOUP_ANNOUNCED_IP={{ .Values.backend.announcedIp }}</code>, <code>PORT=4060</code>, <code>AUDIO_WORKER_PORT=4060</code>. ClusterIP Service named <code>audio-worker</code> on port 4060.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Web Deployment</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Author web Deployment + Service</strong>
+        <data data-files="deploy/helm/caroline/templates/web-deployment.yaml, deploy/helm/caroline/templates/web-service.yaml"></data>
+        <p>Deployment: <code>replicas: 1</code>, <code>containerPort 80</code> (nginx), image <code>ghcr.io/&lt;owner&gt;/caroline-web:{{ .Values.global.imageTag }}</code>. Env: <code>BACKEND_UPSTREAM=http://caroline-backend:4050</code>, <code>RELAY_HOST=...</code> (the MCP relay value injected into <code>index.html</code>, unchanged from Docker Compose default). readinessProbe + livenessProbe on <code>/health</code>. Resource requests ~64&nbsp;Mi / 100m. ClusterIP Service named <code>caroline-web</code> on port 80.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Set web nginx resolver at deploy time</strong>
+        <data data-files="apps/web/docker-entrypoint.sh, deploy/helm/caroline/templates/web-deployment.yaml"></data>
+        <p>If <code>apps/web/docker-entrypoint.sh</code> doesn't already template the <code>resolver</code> directive, extend it to substitute a <code>DNS_RESOLVER</code> env var (default <code>127.0.0.11</code> for Docker Compose) — at K8s deploy, the web Deployment env block sets <code>DNS_RESOLVER=kube-dns.kube-system.svc.cluster.local</code>. The web pod uses the default DNS policy (NOT hostNetwork) so kube-dns resolves cluster names.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Ingress + TLS</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 4.1: Author Ingress + ClusterIssuers</strong>
+        <data data-files="deploy/helm/caroline/templates/ingress.yaml, deploy/helm/caroline/templates/cert-manager-issuer.yaml"></data>
+        <p><code>ingress.yaml</code>: <code>apiVersion: networking.k8s.io/v1</code>, <code>kind: Ingress</code>, <code>ingressClassName: traefik</code> (verify Civo's K3s default name — typically <code>traefik</code>), <code>spec.tls[].hosts: ["caroline.{{ .Values.backend.announcedIp }}.sslip.io"]</code>, <code>spec.tls[].secretName: caroline-tls</code>, <code>spec.rules[].host: ...</code>; routes <code>path: /</code> → service <code>caroline-web</code> port 80, <code>path: /api</code> with <code>pathType: Prefix</code> → service <code>caroline-backend</code> port 4050, <code>path: /auth</code> → service <code>caroline-backend</code>. cert-manager annotation: <code>cert-manager.io/cluster-issuer: letsencrypt-staging</code> first, then promote to <code>letsencrypt-prod</code>. <code>cert-manager-issuer.yaml</code>: two <code>ClusterIssuer</code> resources, both verifying via HTTP-01 (<code>solvers[].http01.ingress.class: traefik</code>); the prod issuer uses the production ACME server URL; the staging issuer uses <code>acme-staging-v02.api.letsencrypt.org/directory</code>.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>5. Cloud Apply + TLS Verify</h3>
+  <ol>
+    <li data-task-id="5.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.1: <code>helm upgrade</code> with the new templates</strong>
+        <data data-files="deploy/helm/caroline/values.prod.yaml"></data>
+        <p><code>helm upgrade caroline deploy/helm/caroline -f deploy/helm/caroline/values.prod.yaml -n caroline</code>. Watch <code>kubectl -n caroline get pods -w</code> reach all <code>Ready 1/1</code>. Watch <code>kubectl -n caroline get certificate -w</code> until the cert shows <code>Ready: True</code> against the staging issuer. Once stable, flip the Ingress annotation to <code>letsencrypt-prod</code> and re-<code>helm upgrade</code> for the production cert (R2 mitigation — staging first, then prod).</p>
+      </div>
+    </li>
+    <li data-task-id="5.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.2: Verify the cloud URL</strong>
+        <data data-files="deploy/helm/caroline/templates/ingress.yaml"></data>
+        <p>From an external host: <code>curl -I https://caroline.&lt;node-ip&gt;.sslip.io/health</code> returns 200 with a Let's Encrypt production cert (not self-signed — verify against a real CA chain). <code>curl https://caroline.&lt;node-ip&gt;.sslip.io/api/v1/lobby/notfound</code> returns 404 JSON from the backend (proves Ingress → backend routing). <code>kubectl -n caroline describe certificate</code> shows <code>Ready: True</code> + a renewal time.</p>
+      </div>
+    </li>
+    <li data-task-id="5.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 5.3: Author OAuth callback update runbook</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-3/runbooks/oauth-cb-update.md"></data>
+        <p>Author a runbook that the operator follows once the cert is <code>Ready: True</code>: add <code>https://caroline.&lt;node-ip&gt;.sslip.io/auth/google/callback</code> to Google Cloud Console → APIs &amp; Services → Credentials (authorized redirect URIs); add <code>https://caroline.&lt;node-ip&gt;.sslip.io/auth/github/callback</code> to the GitHub OAuth App settings (keep the <code>localhost</code> callback for dev). The runbook ends with a verification step. <strong>This is the manual hand-off that unblocks Phase 4 / Sprint 0 (L20 / R2).</strong></p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>6. Human Step (operator, ~10 min) — Block before Phase 4</h3>
+  <ol>
+    <li data-task-id="6.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 6.1 (human): Register OAuth callback URLs</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-3/runbooks/oauth-cb-update.md"></data>
+        <p>Run the Task 5.3 runbook manually. Add the cloud callback URLs to Google + GitHub OAuth dashboards. Once added, the operator marks this checkbox complete (manually — this is the one place the docs-manager tool allows an operator-checked box outside the closeout sprint, because Phase 4 / Sprint 0 hard-depends on it).</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Ingress controller</td><td>Civo K3s pre-installed Traefik (no nginx-ingress install)</td></tr>
+      <tr><td>TLS issuer</td><td>cert-manager + Let's Encrypt (staging → production)</td></tr>
+      <tr><td>DNS</td><td>sslip.io wildcard <code>&lt;anything&gt;.&lt;IPv4&gt;.sslip.io</code> → &lt;IPv4&gt;</td></tr>
+      <tr><td>Web server</td><td>nginx <code>nginx:alpine</code>, parameterized via <code>docker-entrypoint.sh</code></td></tr>
+      <tr><td>Audio-worker</td><td>Express port 4060, ClusterIP-only</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Audio-worker pod <code>Ready 1/1</code>; <code>kubectl exec</code> <code>/health</code> returns 200</span></li>
+    <li><input type="checkbox"><span>Backend can <code>POST</code> to the audio-worker's <code>/transcribe/start</code> via ClusterIP DNS (manual curl or a quick startup probe demonstrates the round trip)</span></li>
+    <li><input type="checkbox"><span>Web pod <code>Ready 1/1</code>; <code>kubectl exec</code> into the pod returns 200 on <code>localhost/health</code></span></li>
+    <li><input type="checkbox"><span><code>curl -I https://caroline.&lt;node-ip&gt;.sslip.io/health</code> returns 200 with a CA-chained cert (not self-signed)</span></li>
+    <li><input type="checkbox"><span><code>curl https://caroline.&lt;node-ip&gt;.sslip.io/api/v1/lobby/notfound</code> returns 404 JSON from the backend</span></li>
+    <li><input type="checkbox"><span><code>kubectl -n caroline get certificate</code> shows <code>Ready: True</code></span></li>
+    <li><input type="checkbox"><span><code>kubectl -n caroline describe certificate</code> shows a renewal time set</span></li>
+    <li><input type="checkbox"><span>OAuth callback URLs registered in the Google Cloud Console + GitHub OAuth settings (Task 6.1 manually checked)</span></li>
+    <li><input type="checkbox"><span><code>pnpm lint</code> + <code>pnpm typecheck</code> green; no test regression from the <code>docker-entrypoint.sh</code> extension</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3 — Backend Deployment &amp; Networking</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Audio-worker, Web, Ingress &amp; TLS</span>
+</nav>
+
+</article>
+
+</body>
+</html>

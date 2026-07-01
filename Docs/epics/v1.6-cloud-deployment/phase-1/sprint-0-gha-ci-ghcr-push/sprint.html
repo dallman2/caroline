@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: GHA Full CI + GHCR Push — Phase 1 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="1" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: GHA Full CI + GHCR Push</h1>
+  <div class="meta">
+    <span>Phase: 1</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 0 / Sprint 0; <code>GHCR_TOKEN</code> added to repo secrets</span>
+    <span>Estimate: 1.5 days</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Stand up GitHub Actions as the <strong>sole CI system</strong> (L27). One workflow runs <code>pnpm lint → pnpm typecheck → pnpm test:ci</code> on every PR; another builds and pushes amd64 images to GHCR on every push to <code>main</code>. No Gas Town. No duplicate gates.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>No <code>.github/</code> directory exists today (verified). AGENTS.md previously framed the Gas Town refinery as the MR gate; with Gas Town removed from the project, GHA inherits the full quality + build pipeline. This sprint owns the <code>.github/workflows/ci.yml</code> manifest, GHCR authentication, and image provenance labels.</p>
+  <p>Per L10, build amd64 only — Civo K3s nodes are amd64 and mediasoup's <code>downloadPrebuiltWorker()</code> in <code>node_modules/mediasoup/npm-scripts.mjs</code> fetches the amd64 prebuild cleanly on the GH runner. No QEMU cross-compile step is needed.</p>
+  <p>Images are tagged by git SHA plus a <code>:latest</code> alias for convenience. Backend, web, and audio-worker are the only images the chart will deploy; ascent has its own Firebase pipeline and mcp-bridge is local-only.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li><code>.github/workflows/ci.yml</code> — pull_request job: <code>lint → typecheck → test:ci</code>; push-to-main job: build matrix + push to GHCR</li>
+      <li>GHCR authentication via <code>GHCR_TOKEN</code> Actions secret</li>
+      <li>Buildx registry cache keyed on <code>pnpm-lock.yaml</code> (avoids re-downloading mediasoup prebuild + rebuild on every run)</li>
+      <li>OCI provenance labels on backend + audio-worker images</li>
+      <li>Optional <code>helm lint deploy/helm/caroline</code> step once the chart exists (kicks in Phase 2 / Sprint 0 onward; this sprint runs the workflow only against images)</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Multi-arch builds (L10 defers arm64 to backlog)</li>
+      <li>Automated deploy on main push — Phase 4 runs the cloud smoke manually</li>
+      <li>Helm chart authoring — Phase 2 / Sprint 0</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. CI Workflow Manifest</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Author <code>.github/workflows/ci.yml</code></strong>
+        <data data-files=".github/workflows/ci.yml"></data>
+        <p>Triggers: <code>pull_request</code> (any branch) runs the quality gate; <code>push</code> to <code>main</code> runs the quality gate + build/push. Use <code>actions/checkout@v4</code>, <code>actions/setup-node@v4</code> with <code>node-version: 20</code>, cache <code>~/.pnpm-store</code> keyed on <code>pnpm-lock.yaml</code>, <code>pnpm install --frozen-lockfile</code>. Quality gate job: <code>pnpm lint</code> → <code>pnpm typecheck</code> → <code>pnpm test:ci</code> (matches AGENTS.md commands). Build job: matrix over <code>backend, web, audio-worker</code>; <code>docker/setup-buildx-action@v3</code>; <code>docker/login-action@v3</code> with <code>registry: ghcr.io</code>, <code>username: ${{ github.actor }}</code>, <code>password: ${{ secrets.GHCR_TOKEN }}</code>; <code>docker/build-push-action@v5</code> with <code>platforms: linux/amd64</code>, <code>context: .</code>, <code>file: apps/&lt;svc&gt;/Dockerfile</code>, <code>tags: ghcr.io/${{ github.repository_owner }}/caroline-&lt;svc&gt;:${{ github.sha }},ghcr.io/${{ github.repository_owner }}/caroline-&lt;svc&gt;:latest</code>, <code>cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/caroline-&lt;svc&gt;:buildcache</code>, <code>cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/caroline-&lt;svc&gt;:buildcache,mode=max</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Provenance labels</strong>
+        <data data-files="apps/backend/Dockerfile, apps/audio-worker/Dockerfile"></data>
+        <p>Add <code>LABEL org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}"</code> + <code>LABEL org.opencontainers.image.revision="${GIT_SHA}"</code> near the end of each runtime stage. Use <code>ARG GIT_SHA=unknown</code> + <code>ENV GIT_SHA=${GIT_SHA}</code> so the build step can pass <code>--build-arg GIT_SHA=${{ github.sha }}</code>. Web image uses nginx; provenance optional there.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. End-to-End CI Verification</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Open a PR + verify the quality gate runs</strong>
+        <data data-files=".github/workflows/ci.yml"></data>
+        <p>Open a trivial PR (e.g. README tweak) against the default branch. Confirm the CI job triggers, runs lint + typecheck + test:ci, and gates the merge. Fix any discrepancies between the GH-run commands and the documented AGENTS.md commands.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Push to main + verify images land in GHCR</strong>
+        <data data-files=".github/workflows/ci.yml"></data>
+        <p>After PR merge, confirm <code>ghcr.io/&lt;owner&gt;/caroline-backend:&lt;sha&gt;</code>, <code>-web:&lt;sha&gt;</code>, <code>-audio-worker:&lt;sha&gt;</code> all exist and are pullable. Pull the backend image locally and <code>docker run -e PORT=4050 ... ghcr.io/.../caroline-backend:&lt;sha&gt; node apps/backend/dist/index.js</code> → <code>curl localhost:4050/health</code> returns 200. Repeat for the audio-worker image (port 4060). The web image just needs to start nginx and return 200 on <code>/health</code>.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>CI runner</td><td>GitHub-hosted Ubuntu runners (amd64) — matches the target architecture</td></tr>
+      <tr><td>Node toolchain</td><td>Node 20 + pnpm (<code>pnpm install --frozen-lockfile</code>)</td></tr>
+      <tr><td>Container build</td><td><code>docker/build-push-action@v5</code> with Buildx + registry cache</td></tr>
+      <tr><td>Registry</td><td>GHCR (<code>ghcr.io</code>)</td></tr>
+      <tr><td>Provenance</td><td>OCI <code>org.opencontainers.image.*</code> labels</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>A PR with <code>pnpm lint</code> / <code>typecheck</code> / <code>test:ci</code> failing is correctly blocked from merging</span></li>
+    <li><input type="checkbox"><span>Push to <code>main</code> triggers three image pushes to GHCR, amd64 only</span></li>
+    <li><input type="checkbox"><span><code>docker pull ghcr.io/&lt;owner&gt;/caroline-backend:&lt;sha&gt;</code> succeeds and the image runs (Task 2.2)</span></li>
+    <li><input type="checkbox"><span>No <code>platforms: linux/arm64</code> line is present in the workflow (L10)</span></li>
+    <li><input type="checkbox"><span>No reference to Gas Town or the refinery remains in <code>AGENTS.md</code>'s CI section</span></li>
+    <li><input type="checkbox"><span>Buildx cache ref is configured — the second push to <code>main</code> is observably faster than the first</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 1 — Image Build Pipeline</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: GHA Full CI + GHCR Push</span>
+</nav>
+
+</article>
+
+</body>
+</html>
