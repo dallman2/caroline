@@ -1,25 +1,35 @@
 import { OpusEncoder } from '@discordjs/opus';
-import { AssemblyAIProvider } from './AssemblyAIProvider';
+import { StreamingTranscriber } from 'assemblyai';
+import { AssemblyAIProvider, TranscriptionUtterance } from './AssemblyAIProvider';
 import { logger, UTTERANCE_STREAM_FIELDS } from '@caroline/shared';
 import dgram from 'dgram';
 import Redis from 'ioredis';
-import { WaveFile } from 'wavefile';
-import { activeTranscriptions, rtpPacketsReceived, rtpParseErrors, decodingDuration, utteranceLatency, noRtpWarning } from './metrics';
+import {
+  activeTranscriptions,
+  rtpPacketsReceived,
+  rtpParseErrors,
+  decodingDuration,
+  utteranceLatency,
+  noRtpWarning,
+  realtimeTranscriptionErrors,
+  realtimeReconnectAttempts,
+  realtimeReconnectExhausted,
+} from './metrics';
 import { parseRtpHeader } from './rtp-parser';
-import { AUDIO_CONFIG, BYTES_PER_INPUT_SAMPLE, DOWNSAMPLE_STRIDE } from './audio-config';
+import { AUDIO_CONFIG, DOWNSAMPLE_STRIDE } from './audio-config';
+
+interface Session {
+  udpSocket: dgram.Socket;
+  decoder: OpusEncoder;
+  lobbyId: string;
+  participantId: string;
+  streaming: StreamingTranscriber;
+  reconnectAttempts: number;
+  pcmBuffer: Buffer[];
+}
 
 export class TranscriptionManager {
-  private activeTranscriptionsMap: Map<string, {
-    udpSocket: dgram.Socket;
-    decoder: OpusEncoder;
-    buffer: Buffer[];
-    lastEmitTime: number;
-    lobbyId: string;
-    participantId: string;
-    flushTimer?: NodeJS.Timeout;
-    _emptyBufferWarned?: boolean;
-  }> = new Map();
-
+  private activeTranscriptionsMap: Map<string, Session> = new Map();
   private redis: Redis;
 
   constructor(
@@ -44,7 +54,7 @@ export class TranscriptionManager {
     const udpSocket = dgram.createSocket('udp4');
     await new Promise<void>((resolve) => udpSocket.bind(0, '0.0.0.0', resolve));
     const { address, port } = udpSocket.address();
-    
+
     const os = await import('os');
     const interfaces = os.networkInterfaces();
     logger.debug(`UDP Socket bound to ${address}:${port} for producer ${producerId}. Interfaces: ${JSON.stringify(interfaces)}`);
@@ -55,23 +65,27 @@ export class TranscriptionManager {
 
     const decoder = new OpusEncoder(AUDIO_CONFIG.opus.sampleRate, AUDIO_CONFIG.opus.channels);
 
-    const session: {
-      udpSocket: dgram.Socket;
-      decoder: OpusEncoder;
-      buffer: Buffer[];
-      lastEmitTime: number;
-      lobbyId: string;
-      participantId: string;
-      flushTimer?: NodeJS.Timeout;
-      _emptyBufferWarned?: boolean;
-    } = {
-      udpSocket,
-      decoder,
-      buffer: [],
-      lastEmitTime: Date.now(),
+    const streaming = this.transcriptionProvider.createStreamingTranscriber({
       lobbyId,
       participantId,
+      speechModel: AUDIO_CONFIG.streamingSpeechModel,
+    });
+
+    const session: Session = {
+      udpSocket,
+      decoder,
+      lobbyId,
+      participantId,
+      streaming,
+      reconnectAttempts: 0,
+      pcmBuffer: [],
     };
+
+    this.wireStreamingEvents(producerId, session);
+    await streaming.connect();
+
+    this.activeTranscriptionsMap.set(producerId, session);
+    activeTranscriptions.inc();
 
     let packetCount = 0;
     let decodeErrors = 0;
@@ -107,7 +121,6 @@ export class TranscriptionManager {
 
         ptsSeen.push(payloadType);
 
-        // On the first packet, lock the PT if it's not RTCP
         if (packetCount === 1) {
           if (payloadType >= 72 && payloadType <= 76) {
              logger.debug(`First packet for ${producerId} is RTCP (PT=${payloadType}), waiting for audio to lock PT.`);
@@ -117,13 +130,11 @@ export class TranscriptionManager {
           }
         }
 
-        // If not locked yet, try to lock to the first non-RTCP packet
         if (currentOpusPT === 0 && (payloadType < 72 || payloadType > 76)) {
              logger.info(`Locked Opus PT to ${payloadType} after skipping RTCP for producer ${producerId}`);
              currentOpusPT = payloadType;
         }
 
-        // One-shot WARN: packets arrive but nothing decodes after 50 packets
         if (packetCount >= 50 && decodedFrames === 0 && !ptMisalignWarned) {
           ptMisalignWarned = true;
           const distinctPTs = [...new Set(ptsSeen)].sort((a, b) => a - b);
@@ -132,7 +143,6 @@ export class TranscriptionManager {
           });
         }
 
-        // Skip non-Opus packets (RTCP shows up as PT 72-76 due to 7-bit field)
         if (payloadType !== currentOpusPT) {
           if (packetCount % 500 === 0) {
             logger.debug(`Skipping non-Opus packet: PT=${payloadType}, expected=${currentOpusPT}`);
@@ -153,13 +163,16 @@ export class TranscriptionManager {
           logger.info(`First successful decode for producer ${producerId}: pcm=${pcm.length} bytes`);
         }
 
-        session.buffer.push(pcm);
-
-        const now = Date.now();
-        if (now - session.lastEmitTime >= AUDIO_CONFIG.chunkDurationMs) {
-          this.emitChunk(producerId).catch(err => {
-            logger.error('emitChunk failed on RTP message', { error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId } });
-          });
+        const mono16k = this.downsampleOpusFrameTo16kMono(pcm);
+        if (mono16k.length > 0) {
+          // AssemblyAI v3 requires >= 50ms per chunk; Opus frames are ~20ms.
+          // Buffer 3+ frames (~60ms) before sending.
+          session.pcmBuffer.push(mono16k);
+          if (session.pcmBuffer.length >= 3) {
+            const chunk = Buffer.concat(session.pcmBuffer);
+            session.pcmBuffer = [];
+            session.streaming.sendAudio(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.length));
+          }
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -171,15 +184,6 @@ export class TranscriptionManager {
         endTimer();
       }
     });
-
-    this.activeTranscriptionsMap.set(producerId, session);
-    activeTranscriptions.inc();
-
-    session.flushTimer = setInterval(() => {
-      this.emitChunk(producerId).catch(err => {
-        logger.error('Flush timer emitChunk failed', { error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId } });
-      });
-    }, AUDIO_CONFIG.chunkDurationMs);
 
     setTimeout(() => {
       const activeSession = this.activeTranscriptionsMap.get(producerId);
@@ -197,120 +201,23 @@ export class TranscriptionManager {
     };
   }
 
-  private async emitChunk(producerId: string) {
-    const session = this.activeTranscriptionsMap.get(producerId);
-    if (!session) {
-      logger.debug(`emitChunk called for unknown producer ${producerId}`);
-      return;
-    }
-    if (session.buffer.length === 0) {
-      if (!session._emptyBufferWarned) {
-        session._emptyBufferWarned = true;
-        logger.warn('emitChunk empty buffer — no RTP audio data received', {
-          extra: { lobbyId: session.lobbyId, producerId, participantId: session.participantId }
-        });
-      } else {
-        logger.debug(`emitChunk called for ${producerId} with empty buffer, skipping`);
-      }
-      return;
-    }
-    session._emptyBufferWarned = false;
-
-    const bufferCount = session.buffer.length;
-    const pcmData = Buffer.concat(session.buffer);
-    session.buffer = [];
-    session.lastEmitTime = Date.now();
-
-    logger.info(`Flushing chunk for ${producerId}: ${bufferCount} buffers, ${pcmData.length} PCM bytes`);
-
-    if (pcmData.length % BYTES_PER_INPUT_SAMPLE !== 0) {
-      logger.warn(`PCM buffer length ${pcmData.length} not aligned to sample boundary (${BYTES_PER_INPUT_SAMPLE} bytes)`);
-    }
-
-    const outputSamples = Math.floor(pcmData.length / DOWNSAMPLE_STRIDE);
-    const outBytesPerSample = AUDIO_CONFIG.output.bitDepth / 8;
-    const mono16k = Buffer.alloc(outputSamples * outBytesPerSample);
-    let maxAmp = 0;
-    for (let i = 0, j = 0; i + 1 < pcmData.length && j + 1 < mono16k.length; i += DOWNSAMPLE_STRIDE, j += outBytesPerSample) {
-      const val = pcmData.readInt16LE(i);
-      const absVal = Math.abs(val);
-      if (absVal > maxAmp) maxAmp = absVal;
-      mono16k.writeInt16LE(val, j);
-    }
-
-    logger.debug(`Chunk stats for ${producerId}: total_pcm=${pcmData.length}, mono16k=${mono16k.length}, max_amp=${maxAmp}`);
-
-    if (maxAmp === 0) {
-      logger.info(`Silent chunk for ${producerId} (maxAmp=0), skipping transcription`);
-      return;
-    }
-
-    // Create WAV buffer — pass Int16Array so wavefile treats each 16-bit value as one sample
-    const samples = new Int16Array(mono16k.buffer, mono16k.byteOffset, mono16k.length / outBytesPerSample);
-    const wav = new WaveFile();
-    wav.fromScratch(AUDIO_CONFIG.output.channels, AUDIO_CONFIG.output.sampleRate, String(AUDIO_CONFIG.output.bitDepth), samples);
-    const wavBuffer = Buffer.from(wav.toBuffer());
-
-    if (wavBuffer.length > 44) {
-      logger.debug(`WAV Header: ${wavBuffer.slice(0, 44).toString('hex')}`);
-    }
-
-    logger.info(`Sending ${wavBuffer.length} byte WAV chunk to AssemblyAI for ${producerId}`, {
-      extra: { lobbyId: session.lobbyId, participantId: session.participantId }
-    });
-
-    const startTime = Date.now();
-    const utterances = await this.transcriptionProvider.transcribeChunk(
-      wavBuffer,
-      session.lobbyId,
-      session.participantId
-    );
-
-    for (const utterance of utterances) {
-      utteranceLatency.observe((Date.now() - startTime) / 1000);
-      
-      logger.info(`Published utterance (${utterance.text.length} chars) for ${producerId}`, {
-        extra: { lobbyId: session.lobbyId, text: utterance.text.slice(0, 100) }
-      });
-
-      this.redis.publish('transcription:utterance', JSON.stringify(utterance));
-
-      const fieldValues: Record<string, string> = {
-        userId: utterance.participantId,
-        speaker: utterance.speaker,
-        type: 'transcript',
-        content: utterance.text,
-        timestamp: utterance.timestamp.toString(),
-        utteranceId: utterance.utteranceId || '',
-      };
-
-      this.redis.xadd(
-        `lobby:${session.lobbyId}:stream`, 
-        'MAXLEN', '~', '10000', 
-        '*', 
-        ...UTTERANCE_STREAM_FIELDS.flatMap(f => [f, fieldValues[f]!])
-      );
-    }
-  }
-
   async stopTranscription(producerId: string) {
     const session = this.activeTranscriptionsMap.get(producerId);
-    if (session) {
-      if (session.flushTimer) clearInterval(session.flushTimer);
+    if (!session) return;
 
-      // Flush remaining buffer
-      await this.emitChunk(producerId);
-
-      session.udpSocket.close();
-      this.activeTranscriptionsMap.delete(producerId);
-      activeTranscriptions.dec();
-      logger.info(`Stopped transcription for producer ${producerId}`);
+    try {
+      await session.streaming.close();
+    } catch (err) {
+      logger.warn('StreamingTranscriber close failed during stop', {
+        error: { message: err instanceof Error ? err.message : String(err) }, extra: { producerId },
+      });
     }
+    session.udpSocket.close();
+    this.activeTranscriptionsMap.delete(producerId);
+    activeTranscriptions.dec();
+    logger.info(`Stopped transcription for producer ${producerId}`);
   }
 
-  /**
-   * Graceful shutdown: stops all active transcriptions, closes UDP sockets.
-   */
   async shutdown(): Promise<void> {
     const ids = Array.from(this.activeTranscriptionsMap.keys());
     logger.info('Shutting down TranscriptionManager', { activeCount: ids.length });
@@ -324,5 +231,116 @@ export class TranscriptionManager {
         });
       }
     }
+  }
+
+  private downsampleOpusFrameTo16kMono(pcm: Buffer): Buffer {
+    const outputSamples = Math.floor(pcm.length / DOWNSAMPLE_STRIDE);
+    const outBytesPerSample = AUDIO_CONFIG.output.bitDepth / 8;
+    const mono16k = Buffer.alloc(outputSamples * outBytesPerSample);
+    for (let i = 0, j = 0; i + 1 < pcm.length && j + 1 < mono16k.length; i += DOWNSAMPLE_STRIDE, j += outBytesPerSample) {
+      mono16k.writeInt16LE(pcm.readInt16LE(i), j);
+    }
+    return mono16k;
+  }
+
+  private wireStreamingEvents(producerId: string, session: Session) {
+    const { streaming, lobbyId, participantId } = session;
+
+    streaming.on('open', (event) => {
+      // v3 BeginEvent: { type: "Begin", id, expires_at }
+      logger.info('StreamingTranscriber session open', {
+        extra: { producerId, lobbyId, participantId, sessionId: event.id },
+      });
+    });
+
+    streaming.on('turn', (event) => {
+      // v3 TurnEvent: { type: "Turn", end_of_turn, transcript, ... }
+      if (!event.end_of_turn) {
+        logger.debug('Partial turn (in-progress)', {
+          extra: { producerId, lobbyId, participantId, text: event.transcript?.slice(0, 80) },
+        });
+        return;
+      }
+      if (!event.transcript || event.transcript.trim().length === 0) return;
+      const utterance: TranscriptionUtterance = {
+        text: event.transcript,
+        confidence: 1.0,
+        participantId,
+        speaker: participantId,
+        lobbyId,
+        timestamp: Date.now(),
+        isFinal: true,
+        utteranceId: `${participantId}:${Date.now()}`,
+      };
+      this.publishUtterance(utterance, session);
+    });
+
+    streaming.on('error', (error) => {
+      logger.error('StreamingTranscriber error', {
+        error: { message: error.message }, extra: { producerId, lobbyId, participantId },
+      });
+      realtimeTranscriptionErrors.inc({ type: 'streaming_session' });
+      this.handleStreamingReconnect(producerId, session).catch(err => {
+        logger.error('Streaming reconnect failed', {
+          error: { message: err instanceof Error ? err.message : String(err) },
+        });
+      });
+    });
+
+    streaming.on('close', (code, reason) => {
+      logger.info('StreamingTranscriber closed', {
+        extra: { producerId, lobbyId, participantId, code, reason },
+      });
+    });
+  }
+
+  private async publishUtterance(utterance: TranscriptionUtterance, session: { lobbyId: string; participantId: string }) {
+    utteranceLatency.observe(0);
+    logger.info(`Publishing ${utterance.text.length} char utterance`, {
+      extra: { lobbyId: session.lobbyId, participantId: session.participantId },
+    });
+    this.redis.publish('transcription:utterance', JSON.stringify(utterance));
+
+    const fieldValues: Record<string, string> = {
+      userId: utterance.participantId,
+      speaker: utterance.speaker,
+      type: 'transcript',
+      content: utterance.text,
+      timestamp: utterance.timestamp.toString(),
+      utteranceId: utterance.utteranceId || '',
+    };
+
+    await this.redis.xadd(
+      `lobby:${session.lobbyId}:stream`,
+      'MAXLEN', '~', '10000',
+      '*',
+      ...UTTERANCE_STREAM_FIELDS.flatMap(f => [f, fieldValues[f]!]),
+    );
+  }
+
+  private async handleStreamingReconnect(producerId: string, session: Session) {
+    if (session.reconnectAttempts >= 3) {
+      logger.error('Streaming reconnect exhausted — closing pipeline', { extra: { producerId } });
+      realtimeReconnectExhausted.inc();
+      return;
+    }
+    const backoffMs = [1000, 2000, 5000][session.reconnectAttempts];
+    session.reconnectAttempts += 1;
+    realtimeReconnectAttempts.inc();
+    logger.warn('Streaming reconnect attempt', {
+      extra: { producerId, attempt: session.reconnectAttempts, backoffMs },
+    });
+    await new Promise(resolve => setTimeout(resolve, backoffMs));
+    try {
+      session.streaming.close();
+    } catch { /* already closed */ }
+    session.streaming = this.transcriptionProvider.createStreamingTranscriber({
+      lobbyId: session.lobbyId,
+      participantId: session.participantId,
+      speechModel: AUDIO_CONFIG.streamingSpeechModel,
+    });
+    this.wireStreamingEvents(producerId, session);
+    await session.streaming.connect();
+    session.reconnectAttempts = 0;
   }
 }

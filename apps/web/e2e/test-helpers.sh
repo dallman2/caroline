@@ -2,11 +2,19 @@
 # test-helpers.sh — Reusable shell functions for Caroline e2e playbook execution.
 # Source this file, then use the functions.
 #
+# Two-instance BlackHole + naudiodon architecture:
+# Two Chrome instances, one per speaker, each with getUserMedia constrained to its
+# assigned BlackHole device via caroline:selectedDeviceId localStorage preference
+# (set by set_audio_device_preference). Audio delivered to each BlackHole by
+# play-composite-wavs.mjs (naudiodon dual-stream). Composite WAVs built by
+# build-composite-wavs.mjs. Prerequisites: BlackHole 2ch + 16ch installed via
+# cask; portaudio + naudiodon installed; Docker app stack up.
+#
 # Usage:
 #   source apps/web/e2e/test-helpers.sh
-#   launch_chrome 9222 playbook
+#   launch_chrome 9222 playbook-voice-1 "BlackHole 2ch"
 #   ensure_users
-#   auth_both 9222
+#   auth_both 9222 9223
 #   LOBBY_ID=$(create_lobby "Test" 9222)
 #   join_lobby "$LOBBY_ID" 9222
 #   poll_transcript 0 90 5
@@ -25,69 +33,6 @@ node_cdp() {
 
 # ─── Chrome management ─────────────────────────────────────────
 
-# ── BlackHole virtual audio loopback ────────────────────────────
-
-BLACKHOLE_INPUT_DEVICE="BlackHole 2ch"
-BLACKHOLE_OUTPUT_DEVICE="BlackHole 2ch"
-ORIGINAL_INPUT_DEVICE=""
-ORIGINAL_OUTPUT_DEVICE=""
-BLACKHOLE_AVAILABLE=false
-
-detect_blackhole() {
-  if system_profiler SPAudioDataType 2>/dev/null | grep -q "BlackHole 2ch"; then
-    BLACKHOLE_AVAILABLE=true
-    return 0
-  fi
-  echo "WARNING: BlackHole 2ch not found. Install: brew install blackhole-2ch" >&2
-  echo "Audio pipeline e2e tests will use fake device (silence) instead." >&2
-  BLACKHOLE_AVAILABLE=false
-  return 1
-}
-
-setup_blackhole_audio() {
-  detect_blackhole || return 1
-
-  # Save current devices
-  ORIGINAL_INPUT_DEVICE=$(SwitchAudioSource -t input -c 2>/dev/null || echo "")
-  ORIGINAL_OUTPUT_DEVICE=$(SwitchAudioSource -t output -c 2>/dev/null || echo "")
-
-  # Set BlackHole as system default input AND output
-  # Audio played to BlackHole output loops back to BlackHole input
-  SwitchAudioSource -t input -s "$BLACKHOLE_INPUT_DEVICE" 2>/dev/null
-  SwitchAudioSource -t output -s "$BLACKHOLE_OUTPUT_DEVICE" 2>/dev/null
-
-  echo "BlackHole audio: input=$(SwitchAudioSource -t input -c) output=$(SwitchAudioSource -t output -c)" >&2
-}
-
-restore_audio_device() {
-  if [ -n "$ORIGINAL_INPUT_DEVICE" ]; then
-    SwitchAudioSource -t input -s "$ORIGINAL_INPUT_DEVICE" 2>/dev/null
-  fi
-  if [ -n "$ORIGINAL_OUTPUT_DEVICE" ]; then
-    SwitchAudioSource -t output -s "$ORIGINAL_OUTPUT_DEVICE" 2>/dev/null
-  fi
-  echo "Audio restored: input=$(SwitchAudioSource -t input -c) output=$(SwitchAudioSource -t output -c)" >&2
-}
-
-route_audio_to_blackhole() {
-  local wav_path="${1}"
-  if [ ! -f "$wav_path" ]; then
-    echo "ERROR: Audio file not found: $wav_path" >&2
-    return 1
-  fi
-
-  if [ "$BLACKHOLE_AVAILABLE" = true ]; then
-    # With BlackHole as default output, ffplay routes audio through the loopback
-    echo "Playing $wav_path through BlackHole loopback..."
-    ffplay -nodisp -autoexit -loglevel quiet "$wav_path" 2>/dev/null
-    echo "Audio playback complete"
-  else
-    # Fallback: use afplay for speaker-only (no loopback)
-    echo "BlackHole unavailable — playing through speakers only (no mic capture)"
-    afplay "$wav_path" 2>/dev/null
-  fi
-}
-
 # Kill Chrome process listening on a specific debug port
 kill_chrome_port() {
   local port="$1"
@@ -99,65 +44,46 @@ kill_chrome_port() {
   fi
 }
 
+# launch_chrome <port> <name> <blackhole_device_name>
+# Launches one Chrome process. The device_name is logged for traceability;
+# actual per-Chrome device selection happens via caroline:selectedDeviceId
+# localStorage preference (set by set_audio_device_preference after launch).
 launch_chrome() {
-  local port="${1:-9222}"
-  local name="${2:-playbook}"
+  local port="${1:?port required}"
+  local name="${2:?name required}"
+  local blackhole_device_name="${3:?BlackHole device name required}"
+
   local chrome_app="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
-  # Quit existing Chrome with this specific debug port
+  # Quit existing Chrome on this specific debug port
   kill_chrome_port "$port" 2>/dev/null || true
   sleep 1
 
-  # Set up BlackHole audio loopback for real audio pipeline testing
-  setup_blackhole_audio 2>/dev/null || true
+  mkdir -p "/tmp/chrome-cdp-${name}-$$"
 
-  mkdir -p /tmp/chrome-cdp-"${name}"-"$$"
+  nohup "$chrome_app" \
+    --remote-debugging-port="${port}" \
+    --no-first-run \
+    --no-default-browser-check \
+    --disable-features=SigninPromo \
+    --disable-background-networking \
+    --disable-session-crashed-bubble \
+    --disable-restore-session-state \
+    --autoplay-policy=no-user-gesture-required \
+    --use-fake-ui-for-media-stream \
+    --disable-gpu \
+    --user-data-dir="/tmp/chrome-cdp-${name}-$$" \
+    "${WEB_URL}" \
+    > /dev/null 2>"/tmp/chrome-stderr-${name}.log" &
 
-  if [ "$BLACKHOLE_AVAILABLE" = true ]; then
-    # Real audio path: BlackHole loopback device as system mic.
-    nohup "$chrome_app" \
-      --remote-debugging-port="${port}" \
-      --no-first-run \
-      --no-default-browser-check \
-      --disable-features=SigninPromo \
-      --disable-background-networking \
-      --disable-session-crashed-bubble \
-      --disable-restore-session-state \
-      --autoplay-policy=no-user-gesture-required \
-      --use-fake-ui-for-media-stream \
-      --disable-gpu \
-      --disable-background-networking \
-      --user-data-dir=/tmp/chrome-cdp-"${name}"-"$$" \
-      "${WEB_URL}" \
-      > /dev/null 2>/tmp/chrome-stderr-"${name}".log &
-  else
-    local fake_audio="${FAKE_AUDIO_WAV:-${REPO_ROOT}/apps/web/public/test-assets/golden-path.wav}"
-    nohup "$chrome_app" \
-      --remote-debugging-port="${port}" \
-      --no-first-run \
-      --no-default-browser-check \
-      --disable-features=SigninPromo \
-      --disable-background-networking \
-      --autoplay-policy=no-user-gesture-required \
-      --use-fake-ui-for-media-stream \
-      --use-fake-device-for-media-stream \
-      --use-file-for-fake-audio-capture="${fake_audio}" \
-      --disable-session-crashed-bubble \
-      --disable-restore-session-state \
-      --disable-gpu \
-      --disable-background-networking \
-      --user-data-dir=/tmp/chrome-cdp-"${name}"-"$$" \
-      "${WEB_URL}" \
-      > /dev/null 2>/tmp/chrome-stderr-"${name}".log &
-  fi
-  CHROME_PID=$!
-  disown $CHROME_PID 2>/dev/null || true
-  echo $CHROME_PID > /tmp/chrome-cdp-"${name}"-"$$".pid
+  local chrome_pid=$!
+  disown $chrome_pid 2>/dev/null || true
+  echo $chrome_pid > "/tmp/chrome-cdp-${name}-$$.pid"
 
   # Wait for Chrome to be reachable
   for i in $(seq 1 30); do
     if curl -s "http://localhost:${port}/json" > /dev/null 2>&1; then
-      echo "Chrome ready on port ${port}" >&2
+      echo "Chrome (${name}) on port ${port} targeting BlackHole: ${blackhole_device_name}" >&2
       return 0
     fi
     sleep 1
@@ -168,7 +94,7 @@ launch_chrome() {
 
 chrome_stderr_errors() {
   local name="${1:-playbook}"
-  if grep -i "error\|simple_sources" /tmp/chrome-stderr-"${name}".log 2>/dev/null; then
+  if grep -i "error\|simple_sources" "/tmp/chrome-stderr-${name}.log" 2>/dev/null; then
     return 1
   fi
   return 0
@@ -214,15 +140,15 @@ auth_tab() {
   local token="${2}"
   local port="${3:-9222}"
 
-  node_cdp navigate "${WEB_URL}" --port "$port" --page-index "$idx"
+  node_cdp navigate "${WEB_URL}" --port "$port" --page-index "$idx" >&2
   sleep 2
-  node_cdp set-auth "$token" --port "$port" --page-index "$idx"
+  node_cdp set-auth "$token" --port "$port" --page-index "$idx" >&2
   sleep 1
-  node_cdp navigate "${WEB_URL}" --port "$port" --page-index "$idx"
+  node_cdp navigate "${WEB_URL}" --port "$port" --page-index "$idx" >&2
   sleep 3
 
   # Wait for WebMCP polyfill
-  node_cdp wait-ready --port "$port" --page-index "$idx" --timeout 30000
+  node_cdp wait-ready --port "$port" --page-index "$idx" --timeout 30000 >&2
 }
 
 auth_both() {
@@ -240,6 +166,20 @@ auth_both() {
   local TOKEN_B
   TOKEN_B=$(generate_token "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb" "user-b@caroline.dev")
   auth_tab 0 "$TOKEN_B" "$port_b" || { echo "ERROR: auth_tab for User B failed (port $port_b)" >&2; return 1; }
+}
+
+# set_audio_device_preference <port> <device_name>
+# Writes the BlackHole device LABEL into localStorage key
+# `caroline:selectedDeviceId` on the Chrome instance at <port>.
+# Must be called AFTER launch_chrome (page already at localhost:5050)
+# and BEFORE join_lobby (which triggers MediaService.start → AudioDeviceContext).
+set_audio_device_preference() {
+  local port="${1:?port required}"
+  local device_name="${2:?BlackHole device name required}"
+  node_cdp eval \
+    "localStorage.setItem('caroline:selectedDeviceId', '${device_name//\'/\'\\\'\'}')" \
+    --port "$port" --page-index 0 >/dev/null 2>&1 || true
+  echo "Set caroline:selectedDeviceId=${device_name} on port ${port}" >&2
 }
 
 # ─── Lobby ──────────────────────────────────────────────────────
@@ -298,27 +238,6 @@ get_url() {
   local idx="${1:-0}"
   local port="${2:-9222}"
   node_cdp get-url --port "$port" --page-index "$idx"
-}
-
-capture_audio() {
-  local url="${1:-/test-assets/golden-path.wav}"
-  local idx="${2:-0}"
-  local port="${3:-9222}"
-
-  local tools
-  tools=$(node_cdp get-tools --port "$port" --page-index "$idx" 2>/dev/null)
-  if echo "$tools" | python3 -c "import sys,json; sys.exit(0 if 'capture_audio' in json.dumps(json.load(sys.stdin)['tools']) else 1)" 2>/dev/null; then
-    node_cdp execute capture_audio "{\"url\":\"$url\"}" --port "$port" --page-index "$idx" 2>/dev/null
-  else
-    node_cdp execute play_test_audio "{\"url\":\"$url\"}" --port "$port" --page-index "$idx" 2>/dev/null
-  fi
-}
-
-play_test_audio() {
-  local url="${1:-/test-assets/golden-path.wav}"
-  local idx="${2:-0}"
-  local port="${3:-9222}"
-  node_cdp execute play_test_audio "{\"url\":\"$url\"}" --port "$port" --page-index "$idx"
 }
 
 # ─── Polling ────────────────────────────────────────────────────
@@ -406,11 +325,16 @@ run_two_player_playbook() {
   local port_b="${2:-9223}"
   local name="${3:-full-e2e}"
 
-  echo "=== Launching Chrome (Tab 0) ==="
-  launch_chrome "$port_a" "${name}-tab0" || return 1
+  # Resolve device names once
+  source "${SCRIPT_DIR}/setup-blackhole-instances.sh" || return 1
 
-  echo "=== Launching Chrome (Tab 1) ==="
-  launch_chrome "$port_b" "${name}-tab1" || return 1
+  echo "=== Launching Chrome A (port $port_a, device: $BLACKHOLE_2CH_NAME) ==="
+  launch_chrome "$port_a" "${name}-tab0" "$BLACKHOLE_2CH_NAME" || return 1
+  set_audio_device_preference "$port_a" "$BLACKHOLE_2CH_NAME"
+
+  echo "=== Launching Chrome B (port $port_b, device: $BLACKHOLE_16CH_NAME) ==="
+  launch_chrome "$port_b" "${name}-tab1" "$BLACKHOLE_16CH_NAME" || return 1
+  set_audio_device_preference "$port_b" "$BLACKHOLE_16CH_NAME"
 
   echo "=== Authenticating both users ==="
   auth_both "$port_a" "$port_b" || return 1
@@ -434,21 +358,11 @@ run_two_player_playbook() {
   echo "Tab 1:"
   panel_state 0 "$port_b" || true
 
-  echo "=== Capturing audio (tab 0) ==="
-  capture_audio "/test-assets/golden-path.wav" 0 "$port_a"
-  sleep 3
-
-  echo "=== Capturing audio (tab 1) ==="
-  capture_audio "/test-assets/golden-path.wav" 0 "$port_b"
-
   echo "=== Polling transcript (tab 0) ==="
   poll_transcript 0 90 5 "$port_a" && echo "Transcript OK" || echo "Transcript TIMEOUT"
 
   echo "=== Polling canvas (tab 0) ==="
   poll_canvas 0 180 15 "$port_a" && echo "Canvas OK" || echo "Canvas TIMEOUT"
-
-  echo "=== Restoring audio ==="
-  restore_audio_device 2>/dev/null || true
 
   echo "=== Playbook complete ==="
 }
@@ -459,8 +373,11 @@ run_golden_path() {
   local port="${1:-9222}"
   local name="${2:-golden}"
 
+  source "${SCRIPT_DIR}/setup-blackhole-instances.sh" || return 1
+
   echo "=== Launching Chrome ==="
-  launch_chrome "$port" "$name" || return 1
+  launch_chrome "$port" "$name" "$BLACKHOLE_2CH_NAME" || return 1
+  set_audio_device_preference "$port" "$BLACKHOLE_2CH_NAME"
 
   echo "=== Setting up user ==="
   ensure_users > /dev/null 2>&1 || true
@@ -477,17 +394,11 @@ run_golden_path() {
   fi
   echo "Lobby created: $LOBBY_ID"
 
-  echo "=== Capturing audio ==="
-  capture_audio "/test-assets/golden-path.wav" 0 "$port"
-
   echo "=== Polling transcript ==="
   poll_transcript 0 60 5 "$port"
 
   echo "=== Polling canvas ==="
   poll_canvas 0 120 15 "$port"
-
-  echo "=== Restoring audio ==="
-  restore_audio_device 2>/dev/null || true
 
   echo "=== Golden path complete ==="
 }

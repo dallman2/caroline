@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="epic-overview" data-epic="v1.5-architecture-consolidation" data-status="completed">
+<article data-doc-type="epic-overview" data-epic="v1.5-architecture-consolidation" data-status="active">
 
 <header>
   <h1>Epic Overview: v1.5 — Architecture Consolidation</h1>
@@ -98,7 +98,7 @@
         <tr>
           <td>D5</td>
           <td>Migrating AssemblyAI batch → streaming websocket</td>
-          <td>Provider SDK research; sprint 8.0 handles retries/alerting on the batch path. Streaming migration deferred.</td>
+          <td><strong>Un-deferred in Phase 6 / Sprint 0</strong> — End-Poem stress test exposed batch path chunk-boundary stochasticity as an architectural failure; RTT migration executed clean-cut (option C, no batch fallback). See <a href="phase-6/sprint-0-streaming-transcription-rtt/sprint.html">Phase 6 / Sprint 0</a> and the Phase 6 retrospective.</td>
         </tr>
       </tbody>
     </table>
@@ -179,6 +179,37 @@
         <td data-status="completed">Completed</td>
         <td>Phase 4 / Sprint 1</td>
       </tr>
+      <tr>
+        <td rowspan="5"><a href="phase-6/">Phase 6 — Transcription Real-Time Determinism (D5)</a></td>
+        <td><a href="phase-6/sprint-0-streaming-transcription-rtt/">Sprint 0</a></td>
+        <td>Streaming Transcription RTT (Batch Path Removal)</td>
+        <td data-status="completed">Completed</td>
+        <td>Phase 5 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-6/sprint-1-distiller-llm-determinism/">Sprint 1</a></td>
+        <td>Distiller LLM Determinism Pin</td>
+        <td data-status="completed">Completed</td>
+        <td>Phase 6 / Sprint 0</td>
+      </tr>
+      <tr>
+        <td><a href="phase-6/sprint-2-validation-and-seam-contracts/">Sprint 2</a></td>
+        <td>Variance Validation &amp; Seam Contract Lock</td>
+        <td data-status="blocked">Blocked — Chrome fake-audio-device routing blocks 2-speaker End-Poem test; harness fix scheduled in Phase 6 / Sprint 3</td>
+        <td>Phase 6 / Sprint 0 + Sprint 1 + Sprint 3 + Sprint 4 (variance measurement cannot execute until Sprint 4's harness pivot lands)</td>
+      </tr>
+      <tr>
+        <td><a href="phase-6/sprint-3-chrome-audio-injection-greenfield/">Sprint 3</a></td>
+        <td>Chrome Audio-Injection Greenfield</td>
+        <td data-status="blocked">Blocked — fake-device approach failed live (AUDIO_PIPELINE_BROKEN at 20:43:04Z on 2026-06-30); superseded by Sprint 4</td>
+        <td>Phase 6 / Sprint 0 + Sprint 1</td>
+      </tr>
+      <tr>
+        <td><a href="phase-6/sprint-4-two-instance-blackhole-harness-pivot/">Sprint 4</a></td>
+        <td>Two-Instance BlackHole Audio-Harness Pivot</td>
+        <td data-status="active">Active</td>
+        <td>Phase 6 / Sprint 0 + Sprint 1 + Sprint 3 (Sprint 3's empirical fake-device failure is the precondition)</td>
+      </tr>
     </tbody>
   </table>
 </section>
@@ -188,7 +219,7 @@
   <p>Target topology after this epic:</p>
   <ul>
     <li><strong>Backend</strong> (Express + Automerge + Redis) — sole mutation authority via <code>applyDistillation</code>; exposes SSE stream carrying CRDT sync + transcripts + peer-presence; emits <code>/metrics</code>; supervised mediasoup worker; in-process distiller background worker</li>
-    <li><strong>Audio Worker</strong> (unchanged) — mediasoup RTP → AssemblyAI; bounded retries on transient failures</li>
+    <li><strong>Audio Worker</strong> — mediasoup RTP → AssemblyAI Streaming v3 (Phase 6); per-producer WebSocket, <code>turn</code> with <code>end_of_turn=true</code> → Redis publish; bounded reconnect on transient WebSocket failures; PCM frame buffering (≥60ms chunks) per AssemblyAI v3 requirements</li>
     <li><strong>Web</strong> — one SSE connection per client; canvas mutations proxy through <code>applyDistillation</code>; uses the shared <code>toTLRecord</code>/<code>fromTLRecord</code> boundary</li>
     <li><strong>Shared</strong> — typed tldraw boundary; <code>AppError</code>; logger with <code>correlation_id</code>; distiller LLM/context/serializer utilities</li>
   </ul>
@@ -218,6 +249,8 @@
     <li><input type="checkbox"> AGENTS.md contains no unimplemented mandates (struck or moved to explicit backlog)</li>
     <li><input type="checkbox"> <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green</li>
     <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"> Transcription is deterministic — each canned End-Poem WAV produces approximately one <code>transcript.final</code> attributed to the correct speaker; run-to-run rubric variance across 3 consecutive End-Poem stress tests ≤ 1 point (Phase 6 / Sprint 2 measurement)</li>
+    <li><input type="checkbox"> Distiller LLM pin landed — <code>temperature=0</code> + <code>DISTILLER_LLM_SEED</code> honoured at both LLM call sites in <code>distiller-worker.service.ts</code>; batch transcription path fully removed (option C clean cut)</li>
   </ul>
 </section>
 

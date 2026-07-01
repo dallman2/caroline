@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef } from 'react';
+import { useEffect, useCallback } from 'react';
 import { registerTool, unregisterTool } from '../lib/webmcp';
 import { TOOL_DEFINITIONS } from '@caroline/shared';
 import { captureCanvasRegion } from '../services/canvas/capture';
@@ -45,7 +45,6 @@ interface WebMCPToolsOptions {
     localCameraActive: boolean;
     remotePeers: Array<{ userId: string; hasVideoTrack: boolean }>;
   };
-  onReplaceAudioTrack: (track: MediaStreamTrack | null) => Promise<boolean>;
   lobbyName: string;
   participantCount: number;
 }
@@ -80,12 +79,9 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     lobbyMetrics,
     isDebug,
     videoState,
-    onReplaceAudioTrack,
     lobbyName,
     participantCount,
   } = options;
-
-  const capturingRef = useRef(false);
 
   const getToolsToRegister = useCallback((): WebMCPToolRegistration[] => {
     const tools: WebMCPToolRegistration[] = [];
@@ -463,173 +459,6 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     }
 
     {
-      const d = def('capture_audio');
-      tools.push({
-        name: d.name,
-        description: d.description,
-        inputSchema: d.inputSchema,
-        external: d.external,
-        execute: async (input: Record<string, unknown>) => {
-          if (capturingRef.current) {
-            return { success: false, duration: 0, message: 'Audio capture already in progress' };
-          }
-          capturingRef.current = true;
-          const guardTimeout = setTimeout(() => { capturingRef.current = false; }, 60000);
-
-          const cleanup = () => {
-            clearTimeout(guardTimeout);
-            capturingRef.current = false;
-          };
-
-          const mode = (typeof input.mode === 'string' ? input.mode : 'replace_track') as 'replace_track' | 'system_audio';
-
-          const FETCH_TIMEOUT_MS = 10000;
-
-          let blobUrl: string;
-          if (typeof input.data === 'string' && input.data.length > 0) {
-            const parts = (input.data as string).split(',');
-            const mimeMatch = parts[0]?.match(/:(.*?);/);
-            const mime = mimeMatch?.[1] || 'audio/wav';
-            const binary = atob(parts[1]!);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) {
-              bytes[i] = binary.charCodeAt(i);
-            }
-            const blob = new Blob([bytes], { type: mime });
-            blobUrl = URL.createObjectURL(blob);
-            (window as unknown as Record<string, unknown>).__caroline_blob = blob;
-          } else {
-            const url = input.url as string;
-
-            let audioBuffer: ArrayBuffer;
-            try {
-              const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-              if (!response.ok) {
-                cleanup();
-                return { success: false, duration: 0, message: `Failed to fetch audio file: HTTP ${response.status}` };
-              }
-              audioBuffer = await response.arrayBuffer();
-            } catch (e) {
-              cleanup();
-              const msg = e instanceof DOMException && e.name === 'AbortError'
-                ? `Fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s`
-                : `Failed to fetch audio file: ${(e as Error).message}`;
-              return { success: false, duration: 0, message: msg };
-            }
-
-            const blob = new Blob([audioBuffer], { type: 'audio/wav' });
-            blobUrl = URL.createObjectURL(blob);
-          }
-
-          const audio = new Audio(blobUrl);
-          audio.loop = false;
-          audio.style.display = 'none';
-          document.body.appendChild(audio);
-
-          try {
-            await new Promise<void>((resolve, reject) => {
-              const removeListeners = () => {
-                audio.removeEventListener('canplaythrough', onReady);
-                audio.removeEventListener('error', onError);
-              };
-              const onReady = () => { removeListeners(); resolve(); };
-              const onError = () => { removeListeners(); reject(new Error('Audio element failed to load')) };
-              audio.addEventListener('canplaythrough', onReady, { once: true });
-              audio.addEventListener('error', onError, { once: true });
-              setTimeout(() => { removeListeners(); reject(new Error('Audio ready timeout after 15s')); }, 15000);
-              audio.load();
-            });
-          } catch (e) {
-            cleanup();
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            return { success: false, duration: 0, message: (e as Error).message };
-          }
-
-          if (mode === 'system_audio') {
-            audio.onended = () => {
-              URL.revokeObjectURL(blobUrl);
-              audio.remove();
-              cleanup();
-            };
-            try {
-              // system_audio routes through the system output (BlackHole loopback)
-              // → mic input → WebRTC producer. The audio MUST play audibly so the
-              // virtual loopback carries signal; volume=0 would mute the output
-              // and the mic would capture only silence.
-              await Promise.race([
-                audio.play(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
-              ]);
-            } catch (e) {
-              cleanup();
-              URL.revokeObjectURL(blobUrl);
-              audio.remove();
-              return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
-            }
-            return { success: true, duration: audio.duration || 0, message: 'System audio playback started — audio routes through system mic / BlackHole' };
-          }
-
-          // mode === 'replace_track': play first to produce real frames, then swap
-          audio.volume = 0;
-          try {
-            await Promise.race([
-              audio.play(),
-              new Promise((_, reject) => setTimeout(() => reject(new Error('Audio play timeout')), 5000))
-            ]);
-          } catch (e) {
-            cleanup();
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            return { success: false, duration: 0, message: `Audio play failed: ${(e as Error).message}. Ensure Chrome is launched with --autoplay-policy=no-user-gesture-required` };
-          }
-
-          try {
-            await new Promise<void>((resolve, reject) => {
-              const onProgress = () => { audio.removeEventListener('timeupdate', onProgress); resolve(); };
-              audio.addEventListener('timeupdate', onProgress, { once: true });
-              setTimeout(() => { audio.removeEventListener('timeupdate', onProgress); reject(new Error('Audio element did not produce frames within 2s')); }, 2000);
-            });
-          } catch (e) {
-            cleanup();
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            return { success: false, duration: 0, message: (e as Error).message };
-          }
-
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- HTMLMediaElement.captureStream() not in TS DOM types
-          const stream = (audio as any).captureStream() as MediaStream;
-          const track = stream.getAudioTracks()[0];
-          if (!track) {
-            cleanup();
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            return { success: false, duration: 0, message: 'Failed to capture audio track from media element — file may not contain an audio stream' };
-          }
-
-          const swapped = await onReplaceAudioTrack(track);
-          if (!swapped) {
-            cleanup();
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
-            return { success: false, duration: 0, message: 'Failed to replace audio track — no active audio producer. Ensure you are in a lobby with WebRTC connected.' };
-          }
-
-          audio.onended = async () => {
-            await onReplaceAudioTrack(null);
-            stream.getTracks().forEach((t: MediaStreamTrack) => t.stop());
-            URL.revokeObjectURL(blobUrl);
-            audio.remove();
-            cleanup();
-          };
-
-          return { success: true, duration: audio.duration || 0, message: 'Audio capture started — audio routes through WebRTC pipeline' };
-        },
-      });
-    }
-
-    {
       const d = def('get_video_state');
       tools.push({
         name: d.name,
@@ -716,7 +545,7 @@ export function useWebMCPTools(options: WebMCPToolsOptions) {
     onSetMode, onSetLanguage, onSetColorMode, onToggleSnip, onToggleVideo,
     panelStates, distillerActions,
     editor, automergeState, distillerQueue, lobbyMetrics, isDebug, videoState,
-    onReplaceAudioTrack, lobbyName, participantCount,
+    lobbyName, participantCount,
   ]);
 
   useEffect(() => {

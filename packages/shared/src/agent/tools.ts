@@ -484,27 +484,6 @@ export const TOOL_DEFINITIONS: Record<string, ToolDefinition> = {
     external: true,
   },
 
-  capture_audio: {
-    name: 'capture_audio',
-    description: 'Capture audio from a WAV file through the WebRTC microphone pipeline for transcription. Routes audio through AudioContext → MediaStreamDestination → WebRTC audio producer. Plays exactly once, then restores the original microphone.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        url: { type: 'string', description: 'URL to the WAV audio file to capture through the mic pipeline' },
-      },
-      required: ['url'],
-    },
-    outputSchema: {
-      type: 'object',
-      properties: {
-        success: { type: 'boolean' },
-        duration: { type: 'number' },
-        message: { type: 'string' },
-      },
-    },
-    external: true,
-  },
-
   get_video_state: {
     name: 'get_video_state',
     description: 'Query video pipeline state: local camera status and remote peer video tracks',

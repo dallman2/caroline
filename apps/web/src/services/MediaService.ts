@@ -296,8 +296,13 @@ export class MediaService {
 
   /**
    * Replace the WebRTC audio producer's source track.
-   * Pass a MediaStreamTrack to swap the mic input with a synthetic audio source
-   * (used by capture_audio tool). Pass null to restore the original mic track.
+   * Pass a MediaStreamTrack to swap the mic input with a synthetic audio source.
+   * Pass null to restore the original mic track.
+   *
+   * Currently unused by the End-Poem harness — retained as a generic synthetic-track
+   * swap API for future use cases (e.g. screen-reader audio injection, deliberate
+   * jitter testing). Was previously called by the capture_audio WebMCP tool, deleted
+   * in Phase 6 / Sprint 3 in favor of the per-Chrome-process fake-device approach.
    */
   async replaceAudioTrack(track: MediaStreamTrack | null): Promise<boolean> {
     if (!this.audioProducer) {

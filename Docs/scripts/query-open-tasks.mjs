@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// query-open-tasks.mjs — Extract all unchecked tasks from the Docs/ HTML tree.
+// query-open-tasks.mjs — Extract all unchecked tasks + open verification criteria
+// from the Docs/ HTML tree.
 // Usage: node Docs/scripts/query-open-tasks.mjs [--epic <name>] [--phase <num>]
 
 import { parseHTML } from 'linkedom';
 import { readFile } from 'node:fs/promises';
-import { resolve, relative, dirname, basename } from 'node:path';
+import { resolve, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readdir } from 'node:fs/promises';
 
@@ -29,7 +30,9 @@ export async function queryOpenTasks(opts = {}) {
   const phaseFilter = opts.phase != null ? String(opts.phase) : null;
 
   const tasks = [];
+  const verifications = [];
   let total = 0;
+  let totalVerifications = 0;
 
   for await (const filePath of walkHtml(docsRoot)) {
     const html = await readFile(filePath, 'utf-8');
@@ -41,7 +44,6 @@ export async function queryOpenTasks(opts = {}) {
     const docType = article.getAttribute('data-doc-type');
     if (docType !== 'sprint-plan') continue;
 
-    // Skip template files — they contain placeholder data
     const rel = relative(DOCS_ROOT, filePath);
     if (rel.startsWith('templates/')) continue;
 
@@ -51,6 +53,7 @@ export async function queryOpenTasks(opts = {}) {
     const phase = article.getAttribute('data-phase');
     if (phaseFilter !== null && phase !== phaseFilter) continue;
 
+    // Standard task items (execution plan)
     const taskItems = document.querySelectorAll('li[data-task-id]');
     for (const li of taskItems) {
       const checkbox = li.querySelector('input[type="checkbox"]');
@@ -73,9 +76,35 @@ export async function queryOpenTasks(opts = {}) {
       });
       total++;
     }
+
+    // Verification criteria in #verification section
+    const verificationSection = document.querySelector('section[id="verification"]');
+    if (verificationSection) {
+      const verItems = verificationSection.querySelectorAll('li');
+      for (const li of verItems) {
+        const checkbox = li.querySelector('input[type="checkbox"]');
+        if (!checkbox || checkbox.hasAttribute('checked')) continue;
+
+        // Get the verification text from the <span> or text content
+        const span = li.querySelector('span');
+        const text = (span ? span.textContent : li.textContent || '').trim();
+
+        verifications.push({
+          doc_path: relative(DOCS_ROOT, filePath),
+          epic,
+          phase,
+          sprint: article.getAttribute('data-sprint'),
+          text: text.substring(0, 120),
+        });
+        totalVerifications++;
+      }
+    }
   }
 
-  return { total_open: total, tasks };
+  // Count sprints with open verifications
+  const sprintCount = new Set(verifications.map(v => `${v.epic}/phase-${v.phase}/sprint-${v.sprint}`)).size;
+
+  return { total_open: total, tasks, open_verifications: totalVerifications, verifications_across_sprints: sprintCount, verifications };
 }
 
 function printReport(result) {
@@ -94,7 +123,30 @@ function printReport(result) {
       doc_path: t.doc_path,
     });
   }
-  console.log(JSON.stringify({ total_open: result.total_open, epics: grouped }, null, 2));
+
+  // Group verifications by epic/phase/sprint
+  const verGrouped = {};
+  for (const v of result.verifications) {
+    const ep = v.epic || 'unknown';
+    const ph = v.phase || 'unknown';
+    const sp = v.sprint || 'unknown';
+    verGrouped[ep] = verGrouped[ep] || {};
+    verGrouped[ep][`phase-${ph}`] = verGrouped[ep][`phase-${ph}`] || {};
+    verGrouped[ep][`phase-${ph}`][`sprint-${sp}`] = verGrouped[ep][`phase-${ph}`][`sprint-${sp}`] || [];
+    verGrouped[ep][`phase-${ph}`][`sprint-${sp}`].push({
+      text: v.text,
+      doc_path: v.doc_path,
+    });
+  }
+
+  const output = {
+    total_open: result.total_open,
+    open_verifications: result.open_verifications,
+    verifications_across_sprints: result.verifications_across_sprints,
+    epics: grouped,
+    verification_criteria: verGrouped,
+  };
+  console.log(JSON.stringify(output, null, 2));
 }
 
 // CLI

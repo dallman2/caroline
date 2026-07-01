@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 2: Variance Validation & Seam Contract Lock — Phase 6 — v1.5-architecture-consolidation</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.5-architecture-consolidation" data-phase="6" data-sprint="2" data-status="blocked" data-acceptance-gate="required">
+
+<!-- Corrective status edit (Phase 6 audit, 2026-06-30): article was auto-flipped to "completed"
+     by mark-tasks-complete.mjs when all data-task-id boxes were checked, but the #verification
+     acceptance gate (rubric-score variance ≤ 1 across 3 runs) has never been measured — blocked
+     on the Chrome fake-audio-device 2-tab routing issue. See phase-6-retrospective.html:11.
+     Task boxes 2.1 and 2.2 (the three-run measurement) were also corrected to unchecked below.
+     data-acceptance-gate="required" added by Phase 6 / Sprint 3 toolchain fix to prevent
+     recurrence on future sprints with the same shape. -->
+
+<header>
+  <h1>Sprint 2: Variance Validation &amp; Seam Contract Lock</h1>
+  <div class="meta">
+    <span>Phase: 6</span>
+    <span>Sprint: 2</span>
+    <span>Depends on: Phase 6 / Sprint 0 + Phase 6 / Sprint 1 (both determinism levers must be live before variance can be measured)</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Empirically confirm that Phase 6's two determinism levers (streaming transcription from Sprint 0 + LLM pin from Sprint 1) have collapsed End-Poem rubric-score variance below the architectural-failure threshold. Run the End-Poem stress test <strong>three times back-to-back</strong> on the deployed stack; assert that the rubric score variance ≤ 1 and that the Tab 1 = 0-shapes regression is no longer correlated with transcription completeness. Lock the new seam contracts in SEAMS.md, declare D5 un-deferred in the epic overview, and write the Phase 6 retrospective.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Sprint 0 and Sprint 1 are <em>structural</em> changes — they remove the architectural sources of variance. Sprint 2 is the <em>empirical</em> validation that the structural fixes actually work as intended. Without this sprint, the team has no evidence that the levers landed correctly; future regressions in the streaming path (e.g. a new WebSocket flakiness source) would be indistinguishable from "the original bug wasn't actually fixed". This sprint produces the baseline variance numbers that future sprints can compare against.</p>
+  <p><strong>Why three runs:</strong> one run can pass by luck — the pre-Phase-6 code occasionally hit 11/13 by chance. Three back-to-back runs with both levers live — same canned WAVs, same distiller seed, same container stack — establish a baseline distribution. If the scores land within ±1 of each other across three runs, the determinism contract holds; if not, we re-open the Phase 6 plan and look for additional variance sources (e.g. SSE write timing, Redis stream ordering micro-timing, the orthogonal CRDT convergence issue deferred in Sprint 0).</p>
+  <p><strong>Tab 1 = 0 shapes is NOT expected to fully disappear.</strong> That's the CRDT SSE convergence issue, which Sprint 0 explicitly deferred (out-of-scope). The Sprint 2 expectation is that Tab 1 receives more shapes than before (because transcription completeness is now deterministic, the distiller produces consistent output on every run), but Tab 1 may still hit the occasional SSE write-failure clobber. Measure, document, and queue the CRDT issue for a future epic.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ol>
+      <li>Run the End-Poem stress test three times consecutively on the post-Sprint 1 deployed stack; capture rubric scores, Tab 0/Tab 1 shape counts, transcript entry counts, and speaker distribution</li>
+      <li>Compute variance across the three runs and assert ≤ 1 rubric-point variance</li>
+      <li>Capture and commit the three result bundles + a measurement reference doc under the Phase 6 / Sprint 2 directory for future regression comparison</li>
+      <li>Update epic-overview.html: mark D5 as un-deferred, mark Phase 6 status as completed, update the phase-structure table to include Phase 6 entries</li>
+      <li>Update the v1.5 acceptance criteria to reference Phase 6's determinism contribution (transcription completeness + LLM determinism) where appropriate</li>
+      <li>Write a Phase 6 retrospective documenting what was un-deferred, what worked, what was deferred again, and what the next orthogonal initiative (CRDT convergence) looks like</li>
+      <li>Regenerate all doc navigation via <code>generate-index.mjs</code> and run <code>validate-docs.mjs</code> + <code>check-doc-drift.mjs</code> clean</li>
+      <li>If variance is &gt; 1 on any pair of runs, do NOT mark Phase 6 complete — write a "Variance Surprises" section in the retrospective and queue a follow-up sprint to investigate additional variance sources</li>
+    </ol>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li><strong>Fixing the CRDT SSE convergence (Tab 1 = 0 shapes)</strong> — explicitly deferred from Sprint 0. If three consecutive runs each hit Tab 1 = 0, document it but do not block Phase 6 closure on it; the failure is now reproducible, not stochastic, which is the prerequisite for the next epic to attack it cleanly.</li>
+      <li><strong>capture_audio CDP reliability (6/25 failures)</strong> — orthogononal test-harness issue. Document in the retrospective as known test-harness noise; do not fix here.</li>
+      <li><strong>Tuning the distiller cadence</strong> — user-deferred in Sprint 1. Cadence research belongs in a future epic.</li>
+      <li><strong>Prompt engineering to fix zero arrows/frames</strong> — distiller output quality, not determinism. Separate epic.</li>
+      <li><strong>AssemblyAI billing analysis</strong> — the three-run measurement should log WebSocket session durations; do not aggregate billing impact here.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Deploy And Stabilize The Stack</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Rebuild and redeploy after Sprint 0 + Sprint 1 land</strong>
+        <data data-files="apps/audio-worker/src/, apps/backend/src/services/distiller-worker.service.ts"></data>
+        <p>Verify Sprint 0 and Sprint 1 are both merged to main. Run:</p>
+        <pre><code>pnpm build
+source scripts/ensure-lan-ip.sh
+docker compose up -d --build</code></pre>
+        <p>Verify all 7 containers are up: backend, web, audio-worker, ascent, mcp-bridge, postgres, redis. Confirm <code>docker compose logs audio-worker 2&gt;&amp;1 | grep "Realtime transcriber"</code> produces no errors during a test lobby creation (the audio-worker is now opening RTT sessions on demand, not on container boot).</p>
+        <p>Then make three test lobies sequentially (one per End-Poem run) and confirm each one opens a streaming session cleanly: check audio-worker logs for <code>"Realtime transcriber session open"</code> for each producer.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Three-Run Variance Measurement</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <!-- Corrective uncheck (Phase 6 audit): empirical measurement not executed — blocked on
+           Chrome harness fix landing in Phase 6 / Sprint 3. -->
+      <div>
+        <strong>Task 2.1: Run the End-Poem stress test three consecutive times</strong>
+        <data data-files="apps/web/e2e/end-poem-playbook.sh, apps/web/e2e/end-poem-verification.mjs"></data>
+        <p>Execute in three back-to-back invocations, capturing each run's result bundle:</p>
+        <pre><code>for run in 1 2 3; do
+  END_POEM_RUN_ID="phase6-variance-run-${run}" \
+    bash apps/web/e2e/end-poem-playbook.sh \
+    &gt; "/tmp/end-poem-result-run${run}.json" \
+    2&gt; "/tmp/end-poem-stderr-run${run}.log"
+  node apps/web/e2e/end-poem-verification.mjs \
+    --file "/tmp/end-poem-result-run${run}.json" \
+    &gt; "/tmp/end-poem-rubric-run${run}.json" \
+    2&gt;&amp;1
+  echo "Run ${run} rubric: $(jq -r .score /tmp/end-poem-rubric-run${run}.json)"
+done</code></pre>
+        <p><strong>Between each run:</strong> clean up the lobby (the playbook's <code>cleanup</code> trap should handle this, but double-check via <code>curl -X DELETE http://localhost:4050/api/v1/lobby/${LOBBY_ID}</code> if <code>man 1 curl</code> variance is suspected). Do not restart containers between runs — the goal is to measure variance over the same runtime state.</p>
+      </div>
+    </li>
+
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <!-- Corrective uncheck (Phase 6 audit): variance computation depends on Task 2.1 measurement. -->
+      <div>
+        <strong>Task 2.2: Compute variance across the three runs</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/"></data>
+        <p>Build a summary table of: rubric score, Tab 0 shape count, Tab 1 shape count, transcript entry count, User A entries, User B entries, distinct speakers, distiller actions, distiller LLM invocations. The expected improvement vs the pre-Phase-6 baseline (7/13 rubric, 5 Tab 0 / 0 Tab 1, 50 transcript entries, 45 A / 5 B split, 2 distiller invocations) is:</p>
+        <ul>
+          <li>Rubric score increase by ≥ 1 point across all three runs (currently 7, target ≥ 8)</li>
+          <li>Speaker distribution closer to interleaved (target: User A + User B counts within ±20% of each other, was 45 vs 5 in baseline)</li>
+          <li>Transcript entry count near 25 (one per canned WAV, was 50 with significant noise/silence-derived entries)</li>
+          <li><strong>Rubric-score variance ≤ 1 across the three runs</strong> (the primary acceptance gate)</li>
+          <li>Tab 1 ≥ 1 shape on at least one of three runs (the CRDT issue is orthogonal, but more consistent transcript input should reduce clobber timing window)</li>
+        </ul>
+        <p>Commit the three raw result bundles + the summary table to <code>Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/</code> as <code>measurement-reference.html</code> formatted as a reference doc per <code>Docs/templates/reference.html</code>. Do not commit the 100MB+ raw Automerge snapshots — strip to summary fields via the existing <code>strip_shapes</code> helper.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Epic Overview + Acceptance Criteria Updates</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Un-defer D5 in epic-overview.html</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
+        <p>In the Out-of-Scope table at <code>epic-overview.html:100-104</code>, locate row D5 ("Migrating AssemblyAI batch → streaming websocket") and update its <strong>Rationale</strong> cell from "Provider SDK research; sprint 8.0 handles retries/alerting on the batch path. Streaming migration deferred." to: "<strong>Un-deferred in Phase 6 / Sprint 0</strong> — End-Poem stress test exposed batch path chunk-boundary stochasticity as an architectural failure; RTT migration executed clean-cut (option C, no batch fallback). See Phase 6 retrospective."</p>
+        <p>In the Phase Structure table at <code>:108-183</code>, append three rows (or however many rows fit the existing pattern) for Phase 6 / Sprint 0, Sprint 1, Sprint 2 — link to the new <code>phase-6/sprint-0-streaming-transcription-rtt/sprint.html</code> et al. Mark each with <code>data-status="completed"</code> if Sprint 2's variance results meet the ≤1 variance gate; mark with <code>data-status="blocked"</code> if the gate fails (escalate to a new sprint to investigate).</p>
+        <p>In the Architecture section at <code>:186-195</code>, update the Audio Worker bullet from "Audio Worker (unchanged) — mediasoup RTP → AssemblyAI; bounded retries on transient failures" to "Audio Worker — mediasoup RTP → AssemblyAI Streaming RTT (Phase 6); per-producer WebSocket, transcript.final → Redis publish".</p>
+      </div>
+    </li>
+
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update v1.5 acceptance criteria</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-overview.html"></data>
+        <p>At <code>epic-overview.html:208-222</code>, the Acceptance Criteria list covers Phase 0 through Phase 5 outcomes. Add a Phase 6 entry:</p>
+        <pre><code>&lt;li&gt;&lt;input type="checkbox"&gt; Transcription is deterministic — each canned End-Poem WAV produces approximately one transcript.final attributed to the correct speaker; run-to-run rubric variance across 3 consecutive End-Poem stress tests ≤ 1 point (Phase 6 / Sprint 2 measurement)&lt;/li&gt;
+&lt;li&gt;&lt;input type="checkbox"&gt; Distiller LLM pin landed — temperature=0 + DISTILLER_LLM_SEED honoured at both LLM call sites in distiller-worker.service.ts&lt;/li&gt;</code></pre>
+        <p>Mark these checked iff Sprint 2's measurement meets the variance gate.</p>
+      </div>
+    </li>
+
+    <li data-task-id="3.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.3: Update epic-backlog.html</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/epic-backlog.html"></data>
+        <p>If epic-backlog.html had an entry for "AssemblyAI Streaming RTT migration", strike it as completed in Phase 6 / Sprint 0. Add new deferred items from Sprint 2's measurement: (1) CRDT SSE convergence if Tab 1 still hits 0, (2) distiller cadence tuning if the user wants to act on it, (3) capture_audio CDP reliability hardening if it's still hitting ≥25% failure rate.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Retrospective And Doc Closure</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Write the Phase 6 retrospective</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/phase-6-retrospective.html"></data>
+        <p>Use <code>Docs/templates/retrospective.html</code>. Document: D5 un-deferral decision (why now, what changed from the original deferral rationale); Sprint 0 clean-cut decision (why option C over A or B — no rollback risk accepted); Sprint 1 cadence-vs-determinism trade (user explicitly chose to keep the existing cadence and pin the LLM instead); variance measurement outcome (the three rubric scores + variance); what was deferred again and why (CRDT convergence, capture_audio CDP reliability); what didn't work as expected (Tab 1 shape counts, LLM determinism vs DeepSeek cache drift — if observed).</p>
+      </div>
+    </li>
+
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Regenerate doc navigation indices</strong>
+        <data data-files="Docs/index.html, Docs/epics/v1.5-architecture-consolidation/index.html, Docs/epics/v1.5-architecture-consolidation/phase-6/index.html"></data>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code> to rebuild all navigation pages to include Phase 6 and its three sprints. Run <code>node Docs/scripts/validate-docs.mjs --verbose</code> and <code>node Docs/scripts/check-doc-drift.mjs</code> and confirm both pass clean — drift errors usually indicate bad <code>data-files</code> paths introduced by the new sprint plans; fix before declaring Phase 6 closed.</p>
+      </div>
+    </li>
+
+    <li data-task-id="4.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.3: Mark Phase 6 sprint tasks complete in the doc machinery</strong>
+        <data data-files="Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-0-streaming-transcription-rtt/sprint.html, Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-1-distiller-llm-determinism/sprint.html, Docs/epics/v1.5-architecture-consolidation/phase-6/sprint-2-validation-and-seam-contracts/sprint.html"></data>
+        <p>Use the docs toolchain to mark all sprint task checkboxes as complete now that the work is empirically validated. Per AGENTS.md mandate, do NOT hand-edit <code>&lt;input type="checkbox"&gt;</code> attributes directly; build JSON manifests and pipe them to <code>mark-tasks-complete.mjs</code>:</p>
+        <pre><code># Build manifest for each sprint's task IDs and pipe to the script
+echo '{"tasks":[{"doc":"epics/v1.5-architecture-consolidation/phase-6/sprint-0-streaming-transcription-rtt/sprint.html","task_id":"1.1"}, ...]}' \
+  | node Docs/scripts/mark-tasks-complete.mjs</code></pre>
+        <p>The script auto-updates <code>data-status="completed"</code> on the article when all tasks in a sprint are checked. This is the canonical Phase 6 closure signal — <code>query-open-tasks.mjs | grep -c v1.5</code> should return zero.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Stress test harness</td><td><code>end-poem-playbook.sh</code> + <code>end-poem-verification.mjs</code> — unchanged from Sprint 0</td></tr>
+      <tr><td>Variance analysis</td><td>Ad-hoc shell + jq; results committed as <code>measurement-reference.html</code> using <code>Docs/templates/reference.html</code></td></tr>
+      <tr><td>Doc mutation</td><td><code>generate-index.mjs</code>, <code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code>, <code>mark-tasks-complete.mjs</code></td></tr>
+      <tr><td>Retrospective</td><td><code>Docs/templates/retrospective.html</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>Three consecutive End-Poem runs completed; result bundles committed under Phase 6 / Sprint 2</span></li>
+    <li><input type="checkbox"><span>Rubric-score variance across the three runs ≤ 1 (the architectural determinism gate — primary acceptance)</span></li>
+    <li><input type="checkbox"><span>Speaker distribution improved: User A vs User B transcript counts within ±20% of each other across all three runs (was 45 vs 5 in pre-Phase-6 baseline)</span></li>
+    <li><input type="checkbox"><span>Transcript entry count near 25 (one per WAV) across runs; noise-derived empty-transcript entries eliminated</span></li>
+    <li><input type="checkbox"><span><code>measurement-reference.html</code> committed under <code>phase-6/sprint-2-validation-and-seam-contracts/</code></span></li>
+    <li><input type="checkbox"><span>Epic overview D5 row un-deferred; Phase 6 rows in phase-structure table marked completed</span></li>
+    <li><input type="checkbox"><span>v1.5 acceptance criteria updated with Phase 6 entries and checked iff variance gate passes</span></li>
+    <li><input type="checkbox"><span>Phase 6 retrospective committed (<code>phase-6-retrospective.html</code> using the retrospective template)</span></li>
+    <li><input type="checkbox"><span><code>generate-index.mjs</code> regenerated navigation cleanly</span><code>node Docs/scripts/generate-index.mjs</code></li>
+    <li><input type="checkbox"><span><code>validate-docs.mjs</code> + <code>check-doc-drift.mjs</code> clean</span><code>node Docs/scripts/validate-docs.mjs &amp;&amp; node Docs/scripts/check-doc-drift.mjs</code></li>
+    <li><input type="checkbox"><span><code>query-open-tasks.mjs | grep -c v1.5</code> returns 0 open tasks (all Phase 6 sprint task boxes flipped to checked via <code>mark-tasks-complete.mjs</code>)</span><code>node Docs/scripts/query-open-tasks.mjs | grep -c v1.5</code></li>
+  </ul>
+  <p><strong>Failure path:</strong> if rubric-score variance &gt; 1 on any pair of runs, do NOT mark Phase 6 complete. Add a "Variance Surprises" section to the retrospective identifying the residual variance source (candidates: SSE write timing for the persisted docs, Redis stream ordering micro-timing, DeepSeek cache drift on identical seeds). Open a new sprint (Phase 6 / Sprint 3) targeting the residual source explicitly; mark Phase 6 <code>data-status="blocked"</code> until the variance is within the gate.</p>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.5-architecture-consolidation</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 6</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 2: Variance Validation &amp; Seam Contract Lock</span>
+</nav>
+
+</article>
+
+</body>
+</html>

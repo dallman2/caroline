@@ -24,7 +24,7 @@ pnpm --filter @caroline/web test
 |---------|-----|------|
 | `@caroline/backend` | `apps/backend` | Express API (auth, lobby CRDT/sync via SSE, Redis streams, Automerge persist, WebRTC signaling, **in-process distiller worker** — no standalone distiller service) |
 | `@caroline/web` | `apps/web` | React 19 + React Router 7 SPA with tldraw infinite canvas |
-| `@caroline/audio-worker` | `apps/audio-worker` | Express API: AssemblyAI transcription via mediasoup RTP |
+| `@caroline/audio-worker` | `apps/audio-worker` | Express API: AssemblyAI Streaming RTT (v3 `StreamingTranscriber`) via mediasoup RTP — per-producer WebSocket, `turn` with `end_of_turn=true` → Redis publish |
 | `@caroline/ascent` | `apps/ascent` | React 19 + Three.js scroll-narrative marketing site; deploys to Firebase (separate from the app stack) |
 | `@caroline/mcp-bridge` | `apps/mcp-bridge` | Local MCP relay container (Dockerfile only; no package.json) |
 

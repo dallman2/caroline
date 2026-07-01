@@ -161,10 +161,10 @@ PYEOF
 | Flag | Meaning | Required action |
 |------|---------|-----------------|
 | `EARLY_INFRA_FAILURE` | First 2 turns both failed — Chrome/WebRTC/backend issue, not distiller | **Abort immediately.** Report infrastructure failure. Do NOT change distiller prompts. |
-| `HIGH_ERRORS(N%)` | ≥30% of turns have capture_audio errors | **Abort.** Report error rate. Check if errors are on one tab (WebRTC issue) or both (backend/infra). |
+| `HIGH_ERRORS(N%)` | ≥30% of turns have transcript stall errors | **Abort.** Report error rate. Check if errors are on one Chrome instance or both. |
 | `NO_SHAPES_AFTER_120s` | 2+ minutes of audio with zero shapes produced | **Abort.** Distiller is not extracting anything. Check distiller logs for API errors or prompt blockage. |
 | `STALLED_AT_N_SHAPES` | Shape count frozen for 3+ snapshots after 3 minutes | **Abort.** Distiller stopped producing new shapes. It may have reached its "done" threshold prematurely. |
-| `AUDIO_PIPELINE_BROKEN` | Pre-playback transcript verification gate failed: no transcript entries within 45s of a diagnostic capture_audio | **Abort immediately.** The audio pipeline is not delivering data — check mediasoup RTP relay, audio-worker UDP socket, and AssemblyAI connectivity. This aborts in ~45s instead of 120s. |
+| `AUDIO_PIPELINE_BROKEN` | Pre-playback transcript verification gate failed: no transcript entries within 45s of continuous fake-device streaming | **Abort immediately.** The audio pipeline is not delivering data — check mediasoup RTP relay, audio-worker UDP socket, and AssemblyAI connectivity. This aborts in ~45s instead of 120s. |
 
 ### Step 3: Abort or continue
 

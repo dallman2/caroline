@@ -114,7 +114,7 @@ The relay returns its management tools. To get Caroline's tools, use
 `webmcp_list_tools` which returns tools from connected browser sources.
 The tool set changes based on the current page context:
 - Dashboard: `create_lobby`, `join_lobby`, `terminate_session`, `delete_lobby`
-- Lobby: `get_canvas_shapes`, `toggle_video`, `get_transcript`, `capture_audio`, etc.
+- Lobby: `get_canvas_shapes`, `toggle_video`, `get_transcript`, `play_test_audio`, etc.
 - Login page: `authenticate`
 
 Only 25 external tools are visible — 4 internal debug tools
@@ -179,7 +179,7 @@ unsure, prefer tools with names that contain keywords from the intent.
 | log out, terminate, end session | `terminate_session` |
 | video, camera on, camera off | `toggle_video` |
 | play audio, test audio, WAV | `play_test_audio` |
-| capture audio, inject audio, pipeline | `capture_audio` |
+| (deleted in Phase 6 / Sprint 3) | — |
 | video state, camera status | `get_video_state` |
 | debug, internal state | `get_debug_state` |
 | automerge, doc dump | `get_automerge_state` |
@@ -315,22 +315,19 @@ Seeded via `POST /api/v1/dev/ensure-user` (non-production only).
 `set_transcription_language`, `set_color_mode`, `toggle_snip_mode`,
 `toggle_video`, `get_canvas_shapes`, `get_shape_detail`, `promote_region`,
 `delete_shape`, `get_transcript`, `get_caroline_actions`, `play_test_audio`,
-`capture_audio`, `get_video_state`, `configure_devices`
+`get_video_state`, `configure_devices`
 
 ### Internal debug tools (4 — hidden from external agents)
 `get_debug_state`, `get_automerge_state`, `get_distiller_queue`, `get_lobby_metrics`
 
-### Key tool: capture_audio
-Routes a WAV file through the WebRTC microphone pipeline:
-1. Fetches WAV file, creates Blob URL
-2. Creates `<audio>` element, attaches to DOM, awaits `canplaythrough`
-3. Calls `HTMLMediaElement.captureStream()` to get a MediaStream
-4. Calls `MediaService.replaceAudioTrack(track)` to swap the WebRTC audio
-   producer's source
-5. Plays audio, then auto-restores original mic on `ended`
-
-Input: `{ url: "/test-assets/golden-path.wav" }`
-Output: `{ success: true, duration: <seconds>, message: "Audio capture started..." }`
+### Audio Injection (Chrome Fake-Device)
+As of Phase 6 / Sprint 3, audio injection into the pipeline is handled by Chrome's
+per-process `--use-file-for-fake-audio-capture=<WAV>` flag. The End-Poem playbook
+launches two Chrome instances (one per speaker), each with its own composite WAV.
+Audio flows `fake-audio-device → getUserMedia → mediasoup-client Producer → RTP
+→ audio-worker → StreamingTranscriber` — byte-identical to a real microphone.
+See `apps/web/e2e/end-poem-playbook.sh` and
+`apps/web/e2e/test-helpers.sh::launch_chrome`.
 
 ## Timing Expectations
 
@@ -339,9 +336,8 @@ Output: `{ success: true, duration: <seconds>, message: "Audio capture started..
 | MCP session initialization | <1s |
 | `tools/list` round-trip (relay stdio + embed WS) | <500ms |
 | `tools/call` (synchronous tool) | 100ms-2s |
-| `tools/call` (capture_audio) | Returns immediately, audio plays in background |
-| Audio playback (golden-path.wav) | ~6s (6.1s file) |
-| AssemblyAI transcription | 5-15s after chunk flush |
+| Audio playback (golden-path.wav via play_test_audio) | ~6s (6.1s file) |
+| AssemblyAI transcription | 5-15s after audio frames |
 | Distiller (LLM shapes) | 15-45s after transcription |
 | Canvas shape visibility | 30-120s total from audio capture |
 

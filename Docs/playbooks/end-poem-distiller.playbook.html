@@ -16,7 +16,7 @@
     <span>Type: playbook</span>
     <span>Status: active</span>
     <span>Modes: --pipeline-only (default), --long, --rubric-only</span>
-    <span>Tools: capture_audio, get_canvas_shapes, get_caroline_actions, get_transcript, get_automerge_state</span>
+    <span>Tools: get_canvas_shapes, get_caroline_actions, get_transcript, get_automerge_state</span>
   </div>
 </header>
 
@@ -29,11 +29,11 @@
   <h2>Decomposed Modes</h2>
 
   <h3 data-mode="pipeline-only">--pipeline-only (default, ~90s)</h3>
-  <p>Audio pipeline canary. Runs the transcript verification gate + 2 real audio turns, asserts transcript entries appear, then exits. No distiller rubric. Requires Chrome, backend, audio-worker. Uses BlackHole on macOS for real-mic audio path, or captureStream replaceTrack fallback on other platforms.</p>
+  <p>Audio pipeline canary. Runs the transcript verification gate + 2 real audio turns, asserts transcript entries appear, then exits. No distiller rubric. Requires Chrome, backend, audio-worker. Uses two-instance BlackHole on macOS (BlackHole 2ch for Voice 1 + BlackHole 16ch for Voice 2) with <code>naudiodon</code> parallel composite-WAV playback and per-Chrome <code>caroline:selectedDeviceId</code> localStorage label → <code>AudioDeviceContext</code> label→GUID resolver → <code>getUserMedia({audio:{deviceId:{exact}}})</code>. No system-default swap. Other platforms unsupported (BlackHole/naudiodon/PortAudio are macOS-native).</p>
   <ul>
     <li><strong>Purpose:</strong> Fast CI/CD audio pipeline health check</li>
     <li><strong>Runtime:</strong> ~90 seconds</li>
-    <li><strong>Deps:</strong> Chrome, BlackHole (macOS) or captureStream fallback</li>
+    <li><strong>Deps:</strong> Chrome, BlackHole 2ch + BlackHole 16ch (<code>brew install --cask blackhole-2ch blackhole-16ch</code>), ffmpeg (<code>brew install ffmpeg</code>), <code>ASSEMBLYAI_API_KEY</code></li>
     <li><strong>Abort:</strong> AUDIO_PIPELINE_BROKEN if no transcript within 45s</li>
     <li><strong>Exit code:</strong> 0 on pass, 1 on abort</li>
   </ul>
@@ -125,32 +125,28 @@
   <h2>Steps</h2>
   <ol>
     <li data-step-id="1">
-      <p data-intent>Launch Chrome with two tabs on localhost:5050 using silent fake audio capture</p>
-      <p class="note">Coordinator sets FAKE_AUDIO_WAV=silence.wav to avoid golden-path.wav leaking into the distiller pipeline during inter-turn gaps. Uses --autoplay-policy=no-user-gesture-required and --use-fake-device-for-media-stream.</p>
+      <p data-intent>Launch two Chrome instances, each bound to its own BlackHole device via localStorage preference</p>
+      <p class="note">Coordinator launches two Chrome instances (Voice 1 on port 9222 targeting BlackHole 2ch, Voice 2 on port 9223 targeting BlackHole 16ch). Each Chrome process receives its assigned device label via <code>caroline:selectedDeviceId</code> localStorage key (set by <code>set_audio_device_preference</code> in test-helpers.sh). <code>AudioDeviceContext</code> resolves the label→GUID at lobby mount, producing a <code>deviceId: { exact }</code> constraint in getUserMedia — structurally identical to a real user selecting a mic.</p>
     </li>
     <li data-step-id="2">
-      <p data-intent>Authenticate User A on Tab 0 and User B on Tab 1</p>
-      <p class="note">Uses test-helpers.sh auth_both which seeds dev users and sets JWT in localStorage.</p>
+      <p data-intent>Authenticate User A on Chrome A and User B on Chrome B</p>
+      <p class="note">Uses test-helpers.sh auth_both which seeds dev users and sets JWT in localStorage. Each Chrome instance has one tab (page-index 0).</p>
     </li>
     <li data-step-id="3">
-      <p data-intent>Create lobby named "End Poem Stress Test" on Tab 0</p>
+      <p data-intent>Create lobby named "End Poem Stress Test" on Chrome A</p>
       <data data-expect-contains>{"id": "..."}</data>
     </li>
     <li data-step-id="4" data-participant="cross">
-      <p data-intent>Join the lobby on Tab 1 using the captured lobby ID</p>
-      <p class="note">Wait 5s for WebRTC connection + WebMCP polyfill registration in lobby context.</p>
+      <p data-intent>Join the lobby on Chrome B using the captured lobby ID</p>
+      <p class="note">Wait up to 80s for WebRTC connection + mediasoup producer creation on both instances (polled via GET /api/v1/webrtc/{lobbyId}/producers). Requires both audio producers to be live before proceeding.</p>
     </li>
-    <li data-step-id="5" data-participant="A">
-      <p data-intent>Play Voice 1 turn 001 through capture_audio on Tab 0</p>
-      <data data-expect-contains>{"success": true}</data>
+    <li data-step-id="5">
+      <p data-intent>Start parallel composite-WAV playback to both BlackHole devices via naudiodon</p>
+      <p class="note"><code>play-composite-wavs.mjs</code> opens two PortAudio output streams in a single Node process: Voice 1's composite to BlackHole 2ch, Voice 2's composite to BlackHole 16ch. Both streams play simultaneously. Chrome's getUserMedia captures each stream through its assigned BlackHole device — the real-mic path, not a synthetic track swap.</p>
     </li>
-    <li data-step-id="6" data-participant="B">
-      <p data-intent>Play Voice 2 turn 002 through capture_audio on Tab 1</p>
-      <data data-expect-contains>{"success": true}</data>
-    </li>
-    <li data-step-id="7">
-      <p data-intent>Repeat interleaved playback for all 76 turns, alternating Tab 0 (Voice 1) and Tab 1 (Voice 2), with 1.5s gap between turns</p>
-      <p class="note">Coordinator reads manifest.json for turn timing. Every 30s, captures a canvas snapshot for the monotonic growth and latency checks.</p>
+    <li data-step-id="6">
+      <p data-intent>Wait for transcription: both Chrome instances stream continuously, silence gaps in the composite WAVs trigger AssemblyAI turn segmentation</p>
+      <p class="note">The silence gaps embodied in the composite WAVs (Task 2.1) cause AssemblyAI's v3 StreamingTranscriber to fire <code>turn end_of_turn=true</code>, which publishes utterances to Redis. The waiting loop polls the backend's transcript-count endpoint until the entries have been quiet for POST_PLAYBACK_WAIT seconds. Every ~30s, captures a canvas snapshot for monotonic growth and latency checks.</p>
       <data data-poll='{"intervalMs": 30000, "timeoutMs": 540000}'></data>
     </li>
     <li data-step-id="8">

@@ -46,11 +46,14 @@ export function getDefaultModel(): string {
 /**
  * DeepSeek-specific extension to the OpenAI Chat Completions params.
  * DeepSeek adds a `thinking` field (not in the openai typings) that controls
- * the model's reasoning mode. This interface is the typed boundary for that
- * third-party API extension — used instead of `as any` at call sites.
+ * the model's reasoning mode, and accepts an OpenAI-compat `seed` field for
+ * best-effort deterministic decoding. This interface is the typed boundary for
+ * both third-party API extensions — used instead of `as any` at call sites
+ * per AGENTS.md escape-hatch prohibition.
  */
 export interface DeepSeekChatCompletionCreateParams extends OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming {
   thinking?: { type: 'enabled' | 'disabled' };
+  seed?: number;
 }
 
 /**

@@ -50,3 +50,19 @@ export const noRtpWarning = new Gauge({
   help: 'Set to 1 when a producer has received zero RTP packets after 5s',
   labelNames: ['producerId', 'lobbyId', 'participantId']
 });
+
+export const realtimeTranscriptionErrors = new Counter({
+  name: 'audio_worker_realtime_transcription_errors_total',
+  help: 'Total number of RealtimeTranscriber session errors',
+  labelNames: ['type']
+});
+
+export const realtimeReconnectAttempts = new Counter({
+  name: 'audio_worker_realtime_reconnect_attempts_total',
+  help: 'Total number of RealtimeTranscriber reconnect attempts'
+});
+
+export const realtimeReconnectExhausted = new Counter({
+  name: 'audio_worker_realtime_reconnect_exhausted_total',
+  help: 'Total number of exhausted RealtimeTranscriber reconnect sequences'
+});

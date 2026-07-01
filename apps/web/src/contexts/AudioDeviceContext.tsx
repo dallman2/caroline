@@ -53,6 +53,20 @@ export function AudioDeviceProvider({ children }: { children: React.ReactNode })
       const stillExistsAudio = savedAudio && audioInputs.some(d => d.deviceId === savedAudio);
       if (stillExistsAudio) {
         setSelectedDeviceIdState(savedAudio);
+      } else if (savedAudio && audioInputs.length > 0) {
+        // harness path: match by label substring (e.g. "BlackHole 16ch")
+        const matchByLabel = audioInputs.find(d =>
+          typeof d.label === 'string' &&
+          (d.label === savedAudio ||
+           d.label.includes(savedAudio) ||
+           savedAudio.includes(d.label))
+        );
+        if (matchByLabel) {
+          setSelectedDeviceIdState(matchByLabel.deviceId);
+        } else {
+          const first = audioInputs[0];
+          if (first) setSelectedDeviceIdState(first.deviceId);
+        }
       } else if (audioInputs.length > 0) {
         const first = audioInputs[0];
         if (first) setSelectedDeviceIdState(first.deviceId);

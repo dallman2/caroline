@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
 # end-poem-playbook.sh — Two-client End Poem distiller stress test.
-# Sources test-helpers.sh and orchestrates interleaved capture_audio
-# playback through two Chrome tabs to stress-test the distiller pipeline.
+# Launches TWO Chrome instances (one per speaker), each bound to its own BlackHole
+# device (2ch + 16ch) via caroline:selectedDeviceId localStorage preference (set by
+# set_audio_device_preference in test-helpers.sh). Audio delivered to each BlackHole
+# by play-composite-wavs.mjs (naudiodon dual-stream). Composite WAVs built by
+# build-composite-wavs.mjs.
 #
 # Prerequisites:
+#   BlackHole 2ch + 16ch installed via cask:
+#     brew install --cask blackhole-2ch blackhole-16ch
+#   PortAudio + naudiodon installed:
+#     brew install portaudio && pnpm install
 #   Application stack running via Docker:
 #     docker compose up -d --build
 #   WAVs generated:
 #     node apps/web/test-assets/end-poem/generate.mjs
-#   Test assets volume-mounted in Docker (see docker-compose.yml web.volumes).
-#   Chrome with autoplay enabled (launched by coordinator).
+#   Chrome with autoplay enabled.
 #
 # Usage:
 #   bash apps/web/e2e/end-poem-playbook.sh          # ~25-turn short mode (default, ~5 min)
 #   bash apps/web/e2e/end-poem-playbook.sh --long   # 76-turn full run (~12 min)
 #
 # Output:
-#   JSON result bundle to stdout (also written to /tmp/end-poem-result.json)
+#   --pipeline-only: JSON result bundle to stdout
+#   Full mode: JSON result bundle to /tmp/end-poem-result.json (also stdout)
 #   Real-time progress events to $END_POEM_PROGRESS_FILE (default: /tmp/end-poem-progress.jsonl)
 #   Human-readable log to stderr (redirect to /tmp/end-poem-stderr.log for background runs)
 
@@ -32,15 +39,20 @@ source "${SCRIPT_DIR}/test-helpers.sh" >&2
 TEMP_FILES=()
 
 cleanup() {
-  restore_audio_device 2>/dev/null || true
+  # Kill the composite-WAV playback (ffmpeg subprocesses)
+  if [ -n "${PLAY_PID_FILE:-}" ] && [ -f "$PLAY_PID_FILE" ]; then
+    local pp
+    pp=$(cat "$PLAY_PID_FILE" 2>/dev/null || true)
+    if [ -n "$pp" ]; then
+      kill "$pp" 2>/dev/null || true
+      pkill -P "$pp" 2>/dev/null || true
+    fi
+  fi
   for f in "${TEMP_FILES[@]:-}"; do
     rm -f "$f" 2>/dev/null || true
   done
-  # Clean up lobby to prevent Redis stream accumulation
-  if [ -n "${LOBBY_ID:-}" ]; then
-    curl -s -X DELETE "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}" \
-      -H "Authorization: Bearer ${AUTH_TOKEN:-}" > /dev/null 2>&1 || true
-  fi
+  # NOTE: Chrome instances and lobby are intentionally NOT cleaned up —
+  # keep both for post-run forensics.
 }
 trap cleanup EXIT
 
@@ -85,13 +97,10 @@ if [ "$LONG_MODE" = true ]; then
 fi
 
 MANIFEST_PATH="${REPO_ROOT}/apps/web/public/test-assets/end-poem/${MANIFEST_FILE}"
+ASSETS_DIR="${REPO_ROOT}/apps/web/public/test-assets/end-poem"
 RESULT_PATH=$(mktemp /tmp/end-poem-result-XXXXX.json)
 track_temp "$RESULT_PATH"
 PROGRESS_FILE="${END_POEM_PROGRESS_FILE:-/tmp/end-poem-progress.jsonl}"
-
-# Use silent WAV for fake audio capture to avoid golden-path.wav
-# leaking into the distiller pipeline during inter-turn gaps.
-export FAKE_AUDIO_WAV="${REPO_ROOT}/apps/web/public/test-assets/silence.wav"
 
 # ─── Helpers ────────────────────────────────────────────────────
 log() {
@@ -106,7 +115,6 @@ try:
     obj = {}
     for e in events:
         k, v = e.split('=', 1)
-        # Try numeric conversion
         try:
             if '.' in v: obj[k] = float(v)
             else: obj[k] = int(v)
@@ -122,32 +130,25 @@ except Exception as ex:
 }
 
 # Strip shape props to essential fields for result bundling.
-# Keeps id, type (detected from props/ID), text, and props.name.
-# Removes richText (ProseMirror trees), coordinate arrays, and style objects.
 strip_shapes() {
   python3 -c "
 import sys, json
 
 def detect_type(s):
-    'Detect actual shape type from props or ID naming convention.'
     sid = s.get('id', '')
     props = s.get('props', {}) if isinstance(s.get('props'), dict) else {}
-    # Arrow detection: props have arrowhead or start/end handles, or ID contains 'arrow'
     if 'arrowheadEnd' in props or 'arrowheadStart' in props:
         return 'arrow'
     if isinstance(props.get('start'), dict) and isinstance(props.get('end'), dict):
         return 'arrow'
-    # Frame detection: props have a name and the shape is a container
     if isinstance(props.get('name'), str) and len(props.get('name', '')) > 0:
         return 'frame'
-    # ID-based fallbacks
     if 'arrow' in sid.lower():
         return 'arrow'
     if 'frame' in sid.lower():
         return 'frame'
     if 'conn' in sid.lower():
         return 'arrow'
-    # Default: concept/text
     return 'text'
 
 data = json.load(sys.stdin)
@@ -175,23 +176,6 @@ json.dump({'shapes': stripped}, sys.stdout)
 
 # Clear progress file at start
 rm -f "$PROGRESS_FILE"
-
-execute_audio_capture() {
-  local params="$1"
-  local tab="$2"
-  local port="$3"
-
-  if [ "$DEBUG_MODE" = true ]; then
-    execute capture_audio "$params" "$tab" "$port" || echo '{"error":"execution failed"}'
-  else
-    local errfile
-    errfile=$(mktemp)
-    local result
-    result=$(execute capture_audio "$params" "$tab" "$port" 2>>"${ERR_DIR}/execute_audio_capture.log" || echo "{\"error\":\"$(tr '\n' ' ' < "$errfile" | sed 's/"/\\"/g' | cut -c1-200)\"}")
-    rm -f "$errfile"
-    echo "$result"
-  fi
-}
 
 # ─── Rubric-Only Mode: skip all Chrome/CDP/audio, run Vitest distiller playbook ───
 if [ "$RUBRIC_ONLY" = true ]; then
@@ -230,11 +214,41 @@ SNAPSHOT_EVERY_N_TURNS=$(( (TURN_COUNT + MAX_SNAPSHOTS - 1) / MAX_SNAPSHOTS ))
 log "Manifest: $TURN_COUNT turns, ~${TOTAL_DURATION}s total (snapshot every $SNAPSHOT_EVERY_N_TURNS turn(s), max $MAX_SNAPSHOTS)"
 progress_write event=start mode="$MODE" turn_count="$TURN_COUNT" gap_seconds="$GAP_SECONDS" max_snapshots="$MAX_SNAPSHOTS" snapshot_every_n_turns="$SNAPSHOT_EVERY_N_TURNS" post_wait="$POST_PLAYBACK_WAIT" estimated_minutes="$ESTIMATED_MINUTES"
 
-log "Launching Chrome (Tab 0)..."
-launch_chrome "$PORT_A" "end-poem-tab0"
-log "Launching Chrome (Tab 1)..."
-launch_chrome "$PORT_B" "end-poem-tab1"
-log "Chrome ready"
+# ─── Build per-voice composite WAVs ─────────────────────────────
+log "Building per-voice composite WAVs..."
+node "${SCRIPT_DIR}/build-composite-wavs.mjs" \
+  --manifest "${MANIFEST_PATH}" \
+  --out-dir "${ASSETS_DIR}" \
+  --gap-ms $(awk "BEGIN { printf \"%d\", $GAP_SECONDS * 1000 }") \
+  >&2
+VOICE_1_WAV="${ASSETS_DIR}/voice-1-composite.wav"
+VOICE_2_WAV="${ASSETS_DIR}/voice-2-composite.wav"
+[ -f "$VOICE_1_WAV" ] || { echo "ERROR: voice-1-composite.wav not built" >&2; exit 1; }
+[ -f "$VOICE_2_WAV" ] || { echo "ERROR: voice-2-composite.wav not built" >&2; exit 1; }
+log "Voice 1 composite: $(python3 -c "import os; print(f'{os.path.getsize(\"$VOICE_1_WAV\")} bytes')")"
+log "Voice 2 composite: $(python3 -c "import os; print(f'{os.path.getsize(\"$VOICE_2_WAV\")} bytes')")"
+
+# ─── Verify BlackHole devices ──────────────────────────────────
+log "Verifying BlackHole instances..."
+eval "$(bash "${SCRIPT_DIR}/setup-blackhole-instances.sh")" || {
+  progress_write event=error message="BLACKHOLE_DEVICES_MISSING"
+  exit 1
+}
+if [ "${BLACKHOLES_AVAILABLE:-0}" != "1" ]; then
+  log "ERROR: both BlackHole 2ch and BlackHole 16ch required — install via 'brew install --cask blackhole-2ch blackhole-16ch'"
+  progress_write event=error message="BLACKHOLE_DEVICES_MISSING"
+  exit 1
+fi
+log "BlackHole devices: ${BLACKHOLE_2CH_NAME} + ${BLACKHOLE_16CH_NAME}"
+
+# ─── Launch both Chrome instances ───────────────────────────────
+log "Launching Chrome A (Voice 1, port $PORT_A, device: $BLACKHOLE_2CH_NAME)..."
+launch_chrome "$PORT_A" "playbook-voice-1" "$BLACKHOLE_2CH_NAME"
+set_audio_device_preference "$PORT_A" "$BLACKHOLE_2CH_NAME"
+log "Launching Chrome B (Voice 2, port $PORT_B, device: $BLACKHOLE_16CH_NAME)..."
+launch_chrome "$PORT_B" "playbook-voice-2" "$BLACKHOLE_16CH_NAME"
+set_audio_device_preference "$PORT_B" "$BLACKHOLE_16CH_NAME"
+log "Both Chrome instances launched"
 progress_write event=setup phase=chrome_launched
 
 # Wait for both tabs to be ready (each Chrome instance has one tab, page-index 0)
@@ -246,20 +260,22 @@ for retry in 1 2 3 4 5 6 7 8 9 10; do
   P0_OK=$(echo "$P0_CHECK" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if 'error' not in d and d.get('url','').startswith('http://localhost:5050') else 1)" 2>/dev/null && echo "yes" || echo "no")
   P1_OK=$(echo "$P1_CHECK" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if 'error' not in d and d.get('url','').startswith('http://localhost:5050') else 1)" 2>/dev/null && echo "yes" || echo "no")
   if [ "$P0_OK" = "yes" ] && [ "$P1_OK" = "yes" ]; then
-    log "Both tabs verified on Caroline: P0=$P0_CHECK P1=$P1_CHECK"
+    log "Both tabs verified on Caroline"
     break
   fi
   log "Waiting for tabs (attempt $retry): P0=$P0_OK P1=$P1_OK"
   sleep 3
 done
 
+# ─── Auth both instances ────────────────────────────────────────
 log "Authenticating both users..."
 auth_both "$PORT_A" "$PORT_B"
 AUTH_TOKEN=$(node_cdp generate-jwt "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "user-a@caroline.dev" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['jwt'])" || echo "")
 log "Auth complete"
 progress_write event=setup phase=auth
 
-log "Creating lobby..."
+# ─── Create and join lobby ──────────────────────────────────────
+log "Creating lobby from Chrome A..."
 LOBBY_ID=$(create_lobby "End Poem Stress Test" "$PORT_A")
 if [ -z "$LOBBY_ID" ]; then
   log "ERROR: Failed to create lobby"
@@ -269,7 +285,7 @@ fi
 log "Lobby created: $LOBBY_ID"
 progress_write event=setup phase=lobby_created lobby_id="$LOBBY_ID"
 
-log "Joining lobby (Tab 1)..."
+log "Joining lobby (Chrome B)..."
 JOIN_RESULT=$(join_lobby "$LOBBY_ID" "$PORT_B")
 if [ $? -ne 0 ]; then
   log "ERROR: join_lobby failed — $JOIN_RESULT"
@@ -283,115 +299,92 @@ for retry in 1 2 3 4 5 6 7 8; do
   JOIN_VERIFY=$(execute get_lobby_state '{}' 0 "$PORT_B" 2>/dev/null || echo '{"error":"failed"}')
   PCOUNT=$(echo "$JOIN_VERIFY" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('participantCount', d.get('participants', 0)))" 2>/dev/null || echo "0")
   if [ "$PCOUNT" -ge 2 ]; then
-    log "Tab 1 participant count verified at attempt $retry: $PCOUNT"
+    log "Chrome B participant count verified at attempt $retry: $PCOUNT"
     break
   fi
-  log "Waiting for Tab 1 participant count (attempt $retry/8, current=$PCOUNT)"
+  log "Waiting for Chrome B participant count (attempt $retry/8, current=$PCOUNT)"
 done
 
 if [ "$PCOUNT" -lt 2 ]; then
-  log "ERROR: Tab 1 participant count is $PCOUNT (expected >= 2) after 8 retries. Lobby state: $JOIN_VERIFY"
+  log "ERROR: Chrome B participant count is $PCOUNT (expected >= 2) after 8 retries"
   progress_write event=error message="participantCount < 2" participant_count="$PCOUNT"
   exit 1
 fi
-log "Tab 1 participant count verified: $PCOUNT"
-progress_write event=setup phase=tab1_joined participant_count="$PCOUNT"
+log "Chrome B participant count verified: $PCOUNT"
+progress_write event=setup phase=chrome_b_joined participant_count="$PCOUNT"
 
-# Verify capture_audio tool is available on both tabs
-log "Verifying tools..."
-T0_TOOLS=$(get_tools 0 "$PORT_A" 2>/dev/null || echo '{"tools":[]}')
-T1_TOOLS=$(get_tools 0 "$PORT_B" 2>/dev/null || echo '{"tools":[]}')
-if ! echo "$T0_TOOLS" | python3 -c "import sys,json; tools=[t['name'] for t in json.load(sys.stdin)['tools']]; sys.exit(0 if 'capture_audio' in tools else 1)" 2>/dev/null; then
-  log "WARNING: capture_audio not found on Tab 0 — tools may still be loading"
-  sleep 3
-fi
-if ! echo "$T1_TOOLS" | python3 -c "import sys,json; tools=[t['name'] for t in json.load(sys.stdin)['tools']]; sys.exit(0 if 'capture_audio' in tools else 1)" 2>/dev/null; then
-  log "WARNING: capture_audio not found on Tab 1 — tools may still be loading"
-  sleep 3
-fi
+# ─── Start parallel composite-WAV playback to both BlackHoles ───
+log "Starting parallel composite-WAV playback to two BlackHoles..."
+PLAY_PID_FILE=$(mktemp /tmp/end-poem-play-pid-XXXXX)
+track_temp "$PLAY_PID_FILE"
+nohup node "${SCRIPT_DIR}/play-composite-wavs.mjs" \
+  --voice-1 "$VOICE_1_WAV" --device-1 "$BLACKHOLE_2CH_NAME" \
+  --voice-2 "$VOICE_2_WAV" --device-2 "$BLACKHOLE_16CH_NAME" \
+  >"$ERR_DIR/playback.log" 2>&1 &
+echo $! > "$PLAY_PID_FILE"
+progress_write event=setup phase=playback_started pid="$(cat "$PLAY_PID_FILE")"
 
-# Diagnostic: verify both producers are active before playback
-log "=== Pre-playback diagnostics ==="
-
-# Check backend producer list
-AUTH_TOKEN=$(node_cdp generate-jwt "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "user-a@caroline.dev" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin)['jwt'])") || true
-log "Backend producers in lobby:"
-PRODUCERS_JSON=$(curl -s http://localhost:4050/api/v1/webrtc/"$LOBBY_ID"/producers \
-  -H "Authorization: Bearer $AUTH_TOKEN" 2>/dev/null) || true
-echo "$PRODUCERS_JSON" | python3 -c "
+# ─── Verify both audio producers are live ───────────────────────
+log "=== Waiting for both audio producers ==="
+PRODUCERS_READY=false
+for i in $(seq 1 30); do
+  PRODUCERS_JSON=$(curl -s "http://localhost:4050/api/v1/webrtc/${LOBBY_ID}/producers" \
+    -H "Authorization: Bearer ${AUTH_TOKEN}" 2>/dev/null || echo '[]')
+  AUDIO_COUNT=$(echo "$PRODUCERS_JSON" | python3 -c "
 import sys,json
 producers=json.load(sys.stdin)
-counts={'audio':0,'video':0}
-user_ids=set()
-for p in producers:
-    counts[p.get('kind','?')] = counts.get(p.get('kind','?'),0) + 1
-    user_ids.add(p.get('userId','?'))
-print(f'  total={len(producers)}  audio={counts.get(\"audio\",0)}  video={counts.get(\"video\",0)}  users={len(user_ids)}')
-for p in producers:
-    print(f'    {p.get(\"kind\",\"?\"):6s} userId={p.get(\"userId\",\"?\")}')
-" 2>/dev/null || log "  (failed to query producers API)"
+audio=[p for p in producers if p.get('kind')=='audio']
+print(len(audio))
+" 2>/dev/null || echo "0")
+  if [ "$AUDIO_COUNT" -ge 2 ]; then
+    log "Both audio producers live (attempt $i, count=$AUDIO_COUNT)"
+    PRODUCERS_READY=true
+    break
+  fi
+  log "Waiting for audio producers (attempt $i/30, current=$AUDIO_COUNT)..."
+  sleep 2
+done
+if [ "$PRODUCERS_READY" != true ]; then
+  log "ERROR: both producers did not come live within 60s — aborting"
+  progress_write event=error message="PRODUCERS_NOT_READY" audio_count="$AUDIO_COUNT"
+  exit 1
+fi
 
-# ─── Task 2.1: Hard Pre-Playback Transcript Gate ──────────────────
-log "=== AUDIO PIPELINE VERIFICATION GATE ==="
+# ─── Pre-Playback Diagnostics: quick single-turn gate ──────────
+log "=== Pre-playback diagnostics: verifying transcription pipeline ==="
 set +e
 
-log "Gate — Tab 0: playing diagnostic WAV..."
-GATE0=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-001-voice-1.wav"}' 0 "$PORT_A" || true)
-echo "$GATE0" | python3 -c "
-import sys,json; d=json.load(sys.stdin)
-print(f'  success={d.get(\"success\")}  duration={d.get(\"duration\")}  msg={d.get(\"message\",\"\")}')
-" 2>/dev/null || log "  (Tab 0 gate test failed)"
-
-sleep 3
-
-log "Gate — Tab 1: playing diagnostic WAV..."
-GATE1=$(execute_audio_capture '{"url":"/test-assets/end-poem/turn-002-voice-2.wav"}' 0 "$PORT_B" || true)
-echo "$GATE1" | python3 -c "
-import sys,json; d=json.load(sys.stdin)
-print(f'  success={d.get(\"success\")}  duration={d.get(\"duration\")}  msg={d.get(\"message\",\"\")}')
-" 2>/dev/null || log "  (Tab 1 gate test failed)"
-
-sleep 3
-
-# Poll for transcript entries on both tabs
+# Audio streams continuously from Chrome launch via BlackHole devices, so
+# transcripts should already be arriving. Poll for entries on both ports.
 GATE_PASSED=true
-for GATE_TAB in 0 1; do
-  if [ "$GATE_TAB" -eq 0 ]; then
-    GATE_PORT="$PORT_A"
-  else
-    GATE_PORT="$PORT_B"
+GATE_DEADLINE=$(( $(date +%s) + 45 ))
+GATE_FOUND=false
+while [ "$(date +%s)" -lt "$GATE_DEADLINE" ]; do
+  GATE_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$PORT_A" 2>/dev/null || echo '{"entries":[]}')
+  GATE_COUNT=$(echo "$GATE_TRANSCRIPT" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "0")
+  if [ "$GATE_COUNT" -ge 1 ]; then
+    log "Pre-playback gate: $GATE_COUNT transcript entries found on Chrome A"
+    GATE_FOUND=true
+    break
   fi
-  GATE_DEADLINE=$(( $(date +%s) + 45 ))
-  GATE_FOUND=false
-  while [ "$(date +%s)" -lt "$GATE_DEADLINE" ]; do
-    GATE_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$GATE_PORT" 2>>"${ERR_DIR}/gate_transcript.log" || echo '{"entries":[]}')
-    GATE_COUNT=$(echo "$GATE_TRANSCRIPT" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('entries',[])))" 2>/dev/null || echo "0")
-    if [ "$GATE_COUNT" -ge 1 ]; then
-      log "Gate — Tab $GATE_TAB: $GATE_COUNT transcript entries found"
-      GATE_FOUND=true
-      break
-    fi
-    log "Gate — Tab $GATE_TAB: waiting for transcript (current=$GATE_COUNT)..."
-    sleep 2
-  done
-  if [ "$GATE_FOUND" != true ]; then
-    log "Gate — Tab $GATE_TAB: NO transcript entries after 45s"
-    GATE_PASSED=false
-  fi
+  log "Pre-playback gate: waiting for transcript (current=$GATE_COUNT)..."
+  sleep 2
 done
+if [ "$GATE_FOUND" != true ]; then
+  log "Pre-playback gate: NO transcript entries after 45s"
+  GATE_PASSED=false
+fi
 
 if [ "$GATE_PASSED" = true ]; then
   log "=== AUDIO PIPELINE VERIFIED ==="
-  
-  # Sprint 7: verify TWO distinct speaker participantIds appear in transcript.
-  # Both tabs share the same lobby SSE stream, so check Tab 0's transcript only.
+
+  # Verify TWO distinct speaker participantIds appear in transcript
   GATE_ATTRIB_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$PORT_A" 2>/dev/null || echo '{"entries":[]}')
   GATE_SPEAKERS=$(echo "$GATE_ATTRIB_TRANSCRIPT" | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
 entries = data.get('entries', data.get('content', []))
 if isinstance(entries, list) and len(entries) > 0:
-    # prefer participantId, fall back to speaker
     ids = {e.get('participantId') or e.get('speaker') or '' for e in entries if isinstance(e, dict)}
     print(','.join(sorted(ids)))
 " 2>/dev/null || echo "")
@@ -402,7 +395,7 @@ has_a = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' in speakers
 has_b = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' in speakers
 print('true' if has_a and has_b else 'false')
 " 2>/dev/null || echo "false")
-  
+
   if [ "$GATE_SPEAKER_MATCH" = "true" ]; then
     log "Gate — Speaker attribution: both speaker UUIDs present ($GATE_SPEAKERS)"
     progress_write event=info message="AUDIO_PIPELINE_VERIFIED" phase=diagnostics
@@ -412,9 +405,7 @@ print('true' if has_a and has_b else 'false')
   fi
 fi
 
-if [ "$GATE_PASSED" = true ]; then
-  true  # gate passed including speaker check
-else
+if [ "$GATE_PASSED" != true ]; then
   log "=== AUDIO PIPELINE BROKEN — aborting ==="
   progress_write event=error message="AUDIO_PIPELINE_BROKEN" phase=diagnostics
   log "=== Stderr dump ==="
@@ -431,114 +422,88 @@ progress_write event=setup phase=diagnostics_complete
 
 # Pipeline-only mode: exit after verifying audio pipeline
 if [ "$PIPELINE_ONLY" = true ]; then
-  log "=== Pipeline-only mode: gate passed, collecting final state ==="
+  log "=== Pipeline-only mode: gate passed, assembling minimal JSON result bundle ==="
   sleep 5
-  SHAPES_0=$(execute get_canvas_shapes '{}' 0 "$PORT_A" 2>>"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
-  SHAPES_1=$(execute get_canvas_shapes '{}' 0 "$PORT_B" 2>>"${ERR_DIR}/shapes.log" || echo '{"shapes":[]}')
-  log "Pipeline-only complete: Tab 0 shapes=$(echo "$SHAPES_0" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))"), Tab 1 shapes=$(echo "$SHAPES_1" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))")"
-  progress_write event=complete mode="pipeline-only"
+  FINAL_TRANSCRIPT=$(execute get_transcript '{"limit":50}' 0 "$PORT_A" 2>/dev/null || echo '{"entries":[]}')
+  PIPELINE_RESULT=$(python3 -c "
+import json, sys
+transcript = json.loads(sys.argv[1])
+entries = transcript.get('entries', transcript.get('content', []))
+if not isinstance(entries, list):
+    entries = []
+speakers = sorted({e.get('participantId') or e.get('speaker') or '' for e in entries if isinstance(e, dict)})
+print(json.dumps({
+    'playbook': 'end-poem-distiller',
+    'mode': 'pipeline-only',
+    'transcript': transcript,
+    'transcript_entries': entries,
+    'speaker_count': len(speakers),
+    'speakers': ','.join(speakers),
+}))
+" "$FINAL_TRANSCRIPT")
+  progress_write event=complete mode="pipeline-only" speaker_count="$(echo "$PIPELINE_RESULT" | python3 -c 'import sys,json; print(json.load(sys.stdin)["speaker_count"])')"
+  echo "$PIPELINE_RESULT"
   exit 0
 fi
 
-# ─── Interleaved Playback ───────────────────────────────────────
-log "=== Starting interleaved playback ==="
+# ─── Wait-for-Transcription Loop (continuous streaming) ─────────
+log "=== Both Chrome instances capturing from their assigned BlackHole devices ==="
+log "Voice 1 composite: $(python3 -c "import os; print(f'{os.path.getsize(\"$VOICE_1_WAV\")} bytes')")"
+log "Voice 2 composite: $(python3 -c "import os; print(f'{os.path.getsize(\"$VOICE_2_WAV\")} bytes')")"
 
-# Pre-compute all turn data once to avoid repeated Python subprocess calls
-python3 -c "
-import json
-turns = json.load(open('$MANIFEST_PATH'))['turns']
-with open('/tmp/end-poem-turns.json', 'w') as f:
-    json.dump([{'voice': t['voice'], 'file': t['file'], 'durationMs': t['durationMs']} for t in turns], f)
-"
-track_temp /tmp/end-poem-turns.json
+# Total expected playback duration = manifest's last turn end time + gap padding
+EXPECTED_TOTAL_MS=$(python3 -c "import json; turns=json.load(open('$MANIFEST_PATH'))['turns']; print(int(sum(t['durationMs'] for t in turns) + (len(turns)-1)*$GAP_SECONDS*1000))")
+EXPECTED_TOTAL_S=$((EXPECTED_TOTAL_MS / 1000))
+log "Expected playback duration: ${EXPECTED_TOTAL_S}s (+${POST_PLAYBACK_WAIT}s post-wait)"
 
-START_TIME=$(date +%s)
+# Poll the backend transcript count for new entries until quiet for POST_PLAYBACK_WAIT seconds
+LAST_ENTRY_COUNT=0
+QUIET_SINCE=0
+PLAYBACK_START=$(date +%s)
 SNAPSHOTS=()
-TURN_ERRORS=0
-NO_NEW_TRANSCRIPT_STREAK=0
-LAST_TRANSCRIPT_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcript-count" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('count',0))" 2>/dev/null || echo "0")
-log "  Initial backend transcript count: $LAST_TRANSCRIPT_COUNT"
+NEXT_SNAPSHOT_TIME=0
+SNAPSHOT_INTERVAL=$(( (EXPECTED_TOTAL_S + POST_PLAYBACK_WAIT) / MAX_SNAPSHOTS ))
+[ "$SNAPSHOT_INTERVAL" -lt 10 ] && SNAPSHOT_INTERVAL=10
 
-for i in $(seq 0 $((TURN_COUNT - 1))); do
-  # Read pre-computed turn data from temp file (single Python call instead of 3-4)
-  TURN_DATA=$(python3 -c "
-import json
-t = json.load(open('/tmp/end-poem-turns.json'))[$i]
-print(f\"{t['voice']}|{t['file']}|{t['durationMs']}\")
-")
-  VOICE="${TURN_DATA%%|*}"
-  REST="${TURN_DATA#*|}"
-  FILE="${REST%%|*}"
-  DURATION_MS="${REST#*|}"
-  TAB=$((VOICE - 1))
-  # Map tab index to correct port (each Chrome process has page-index 0)
-  if [ "$TAB" -eq 0 ]; then
-    TAB_PORT="$PORT_A"
-    TAB_IDX=0
-  else
-    TAB_PORT="$PORT_B"
-    TAB_IDX=0
+while true; do
+  ELAPSED=$(( $(date +%s) - PLAYBACK_START ))
+  if [ "$ELAPSED" -gt "$((EXPECTED_TOTAL_S + POST_PLAYBACK_WAIT + 60))" ]; then
+    log "Hard timeout at ${ELAPSED}s — ending wait"
+    break
   fi
 
-  log "Turn $((i+1))/$TURN_COUNT: Voice $VOICE (Tab $TAB) — ${DURATION_MS}ms — ${FILE}"
+  ENTRY_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcript-count" \
+    -H "Authorization: Bearer ${AUTH_TOKEN}" 2>/dev/null \
+    | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('count',0))" 2>/dev/null || echo "$LAST_ENTRY_COUNT")
 
-  RESULT=$(execute_audio_capture '{"url":"/test-assets/end-poem/'"$FILE"'"}' "$TAB_IDX" "$TAB_PORT")
-
-  if echo "$RESULT" | python3 -c "import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get('success') else 1)" 2>/dev/null; then
-    true
-  else
-    log "  WARNING: capture_audio may have failed — $RESULT"
-    TURN_ERRORS=$((TURN_ERRORS + 1))
-    progress_write event=error turn="$((i+1))" total="$TURN_COUNT" message="capture_audio_failure" voice="$VOICE" tab="$TAB"
+  if [ "$ENTRY_COUNT" -gt "$LAST_ENTRY_COUNT" ]; then
+    LAST_ENTRY_COUNT=$ENTRY_COUNT
+    QUIET_SINCE=$ELAPSED
+    progress_write event=transcript entries="$ENTRY_COUNT" elapsed="$ELAPSED"
+  elif [ "$((ELAPSED - QUIET_SINCE))" -gt "$POST_PLAYBACK_WAIT" ]; then
+    log "Quiet for ${POST_PLAYBACK_WAIT}s — ending wait at ${ELAPSED}s (entries=$ENTRY_COUNT)"
+    break
   fi
 
-  # Progress after each turn
+  # Time-based snapshots
   NOW=$(date +%s)
-  ELAPSED=$((NOW - START_TIME))
-  progress_write event=turn turn="$((i+1))" total="$TURN_COUNT" voice="$VOICE" tab="$TAB" errors="$TURN_ERRORS" elapsed="$ELAPSED"
-
-  # Wait for playback + inter-turn gap
-  WAIT_TIME=$(python3 -c "import math; print(max(0.5, math.ceil($DURATION_MS / 1000) + $GAP_SECONDS))")
-  sleep "$WAIT_TIME"
-
-  # Mid-run transcript stall check — uses durable backend Redis XLEN counter
-  CURRENT_TRANSCRIPT_COUNT=$(curl -s "${BACKEND_URL}/api/v1/lobby/${LOBBY_ID}/transcript-count" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('count',0))" 2>/dev/null || echo "$LAST_TRANSCRIPT_COUNT")
-  if [ "$CURRENT_TRANSCRIPT_COUNT" -gt "$LAST_TRANSCRIPT_COUNT" ]; then
-    NO_NEW_TRANSCRIPT_STREAK=0
-    LAST_TRANSCRIPT_COUNT="$CURRENT_TRANSCRIPT_COUNT"
-  else
-    NO_NEW_TRANSCRIPT_STREAK=$((NO_NEW_TRANSCRIPT_STREAK + 1))
-    log "  transcript stall streak: ${NO_NEW_TRANSCRIPT_STREAK}/3"
-  fi
-  if [ "$NO_NEW_TRANSCRIPT_STREAK" -ge 3 ]; then
-    log "  MIDRUN_TRANSCRIPT_STALL — aborting after 3 consecutive no-transcript turns"
-    progress_write event=error message="MIDRUN_TRANSCRIPT_STALL" turn="$((i+1))" streak="$NO_NEW_TRANSCRIPT_STREAK"
-    log "=== Stderr dump ==="
-    for f in "$ERR_DIR"/*.log; do
-      [ -f "$f" ] && log "--- $(basename "$f") ---" && tail -20 "$f" >&2 || true
-    done
-    exit 1
-  fi
-
-  # Turn-based snapshot (at most MAX_SNAPSHOTS total)
-  NOW=$(date +%s)
-  ELAPSED=$((NOW - START_TIME))
-  TURN_NUM=$((i + 1))
-  if (( TURN_NUM % SNAPSHOT_EVERY_N_TURNS == 0 )) || (( TURN_NUM == TURN_COUNT )); then
-    log "  Snapshot at ${ELAPSED}s (turn $TURN_NUM)..."
+  if [ "$NOW" -ge "$NEXT_SNAPSHOT_TIME" ]; then
     SHAPES=$(execute get_canvas_shapes '{}' 0 "$PORT_A" 2>/dev/null || echo '{"shapes":[]}')
     SHAPE_COUNT_SNAP=$(echo "$SHAPES" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))" 2>/dev/null || echo "0")
-    progress_write event=snapshot elapsed="$ELAPSED" turn="$TURN_NUM" shapes="$SHAPE_COUNT_SNAP"
+    progress_write event=snapshot elapsed="$ELAPSED" shapes="$SHAPE_COUNT_SNAP"
     STRIPPED=$(echo "$SHAPES" | strip_shapes)
     SNAPSHOT_JSON="$(echo "$STRIPPED" | python3 -c "import sys,json; print(json.dumps({'t':$ELAPSED,'shapes':json.load(sys.stdin)['shapes']}))")"
     SNAPSHOTS+=("$SNAPSHOT_JSON")
+    NEXT_SNAPSHOT_TIME=$((NOW + SNAPSHOT_INTERVAL))
   fi
+
+  sleep 5
 done
 
 PLAYBACK_END=$(date +%s)
-PLAYBACK_DURATION=$((PLAYBACK_END - START_TIME))
-log "=== Playback complete (${PLAYBACK_DURATION}s, $TURN_ERRORS errors) ==="
-progress_write event=phase phase=playback_complete errors="$TURN_ERRORS" elapsed="$PLAYBACK_DURATION"
+PLAYBACK_DURATION=$((PLAYBACK_END - PLAYBACK_START))
+log "=== Playback monitoring complete (${PLAYBACK_DURATION}s) ==="
+progress_write event=phase phase=playback_complete elapsed="$PLAYBACK_DURATION"
 
 # ─── Post-Playback Wait ─────────────────────────────────────────
 log "Waiting ${POST_PLAYBACK_WAIT}s for distiller cycles..."
@@ -556,11 +521,11 @@ SHAPES_1=$(execute get_canvas_shapes '{}' 0 "$PORT_B" 2>/dev/null || echo '{"sha
 for retry in 1 2 3; do
   S1_RETRY_COUNT=$(echo "$SHAPES_1" | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('shapes',[])))" 2>/dev/null || echo "0")
   if [ "$S1_RETRY_COUNT" -gt 0 ]; then
-    log "Tab 1 shapes: $S1_RETRY_COUNT (attempt $retry)"
+    log "Chrome B shapes: $S1_RETRY_COUNT (attempt $retry)"
     break
   fi
   if [ "$retry" -lt 3 ]; then
-    log "Tab 1 has 0 shapes — retrying in 10s (attempt $retry/3)"
+    log "Chrome B has 0 shapes — retrying in 10s (attempt $retry/3)"
     sleep 10
     SHAPES_1=$(execute get_canvas_shapes '{}' 0 "$PORT_B" 2>/dev/null || echo '{"shapes":[]}')
   fi
@@ -570,8 +535,7 @@ TRANSCRIPT=$(execute get_transcript '{"limit":200}' 0 "$PORT_A" 2>/dev/null || e
 DEBUG=$(execute get_debug_state '{}' 0 "$PORT_A" 2>/dev/null || echo '{}')
 AUTOMERGE=$(execute get_automerge_state '{}' 0 "$PORT_A" 2>/dev/null || echo '{}')
 
-# Sprint 7: final speaker attribution verification.
-# Must have two distinct speaker participantIds matching the two test users.
+# ─── Speaker Attribution Verification ───────────────────────────
 ATTRIB_SPEAKERS=$(echo "$TRANSCRIPT" | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
@@ -592,16 +556,32 @@ if [ "$ATTRIB_OK" != "true" ]; then
   log "  Expected speakers: aaaaaaaa-aaaa-... AND bbbbbbbb-bbbb-..."
   log "  Actual speakers found: $ATTRIB_SPEAKERS"
   progress_write event=error message="SPEAKER_ATTRIBUTION_BROKEN" speakers_found="$ATTRIB_SPEAKERS"
-  restore_audio_device 2>/dev/null || true
   exit 1
 fi
 log "Speaker attribution verified: speakers=[$ATTRIB_SPEAKERS]"
 ATTRIB_SPEAKER_COUNT=$(echo "$ATTRIB_SPEAKERS" | tr ',' '\n' | grep -c . || echo "0")
 
+# Per-speaker transcript count for variance measurement
+SPEAKER_A_COUNT=$(echo "$TRANSCRIPT" | python3 -c "
+import sys,json
+entries=json.load(sys.stdin).get('entries',[])
+count=len([e for e in entries if e.get('participantId','')=='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' or e.get('speaker','')=='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'])
+print(count)
+" 2>/dev/null || echo "0")
+SPEAKER_B_COUNT=$(echo "$TRANSCRIPT" | python3 -c "
+import sys,json
+entries=json.load(sys.stdin).get('entries',[])
+count=len([e for e in entries if e.get('participantId','')=='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' or e.get('speaker','')=='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'])
+print(count)
+" 2>/dev/null || echo "0")
+log "Per-speaker transcript counts: User A=$SPEAKER_A_COUNT, User B=$SPEAKER_B_COUNT"
+if [ "$SPEAKER_A_COUNT" -eq 0 ] || [ "$SPEAKER_B_COUNT" -eq 0 ]; then
+  log "WARNING: One speaker has zero transcript entries — possible attribution failure"
+fi
+
 # ─── Assemble Result Bundle ─────────────────────────────────────
 log "Assembling result bundle..."
 
-# Write each collected piece to temp files (strip shapes to essential fields)
 echo "$SHAPES_0" | strip_shapes > /tmp/end-poem-shapes-0.json
 track_temp /tmp/end-poem-shapes-0.json
 echo "$SHAPES_1" | strip_shapes > /tmp/end-poem-shapes-1.json
@@ -615,14 +595,12 @@ track_temp /tmp/end-poem-debug.json
 echo "$AUTOMERGE" > /tmp/end-poem-automerge.json
 track_temp /tmp/end-poem-automerge.json
 
-# Write snapshot lines to a temp file (one JSON object per line)
 rm -f /tmp/end-poem-snapshots.jsonl
 track_temp /tmp/end-poem-snapshots.jsonl
 for entry in "${SNAPSHOTS[@]:-}"; do
   echo "$entry" >> /tmp/end-poem-snapshots.jsonl
 done
 
-# Write config values
 cp "$MANIFEST_PATH" /tmp/end-poem-MANIFEST.json
 track_temp /tmp/end-poem-MANIFEST.json
 python3 -c "
@@ -631,18 +609,17 @@ json.dump({
     'turn_count': $TURN_COUNT,
     'playback_duration_s': $PLAYBACK_DURATION,
     'post_playback_wait_s': $POST_PLAYBACK_WAIT,
-    'turn_errors': $TURN_ERRORS,
+    'turn_errors': 0,
 }, open('/tmp/end-poem-config.json', 'w'))
 "
 track_temp /tmp/end-poem-config.json
 
-# Size guard: warn if temp files exceed 100MB
+# Size guard
 TOTAL_TEMP_SIZE=$(du -c /tmp/end-poem-shapes-0.json /tmp/end-poem-shapes-1.json /tmp/end-poem-actions.json /tmp/end-poem-transcript.json /tmp/end-poem-debug.json /tmp/end-poem-automerge.json /tmp/end-poem-MANIFEST.json /tmp/end-poem-config.json /tmp/end-poem-snapshots.jsonl 2>/dev/null | tail -1 | awk '{print $1}')
 TOTAL_TEMP_SIZE_KB=${TOTAL_TEMP_SIZE:-0}
 TOTAL_TEMP_SIZE_MB=$((TOTAL_TEMP_SIZE_KB / 1024))
 if [ "$TOTAL_TEMP_SIZE_MB" -gt 100 ]; then
-  log "WARNING: Temp files total ${TOTAL_TEMP_SIZE_MB}MB (>100MB threshold). Stripping snapshots to reduce result size."
-  # Replace snapshots with a summary only (count + timestamps, no shape data)
+  log "WARNING: Temp files total ${TOTAL_TEMP_SIZE_MB}MB (>100MB threshold). Reducing snapshots."
   python3 -c "
 import json
 snapshots = []
@@ -658,7 +635,6 @@ with open('/tmp/end-poem-snapshots.jsonl', 'w') as f:
     for s in summary:
         f.write(json.dumps(s, separators=(',', ':')) + '\n')
 "
-  log "  Snapshots reduced to count-only summaries."
 fi
 
 # Assemble
@@ -711,19 +687,17 @@ SNAPSHOT_COUNT=$(python3 -c "import json; print(len(json.load(open('$RESULT_PATH
 
 log ""
 log "=== Summary ==="
-log "  Turns played: $TURN_COUNT (errors: $TURN_ERRORS)"
+log "  Turns: $TURN_COUNT"
 log "  Playback duration: ${PLAYBACK_DURATION}s"
 log "  Snapshots captured: $SNAPSHOT_COUNT"
-log "  Final shapes (Tab 0): $SHAPE_COUNT_0"
-log "  Final shapes (Tab 1): $SHAPE_COUNT_1"
+log "  Final shapes (Chrome A): $SHAPE_COUNT_0"
+log "  Final shapes (Chrome B): $SHAPE_COUNT_1"
 log "  Distiller actions: $ACTION_COUNT"
 log "  Transcript entries: $ENTRY_COUNT"
 log "  Distinct speakers: $ATTRIB_SPEAKER_COUNT ($ATTRIB_SPEAKERS)"
+log "  Per-speaker counts: User A=$SPEAKER_A_COUNT, User B=$SPEAKER_B_COUNT"
 
-progress_write event=complete shapes_tab0="$SHAPE_COUNT_0" shapes_tab1="$SHAPE_COUNT_1" actions="$ACTION_COUNT" transcript_entries="$ENTRY_COUNT" snapshots="$SNAPSHOT_COUNT" turn_errors="$TURN_ERRORS" playback_duration_s="$PLAYBACK_DURATION" speaker_count="$ATTRIB_SPEAKER_COUNT" speakers="$ATTRIB_SPEAKERS"
-
-# Restore audio
-restore_audio_device 2>/dev/null || true
+progress_write event=complete shapes_tab0="$SHAPE_COUNT_0" shapes_tab1="$SHAPE_COUNT_1" actions="$ACTION_COUNT" transcript_entries="$ENTRY_COUNT" snapshots="$SNAPSHOT_COUNT" playback_duration_s="$PLAYBACK_DURATION" speaker_count="$ATTRIB_SPEAKER_COUNT" speakers="$ATTRIB_SPEAKERS" speaker_a_count="$SPEAKER_A_COUNT" speaker_b_count="$SPEAKER_B_COUNT"
 
 log "Done. Result: $RESULT_PATH"
 

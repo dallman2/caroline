@@ -31,6 +31,12 @@
     "typescript-eslint": "^8.59.2",
     "vitest": "^4.1.5"
   },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "mediasoup",
+      "@discordjs/opus"
+    ]
+  },
   "dependencies": {
     "@mcp-b/webmcp-polyfill": "^3.0.0",
     "@mcp-b/webmcp-types": "^3.0.0"

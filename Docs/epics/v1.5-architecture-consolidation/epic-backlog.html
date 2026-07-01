@@ -41,6 +41,48 @@
         <td>Pick up in <code>v0.X-productization-cleanup / sprint-4.8-distiller-quality</code> (status: planned). Needs embedding store + known-cost LLM invocation pattern.</td>
         <td>Medium</td>
       </tr>
+      <tr style="text-decoration: line-through; opacity: 0.7;">
+        <td>AssemblyAI Streaming RTT migration</td>
+        <td>Migrate from batch <code>transcribeChunk</code> to AssemblyAI Real-Time Transcription (RTT) via WebSocket.</td>
+        <td><strong>Completed in Phase 6 / Sprint 0.</strong> Clean-cut migration (option C — no batch fallback) executed: <code>AssemblyAIProvider.createStreamingTranscriber()</code> (v3), <code>TranscriptionManager</code> per-frame <code>sendAudio</code> with frame buffering, <code>turn</code> event wiring. Batch path (<code>transcribeChunk</code>/<code>emitChunk</code>/<code>flushTimer</code>) fully removed.</td>
+        <td>—</td>
+        <td>Completed</td>
+      </tr>
+      <tr>
+        <td>CRDT SSE convergence (Tab 1 = 0 shapes)</td>
+        <td><code>sendSyncMessage</code> failure-reclaim path in <code>sync.service.ts</code> causes Tab 1 to receive zero shapes on join despite Tab 0 having shapes. Not new — was the orthogonal CRDT convergence issue deferred in Sprint 0 out-of-scope.</td>
+        <td>Explicitly deferred from Phase 6 / Sprint 0. The streaming transcription fix makes the input deterministic; the <code>sendSyncMessage</code> clobber remains a separate CRDT sync bug. Now reproducible (not stochastic), which is the prerequisite for a dedicated fix sprint.</td>
+        <td>Dedicated CRDT sync recovery sprint or future epic. Needs investigation of <code>sync.service.ts:160</code> failure-reclaim path.</td>
+        <td>High</td>
+      </tr>
+      <tr>
+        <td>Distiller cadence tuning</td>
+        <td>Reduce distiller invocation frequency to smooth the context window. XAutoClaim trigger rate (<code>XAUTOCLAIM_IDLE_MS=30s</code>, <code>BLOCK_MS=5s</code>) is unchanged.</td>
+        <td>User explicitly chose cadence-stability over cadence-density in Sprint 1. Temperature=0 + seed already collapses output variance; cadence tuning is a billing optimization, not an architectural determinism issue.</td>
+        <td>Future billing/cost optimization epic.</td>
+        <td>Low</td>
+      </tr>
+      <tr style="text-decoration: line-through; opacity: 0.7;">
+        <td>capture_audio CDP reliability hardening</td>
+        <td><strong>Deleted in Phase 6 / Sprint 3; overall fake-device approach superseded by Sprint 4.</strong> The <code>capture_audio</code> WebMCP tool was removed wholesale (registration at <code>apps/web/src/hooks/useWebMCPTools.ts:466</code>, definition at <code>packages/shared/src/agent/tools.ts:487</code>) as part of the greenfield Chrome fake-audio-device rebuild. However, Sprint 3's per-Chrome <code>--use-file-for-fake-audio-capture</code> bet failed live on 2026-06-30 (<code>AUDIO_PIPELINE_BROKEN</code> at 20:43:04Z despite both producers connecting). Sprint 4 pivots to a two-instance BlackHole architecture (BlackHole 2ch + 16ch) with <code>naudiodon</code> parallel playback + per-Chrome <code>deviceId: { exact }</code> constraint via <code>caroline:selectedDeviceId</code> localStorage. The <code>capture_audio</code> tool deletion is permanent; the injection mechanism changed. See <a href="phase-6/sprint-3-chrome-audio-injection-greenfield/sprint.html">Sprint 3</a> (historical) and <a href="phase-6/sprint-4-two-instance-blackhole-harness-pivot/sprint.html">Sprint 4</a> (current).</td>
+        <td>The CDP-based approach was a workaround for Chrome's fake-device switch being process-scoped, not tab-scoped — it failed ~25% of the time, introduced CDP round-trip timing variance, and wasn't "indistinguishable from a real user talking into a mic." Sprint 3 ripped out capture_audio + BlackHole loopback in favor of per-Chrome fake-device; when that failed live, Sprint 4 pivoted to two-instance BlackHole + naudiodon.</td>
+        <td>—</td>
+        <td>Deleted (Sprint 3) / Superseded (Sprint 4)</td>
+      </tr>
+      <tr>
+        <td>Phase 6 / Sprint 4 in-progress (Two-Instance BlackHole Pivot)</td>
+        <td>Pivot the End-Poem audio-injection harness from the Sprint 3 fake-device approach (which failed live at <code>AUDIO_PIPELINE_BROKEN</code> on 2026-06-30 despite both producers connecting — see <code>/tmp/end-poem-progress.jsonl</code> final event at 20:43:04Z) to a two-instance BlackHole architecture (BlackHole 2ch + 16ch) with per-Chrome <code>caroline:selectedDeviceId</code> localStorage label → <code>AudioDeviceContext</code> label→GUID resolver → per-Chrome <code>getUserMedia({audio:{deviceId:{exact}}})</code> constraint. Playback via <code>naudiodon</code> dual-stream to two named BlackHoles in a single Node process. No system-default swap — the original single-instance + <code>SwitchAudioSource</code> blocker is structurally dispatched via per-Chrome deviceId targeting. See <a href="phase-6/sprint-4-two-instance-blackhole-harness-pivot/sprint.html">Sprint 4 plan</a>.</td>
+        <td>Sprint 3's fake-device bet failed empirically — the user directive reframed the bar to "allow Chrome to operate as a real user would use it, ie have an audio device that receives audio from the system and just take it as it comes." Two BlackHole devices restore audible debuggability alongside the per-Chrome deviceId constraint (NOT the old global system-default swap that failed one-stream-at-a-time).</td>
+        <td>—</td>
+        <td>In-progress</td>
+      </tr>
+      <tr>
+        <td>Prompt engineering for distiller tool diversity</td>
+        <td>End-Poem distiller output produces zero arrows and zero frames (only text shapes). Prompt quality issue — not a determinism or pipeline issue.</td>
+        <td>Explicitly deferred from Phase 6 / Sprint 1. Belongs in a separate distiller-quality epic.</td>
+        <td>Distiller quality epic — prompt design, tool diversity, schema coverage.</td>
+        <td>Medium</td>
+      </tr>
     </tbody>
   </table>
 </section>

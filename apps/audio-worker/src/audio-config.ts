@@ -14,7 +14,7 @@ export const AUDIO_CONFIG = {
     channels: 1,
     bitDepth: 16 as const,
   },
-  chunkDurationMs: envInt('CHUNK_DURATION_MS', 4000),
+  streamingSpeechModel: process.env['ASSEMBLYAI_SPEECH_MODEL'] || 'universal-streaming-english',
 };
 
 export const OPUS_FRAME_SIZE =

@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // mark-tasks-complete.mjs — Flip task checkboxes in HTML doc files.
+// Respects data-acceptance-gate="required" on sprint-plan articles:
+// refuses to auto-flip data-status to "completed" if any #verification
+// checkbox remains unchecked.
+//
 // Usage:
 //   echo '{"tasks":[...]}' | node Docs/scripts/mark-tasks-complete.mjs
 //   node Docs/scripts/mark-tasks-complete.mjs --file manifest.json
@@ -69,13 +73,47 @@ export async function markTasks(manifest, opts = {}) {
       results.push({ doc: docRel, task_id: taskId, status: uncheck ? 'unchecked' : 'checked' });
     }
 
-    // If all tasks are now complete, update sprint status
+    // If all tasks are now complete, check the acceptance gate
     if (!uncheck) {
       const allTasks = article.querySelectorAll('li[data-task-id] input[type="checkbox"]');
       const allChecked = [...allTasks].every(cb => cb.hasAttribute('checked'));
       if (allChecked && allTasks.length > 0) {
-        article.setAttribute('data-status', 'completed');
-        results.push({ doc: docRel, status: 'sprint_completed' });
+        // Check acceptance gate: if data-acceptance-gate="required", verify all
+        // #verification checkboxes are also checked before auto-flipping to completed.
+        const acceptanceGate = article.getAttribute('data-acceptance-gate');
+        if (acceptanceGate === 'required') {
+          const verificationSection = document.querySelector('section[id="verification"]');
+          if (verificationSection) {
+            const verCheckboxes = verificationSection.querySelectorAll('input[type="checkbox"]');
+            const uncheckedVerifications = [...verCheckboxes].filter(cb => !cb.hasAttribute('checked'));
+            if (uncheckedVerifications.length > 0) {
+              const names = [...verificationSection.querySelectorAll('li')]
+                .filter((_, i) => !verCheckboxes[i]?.hasAttribute('checked'))
+                .map(li => {
+                  const span = li.querySelector('span');
+                  return (span ? span.textContent : li.textContent || '').trim().substring(0, 80);
+                });
+              results.push({
+                doc: docRel,
+                status: 'acceptance_gate_blocked',
+                message: `Cannot mark sprint completed: ${uncheckedVerifications.length} verification criteria remain unchecked`,
+                unchecked_verifications: names,
+              });
+              // Do NOT auto-flip — leave the article status unchanged
+            } else {
+              article.setAttribute('data-status', 'completed');
+              results.push({ doc: docRel, status: 'sprint_completed' });
+            }
+          } else {
+            // No #verification section — accept the completion
+            article.setAttribute('data-status', 'completed');
+            results.push({ doc: docRel, status: 'sprint_completed' });
+          }
+        } else {
+          // No acceptance gate — standard auto-flip
+          article.setAttribute('data-status', 'completed');
+          results.push({ doc: docRel, status: 'sprint_completed' });
+        }
       }
     } else {
       // Revert sprint status when unchecking if it was "completed"

@@ -16,6 +16,13 @@ const BATCH_COUNT = 100;
 const BLOCK_MS = 5000;
 const CONTEXT_WINDOW = parseInt(process.env['DISTILLER_CONTEXT_WINDOW'] || '20', 10);
 
+// LLM determinism (Phase 6 / Sprint 1): temperature=0 is the primary lever;
+// seed is a best-effort cache reuse hint honored by DeepSeek via OpenAI-compat
+// passthrough. Set DISTILLER_LLM_SEED=unset to disable seeding if provider
+// drift becomes an issue.
+const DISTILLER_LLM_SEED_RAW = process.env['DISTILLER_LLM_SEED'] ?? '42';
+const DISTILLER_LLM_SEED = DISTILLER_LLM_SEED_RAW === 'unset' ? undefined : parseInt(DISTILLER_LLM_SEED_RAW, 10);
+
 // Per-lobby sliding context window: retains recent transcript entries across
 // distillation cycles so each LLM call sees richer conversational context.
 interface BufferEntry {
@@ -199,17 +206,22 @@ export class DistillerWorkerService {
     for (let llmAttempt = 0; llmAttempt <= LLM_MAX_RETRIES; llmAttempt++) {
       try {
         const llmStartTime = Date.now();
+        // LLM determinism (Phase 6 / Sprint 1): temperature=0 collapses token-sampling
+        // variance; seed=42 (best-effort DeepSeek cache reuse) further nudges determinism.
         const baseParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
           model: getDefaultModel(),
           messages,
           tools: WHITEBOARD_TOOLS,
           tool_choice: hasTranscriptContent ? 'required' : 'auto',
-          temperature: 0.3,
+          temperature: 0, // pinned — was 0.3
           parallel_tool_calls: true,
         };
-        const params = (isDeepSeekProvider()
-          ? { ...baseParams, thinking: { type: 'disabled' as const } }
-          : baseParams) as DeepSeekChatCompletionCreateParams;
+        // DeepSeek API extension boundary — typed via DeepSeekChatCompletionCreateParams
+        // in @caroline/shared; the openai SDK accepts arbitrary passthrough fields.
+        const deepSeekExtensions: Partial<DeepSeekChatCompletionCreateParams> = isDeepSeekProvider()
+          ? { thinking: { type: 'disabled' as const }, ...(DISTILLER_LLM_SEED !== undefined ? { seed: DISTILLER_LLM_SEED } : {}) }
+          : {};
+        const params = { ...baseParams, ...deepSeekExtensions } as DeepSeekChatCompletionCreateParams;
         llmResponse = await this.llmClient.chat.completions.create(params);
         llmLatency = Date.now() - llmStartTime;
         break;
@@ -275,17 +287,22 @@ export class DistillerWorkerService {
       for (let retryAttempt = 0; retryAttempt <= 0; retryAttempt++) {
         try {
           const retryStart = Date.now();
+          // LLM determinism (Phase 6 / Sprint 1): temperature=0 + seed — same
+          // contract as primary call site; retry semantics unchanged.
           const baseParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
             model: getDefaultModel(),
             messages: retryMessages,
             tools: WHITEBOARD_TOOLS,
             tool_choice: 'required',
-            temperature: 0.3,
+            temperature: 0, // pinned — was 0.3
             parallel_tool_calls: true,
           };
-          const params = (isDeepSeekProvider()
-            ? { ...baseParams, thinking: { type: 'disabled' as const } }
-            : baseParams) as DeepSeekChatCompletionCreateParams;
+          // DeepSeek API extension boundary — typed via DeepSeekChatCompletionCreateParams
+          // in @caroline/shared; the openai SDK accepts arbitrary passthrough fields.
+          const deepSeekExtensions: Partial<DeepSeekChatCompletionCreateParams> = isDeepSeekProvider()
+            ? { thinking: { type: 'disabled' as const }, ...(DISTILLER_LLM_SEED !== undefined ? { seed: DISTILLER_LLM_SEED } : {}) }
+            : {};
+          const params = { ...baseParams, ...deepSeekExtensions } as DeepSeekChatCompletionCreateParams;
           retryResponse = await this.llmClient.chat.completions.create(params);
           llmLatency += Date.now() - retryStart;
           break;
