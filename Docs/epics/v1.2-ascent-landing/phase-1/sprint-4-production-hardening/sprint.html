@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="4" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="4" data-status="completed">
 
 <header>
   <h1>Sprint 4: Production Hardening</h1>
@@ -50,7 +50,7 @@
 </section><section id="execution-plan"><h2 id="execution-plan">Execution Plan (Tasks)</h2>
 <h3 id="nginx-cache-and-security-headers-b1">1. nginx Cache &amp; Security Headers (B1)</h3>
 <ul>
-<li data-task-id="1.1"><input type="checkbox"> Update <code>apps/ascent/nginx.conf</code>:
+<li data-task-id="1.1"><input checked type="checkbox"> Update <code>apps/ascent/nginx.conf</code>:
 <ul>
 <li>Enable gzip: <code>gzip on</code>, <code>gzip_types</code> for text/css/js/svg</li>
 <li>Add <code>location ~* \.(js|css|woff2?)$ { expires 1y; add_header Cache-Control "public, immutable"; }</code> for hashed assets</li>
@@ -58,11 +58,11 @@
 <li>Add security headers: <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code></li>
 </ul>
 <data data-files="apps/ascent/nginx.conf"></data></li>
-<li data-task-id="1.2"><input type="checkbox"> Verify: <code>docker compose build ascent &amp;&amp; docker compose up ascent</code> — check headers with <code>curl -I http://localhost:5080</code></li>
+<li data-task-id="1.2"><input checked type="checkbox"> Verify: <code>docker compose build ascent &amp;&amp; docker compose up ascent</code> — check headers with <code>curl -I http://localhost:5080</code></li>
 </ul>
 <h3 id="firebase-cache-headers-b2">2. Firebase Cache Headers (B2)</h3>
 <ul>
-<li data-task-id="2.1"><input type="checkbox"> Update <code>apps/ascent/firebase.json</code>:
+<li data-task-id="2.1"><input checked type="checkbox"> Update <code>apps/ascent/firebase.json</code>:
 <ul>
 <li>Add <code>headers</code> array matching nginx rules:
 <ul>
@@ -73,33 +73,33 @@
 </li>
 </ul>
 <data data-files="apps/ascent/firebase.json"></data></li>
-<li data-task-id="2.2"><input type="checkbox"> Verify: <code>firebase.json</code> is valid JSON, headers block matches nginx intent<data data-files="apps/ascent/firebase.json"></data></li>
+<li data-task-id="2.2"><input checked type="checkbox"> Verify: <code>firebase.json</code> is valid JSON, headers block matches nginx intent<data data-files="apps/ascent/firebase.json"></data></li>
 </ul>
 <h3 id="observability-labels-b4">3. Observability Labels (B4)</h3>
 <ul>
-<li data-task-id="3.1"><input type="checkbox"> Review <code>docker-compose.yml</code> ascent service block — verify <code>labels: service_name: "caroline-ascent"</code> is present</li>
-<li data-task-id="3.2"><input type="checkbox"> Add <code>com.docker.compose.project: "caroline-app"</code> label if not already present (Loki uses this for log routing)</li>
-<li data-task-id="3.3"><input type="checkbox"> Document ascent service in observability reference (if observability docs exist) or add note that labels are in place for future Loki integration</li>
-<li data-task-id="3.4"><input type="checkbox"> Verify: <code>docker compose -f docker-compose.yml config | grep -A5 ascent</code> shows correct labels</li>
+<li data-task-id="3.1"><input checked type="checkbox"> Review <code>docker-compose.yml</code> ascent service block — verify <code>labels: service_name: "caroline-ascent"</code> is present</li>
+<li data-task-id="3.2"><input checked type="checkbox"> Add <code>com.docker.compose.project: "caroline-app"</code> label if not already present (Loki uses this for log routing)</li>
+<li data-task-id="3.3"><input checked type="checkbox"> Document ascent service in observability reference (if observability docs exist) or add note that labels are in place for future Loki integration</li>
+<li data-task-id="3.4"><input checked type="checkbox"> Verify: <code>docker compose -f docker-compose.yml config | grep -A5 ascent</code> shows correct labels</li>
 </ul>
 <h3 id="scaffolding-cleanup">4. Scaffolding Cleanup ©</h3>
 <ul>
-<li data-task-id="4.1"><input type="checkbox"> Verify <code>@testing-library/user-event</code> is importable in test files (add a comment in <code>src/test/setup.ts</code> noting it’s available for future interactive tests)<data data-files="apps/web/src/test/setup.ts"></data></li>
-<li data-task-id="4.2"><input type="checkbox"> Add comment in <code>App.tsx</code> or <code>main.tsx</code> noting that <code>@react-three/fiber</code> and <code>three</code> are intentionally installed but deferred to future R3F sprint<data data-files="apps/ascent/src/App.tsx apps/ascent/src/main.tsx"></data></li>
-<li data-task-id="4.3"><input type="checkbox"> Verify <code>@caroline/shared</code> path alias resolves correctly (import a type in a test to confirm, then remove)</li>
-<li data-task-id="4.4"><input type="checkbox"> Remove any unused imports across source files</li>
+<li data-task-id="4.1"><input checked type="checkbox"> Verify <code>@testing-library/user-event</code> is importable in test files (add a comment in <code>src/test/setup.ts</code> noting it’s available for future interactive tests)<data data-files="apps/web/src/test/setup.ts"></data></li>
+<li data-task-id="4.2"><input checked type="checkbox"> Add comment in <code>App.tsx</code> or <code>main.tsx</code> noting that <code>@react-three/fiber</code> and <code>three</code> are intentionally installed but deferred to future R3F sprint<data data-files="apps/ascent/src/App.tsx apps/ascent/src/main.tsx"></data></li>
+<li data-task-id="4.3"><input checked type="checkbox"> Verify <code>@caroline/shared</code> path alias resolves correctly (import a type in a test to confirm, then remove)</li>
+<li data-task-id="4.4"><input checked type="checkbox"> Remove any unused imports across source files</li>
 </ul>
 <h3 id="verification">5. Final Verification</h3>
 <ul>
-<li data-task-id="5.1"><input type="checkbox"> <code>pnpm --filter @caroline/ascent exec tsc -b</code> — typecheck passes</li>
-<li data-task-id="5.2"><input type="checkbox"> <code>pnpm --filter @caroline/ascent test --run</code> — all tests pass</li>
-<li data-task-id="5.3"><input type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> — Vite build succeeds</li>
-<li data-task-id="5.4"><input type="checkbox"> <code>pnpm lint</code> — no errors from ascent files</li>
-<li data-task-id="5.5"><input type="checkbox"> <code>docker compose build</code> — full-stack build succeeds</li>
-<li data-task-id="5.6"><input type="checkbox"> <code>docker compose up</code> — all services healthy, ascent serves at port 5080 with correct headers</li>
-<li data-task-id="5.7"><input type="checkbox"> <code>curl -I http://localhost:5080/assets/*.js</code> — returns <code>Cache-Control: public, max-age=31536000, immutable</code></li>
-<li data-task-id="5.8"><input type="checkbox"> <code>curl -I http://localhost:5080/</code> — returns <code>Cache-Control: no-cache</code> (SPA entry)</li>
-<li data-task-id="5.9"><input type="checkbox"> Manual: scroll through landing page — palette switching still smooth (no regression from Sprint 3)</li>
+<li data-task-id="5.1"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent exec tsc -b</code> — typecheck passes</li>
+<li data-task-id="5.2"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent test --run</code> — all tests pass</li>
+<li data-task-id="5.3"><input checked type="checkbox"> <code>pnpm --filter @caroline/ascent build</code> — Vite build succeeds</li>
+<li data-task-id="5.4"><input checked type="checkbox"> <code>pnpm lint</code> — no errors from ascent files</li>
+<li data-task-id="5.5"><input checked type="checkbox"> <code>docker compose build</code> — full-stack build succeeds</li>
+<li data-task-id="5.6"><input checked type="checkbox"> <code>docker compose up</code> — all services healthy, ascent serves at port 5080 with correct headers</li>
+<li data-task-id="5.7"><input checked type="checkbox"> <code>curl -I http://localhost:5080/assets/*.js</code> — returns <code>Cache-Control: public, max-age=31536000, immutable</code></li>
+<li data-task-id="5.8"><input checked type="checkbox"> <code>curl -I http://localhost:5080/</code> — returns <code>Cache-Control: no-cache</code> (SPA entry)</li>
+<li data-task-id="5.9"><input checked type="checkbox"> Manual: scroll through landing page — palette switching still smooth (no regression from Sprint 3)</li>
 </ul>
 </section><section id="verification"><h2 id="verification">Verification &amp; Acceptance Criteria</h2>
 <ul>

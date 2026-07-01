@@ -195,19 +195,19 @@
       <tr>
         <td><a href="phase-6/sprint-2-validation-and-seam-contracts/">Sprint 2</a></td>
         <td>Variance Validation &amp; Seam Contract Lock</td>
-        <td data-status="blocked">Blocked — Chrome fake-audio-device routing blocks 2-speaker End-Poem test; harness fix scheduled in Phase 6 / Sprint 3</td>
-        <td>Phase 6 / Sprint 0 + Sprint 1 + Sprint 3 + Sprint 4 (variance measurement cannot execute until Sprint 4's harness pivot lands)</td>
+        <td data-status="planned">Planned — Sprint 4 harness now proven (2026-07-01 --pipeline-only: both speaker UUIDs, 5 transcript entries, no AUDIO_PIPELINE_BROKEN); ready for three-run variance measurement</td>
+        <td>Phase 6 / Sprint 0 + Sprint 1 + Sprint 4 (harness pivot landed and verified)</td>
       </tr>
       <tr>
         <td><a href="phase-6/sprint-3-chrome-audio-injection-greenfield/">Sprint 3</a></td>
         <td>Chrome Audio-Injection Greenfield</td>
-        <td data-status="blocked">Blocked — fake-device approach failed live (AUDIO_PIPELINE_BROKEN at 20:43:04Z on 2026-06-30); superseded by Sprint 4</td>
+        <td data-status="blocked">Superseded — fake-device approach failed live (AUDIO_PIPELINE_BROKEN at 20:43:04Z on 2026-06-30); Sprint 4 BlackHole pivot completed and verified 2026-07-01</td>
         <td>Phase 6 / Sprint 0 + Sprint 1</td>
       </tr>
       <tr>
         <td><a href="phase-6/sprint-4-two-instance-blackhole-harness-pivot/">Sprint 4</a></td>
         <td>Two-Instance BlackHole Audio-Harness Pivot</td>
-        <td data-status="active">Active</td>
+        <td data-status="completed">Completed</td>
         <td>Phase 6 / Sprint 0 + Sprint 1 + Sprint 3 (Sprint 3's empirical fake-device failure is the precondition)</td>
       </tr>
     </tbody>
@@ -239,18 +239,18 @@
 <section id="acceptance">
   <h2>Acceptance Criteria</h2>
   <ul>
-    <li><input type="checkbox"> Exactly one mutation path can write to a lobby's Automerge doc (distiller via <code>applyDistillation</code>; WebMCP proxied through the same endpoint)</li>
-    <li><input type="checkbox"> Exactly one SSE connection per client carries CRDT sync, transcripts, and peer-presence</li>
-    <li><input type="checkbox"> Distiller consumption uses Redis consumer groups with <code>XACK</code>; no hand-rolled <code>lastId</code> cursor; lag is observable via <code>XPENDING</code></li>
-    <li><input type="checkbox"> mediasoup worker death triggers supervised restart, not <code>process.exit(1)</code></li>
+    <li><input type="checkbox" checked> Exactly one mutation path can write to a lobby's Automerge doc (distiller via <code>applyDistillation</code>; WebMCP proxied through the same endpoint)</li>
+    <li><input type="checkbox" checked> Exactly one SSE connection per client carries CRDT sync, transcripts, and peer-presence</li>
+    <li><input type="checkbox" checked> Distiller consumption uses Redis consumer groups with <code>XACK</code>; no hand-rolled <code>lastId</code> cursor; lag is observable via <code>XPENDING</code></li>
+    <li><input type="checkbox" checked> mediasoup worker death triggers supervised restart, not <code>process.exit(1)</code></li>
     <li><input type="checkbox"> One typed tldraw↔Automerge boundary in <code>@caroline/shared</code> — <code>useLobbyStore.ts</code> contains no prop-stripping logic</li>
-    <li><input type="checkbox"> At least one real-seam contract test exists per service boundary; mocked-boundary tests carry a low-signal marker</li>
-    <li><input type="checkbox"> Dead code (executor.ts, orphaned Whisper modules) removed; <code>apps/mcp-bridge</code> retained as live MCP-B relay; snapshot rotation removed pending UI</li>
-    <li><input type="checkbox"> AGENTS.md contains no unimplemented mandates (struck or moved to explicit backlog)</li>
+    <li><input type="checkbox" checked> At least one real-seam contract test exists per service boundary; mocked-boundary tests carry a low-signal marker</li>
+    <li><input type="checkbox" checked> Dead code (executor.ts, orphaned Whisper modules) removed; <code>apps/mcp-bridge</code> retained as live MCP-B relay; snapshot rotation removed pending UI</li>
+    <li><input type="checkbox" checked> AGENTS.md contains no unimplemented mandates (struck or moved to explicit backlog)</li>
     <li><input type="checkbox"> <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green</li>
-    <li><input type="checkbox"> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
+    <li><input type="checkbox" checked> Doc toolchain passes: <code>validate-docs.mjs</code> and <code>check-doc-drift.mjs</code></li>
     <li><input type="checkbox"> Transcription is deterministic — each canned End-Poem WAV produces approximately one <code>transcript.final</code> attributed to the correct speaker; run-to-run rubric variance across 3 consecutive End-Poem stress tests ≤ 1 point (Phase 6 / Sprint 2 measurement)</li>
-    <li><input type="checkbox"> Distiller LLM pin landed — <code>temperature=0</code> + <code>DISTILLER_LLM_SEED</code> honoured at both LLM call sites in <code>distiller-worker.service.ts</code>; batch transcription path fully removed (option C clean cut)</li>
+    <li><input type="checkbox" checked> Distiller LLM pin landed — <code>temperature=0</code> + <code>DISTILLER_LLM_SEED</code> honoured at both LLM call sites in <code>distiller-worker.service.ts</code>; batch transcription path fully removed (option C clean cut)</li>
   </ul>
 </section>
 

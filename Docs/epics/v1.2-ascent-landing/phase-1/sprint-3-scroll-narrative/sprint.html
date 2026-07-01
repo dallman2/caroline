@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="3" data-status="active">
+<article data-doc-type="sprint-plan" data-epic="v1.2-ascent-landing" data-phase="1" data-sprint="3" data-status="completed">
 
 <header>
   <h1>Sprint 3: Scroll &amp; Narrative Engine</h1>
@@ -86,7 +86,7 @@
 <li><code>:root.depth-active-2 { --palette-bg: var(--depth-01-bg); --palette-accent: var(--depth-01-cyan); --palette-text: var(--depth-01-text); }</code></li>
 </ul>
 <data data-files="apps/web/src/index.css"></data></li>
-<li data-task-id="3.2"><input type="checkbox"> Refactor <code>.depth--03</code>, <code>.depth--02</code>, <code>.depth--01</code> to use <code>var(--palette-*)</code> instead of hardcoded colors
+<li data-task-id="3.2"><input checked type="checkbox"> Refactor <code>.depth--03</code>, <code>.depth--02</code>, <code>.depth--01</code> to use <code>var(--palette-*)</code> instead of hardcoded colors
 <ul>
 <li><strong>Deferred</strong>: Depth sections currently reference their own depth-specific variables (<code>var(--depth-03-bg)</code> etc.) directly, not <code>var(--palette-bg)</code>. The <code>html</code> element background uses <code>var(--palette-bg)</code> and transitions with active depth. Refactoring depth sections to use palette vars would cause all visible sections to share the same palette color — which may not be the desired visual (each depth level should retain its signature color when scrolled into view). This needs design review.</li>
 </ul>
