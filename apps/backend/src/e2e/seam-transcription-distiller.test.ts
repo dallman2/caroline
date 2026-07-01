@@ -19,29 +19,35 @@ const USER_A = 'user-a-transcript';
 const USER_B = 'user-b-transcript';
 
 describe('Transcription → Distiller (Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
 
   beforeAll(async () => {
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
       console.warn('Skipping seam-transcription-distiller test: Redis unavailable');
+      skipRedis = true;
       return;
     }
   });
 
   afterAll(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
     await redis.del(STREAM_KEY);
     await redis.quit();
   });
 
   it('XADD utterances are delivered via XREADGROUP consumer group', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Ensure stream and consumer group exist
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
@@ -115,7 +121,7 @@ describe('Transcription → Distiller (Contract)', () => {
   });
 
   it('stream builder accumulates multi-speaker utterances in order', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const testKey = `lobby:${LOBBY_ID}:stream-build`;
     try { await redis.xgroup('DESTROY', testKey, GROUP_NAME); } catch { /* */ }

@@ -14,22 +14,28 @@ const WORKER_ID = 'cg-test-worker';
 const DLQ_KEY = 'lobby:cg-test:dlq';
 
 describe('Redis Consumer Group (E2E Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
 
   beforeAll(async () => {
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
       console.warn('Skipping consumer-group E2E test: Redis unavailable');
+      skipRedis = true;
       return;
     }
   });
 
   afterAll(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
     await redis.del(STREAM_KEY);
     await redis.del(DLQ_KEY);
@@ -38,7 +44,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
 
   // Reset stream + group before each test for isolation
   beforeEach(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     // Destroy and recreate the stream + group
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
     await redis.del(STREAM_KEY);
@@ -62,7 +68,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
   }
 
   it('reads new entries via XREADGROUP and returns only undelivered messages', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(3);
 
@@ -95,7 +101,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
   });
 
   it('XACK removes entries from PEL; XPENDING reflects pending count', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const entryIds = await seedEntries(2);
     expect(entryIds).toHaveLength(2);
@@ -133,7 +139,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
   });
 
   it('reclaims unacked entries via XAUTOCLAIM after idle timeout', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(2);
 
@@ -167,7 +173,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
   });
 
   it('dead-letters after multiple deliveries — delivery count tracked via XPENDING', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const entryId = (await seedEntries(1))[0]!;
 
@@ -210,7 +216,7 @@ describe('Redis Consumer Group (E2E Contract)', () => {
   });
 
   it('exactly-once: back-to-back pipelines do not produce duplicates', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Seed 3 entries
     await seedEntries(3);

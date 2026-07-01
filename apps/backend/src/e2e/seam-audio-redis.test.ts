@@ -16,28 +16,34 @@ const USER_ID = 'user-audio';
 const STREAM_KEY = `lobby:${LOBBY_ID}:stream`;
 
 describe('Audio Worker → Redis (Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
 
   beforeAll(async () => {
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
       console.warn('Skipping seam-audio-redis test: Redis unavailable');
+      skipRedis = true;
       return;
     }
   });
 
   afterAll(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     await redis.del(STREAM_KEY);
     await redis.quit();
   });
 
   it('XADD produces a stream entry with correct fields', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const fieldValues: Record<string, string> = {
       userId: USER_ID,
@@ -80,7 +86,7 @@ describe('Audio Worker → Redis (Contract)', () => {
   });
 
   it('multiple XADD entries are retrievable in order via XRANGE', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const entries: Array<{ id: string; content: string }> = [];
 
@@ -113,7 +119,7 @@ describe('Audio Worker → Redis (Contract)', () => {
   });
 
   it('Pub/Sub channel publishes utterances for real-time delivery', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const received: string[] = [];
 
@@ -158,7 +164,7 @@ describe('Audio Worker → Redis (Contract)', () => {
   });
 
   it('MAXLEN ~ caps the stream at the configured limit', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     // Fill stream beyond MAXLEN
     for (let i = 0; i < 15; i++) {
