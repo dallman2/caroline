@@ -22,16 +22,23 @@ const LOBBY_ID = 'mutation-auth-lobby';
 const USER_ID = 'user-webmcp';
 
 describe('Single Mutation Authority (Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
   let services: AppServices | null = null;
 
   beforeAll(async () => {
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
+      console.warn('Skipping mutation-authority test: Redis unavailable');
+      skipRedis = true;
       return;
     }
 
@@ -50,6 +57,7 @@ describe('Single Mutation Authority (Contract)', () => {
   });
 
   afterAll(async () => {
+    if (skipRedis) return;
     await redis.srem('distiller:active-lobbies', LOBBY_ID);
     await redis.del(`lobby:${LOBBY_ID}:stream`);
     await redis.quit();

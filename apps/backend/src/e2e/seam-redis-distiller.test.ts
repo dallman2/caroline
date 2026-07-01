@@ -18,22 +18,28 @@ const WORKER_ID = 'seam-distiller-test';
 const DLQ_KEY = `lobby:${LOBBY_ID}:dlq`;
 
 describe('Redis → Distiller (Contract)', () => {
-  let redis: Redis;
+  let redis!: Redis;
+  let skipRedis = false;
 
   beforeAll(async () => {
     const redisUrl = process.env['REDIS_URL'] || 'redis://localhost:6379';
-    redis = new Redis(redisUrl);
+    redis = new Redis(redisUrl, {
+      retryStrategy: () => null,
+      connectTimeout: 5000,
+      maxRetriesPerRequest: 0,
+    });
 
     try {
       await redis.ping();
     } catch {
       console.warn('Skipping seam-redis-distiller test: Redis unavailable');
+      skipRedis = true;
       return;
     }
   });
 
   afterAll(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
     await redis.del(STREAM_KEY);
     await redis.del(DLQ_KEY);
@@ -41,7 +47,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   beforeEach(async () => {
-    if (!redis) return;
+    if (skipRedis) return;
     try { await redis.xgroup('DESTROY', STREAM_KEY, GROUP_NAME); } catch { /* not found */ }
     await redis.del(STREAM_KEY);
     await redis.del(DLQ_KEY);
@@ -65,7 +71,7 @@ describe('Redis → Distiller (Contract)', () => {
   }
 
   it('XREADGROUP with > returns only undelivered entries', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     const seededIds = await seedEntries(2);
 
@@ -96,7 +102,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   it('XACK removes entries from the PEL (XPENDING reflects count)', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(3);
 
@@ -122,7 +128,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   it('XAUTOCLAIM reclaims unacked entries for another worker', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(1);
 
@@ -151,7 +157,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   it('fetchLobbyBuffer integration reads entries and parses fields correctly', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(2);
 
@@ -169,7 +175,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   it('entries are persisted in the stream after XREADGROUP (no automatic deletion)', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(1);
 
@@ -185,7 +191,7 @@ describe('Redis → Distiller (Contract)', () => {
   });
 
   it('DLQ: pending entries can be tracked after delivery without ack', async () => {
-    if (!redis) return;
+    if (skipRedis) return;
 
     await seedEntries(1);
 
