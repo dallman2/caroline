@@ -4,4 +4,7 @@ dist
 Docs
 k8s
 plans
+.env
+.env.*
+*.env.local
 *.md

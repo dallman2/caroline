@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Backlog: v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-backlog" data-epic="v1.6-cloud-deployment" data-status="backlog">
+
+<header>
+  <h1>Epic Backlog: v1.6-cloud-deployment</h1>
+</header>
+
+<section id="theme">
+  <h2>Epic Theme &amp; Vision</h2>
+  <p>Low-cost cloud deployment of Caroline on Civo K3s. Items below are explicitly deferred from v1.6 scope (see the <a href="epic-overview.html">epic overview's Decisions and Out-of-Scope sections</a>) and re-enter the queue when their prerequisites land.</p>
+</section>
+
+<section id="backlog">
+  <h2>Deferred Features</h2>
+
+  <table>
+    <thead>
+      <tr><th>Feature</th><th>Description</th><th>Why Deferred</th><th>Dependencies</th><th>Priority</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>D0 — Multi-replica backend (sticky-shard routing)</td>
+        <td>Run &gt;1 backend pod with shard routing pinned by lobby-id so each Automerge doc has exactly one writer</td>
+        <td>Automerge's single-writer constraint forces <code>replicas: 1</code> today; HA needs a routing layer that did not exist in v1.5 and would expand this epic's structural scope dramatically</td>
+        <td>Automerge single-writer resolution OR a routing proxy in front of backend</td>
+        <td>High</td>
+      </tr>
+      <tr>
+        <td>D1 — Horizontal Pod Autoscaler</td>
+        <td>Auto-scale backend / audio-worker on CPU + SSE-connection metrics</td>
+        <td>No multi-replica substrate yet (D0)</td>
+        <td>D0</td>
+        <td>Medium</td>
+      </tr>
+      <tr>
+        <td>D2 — Managed Postgres / Redis on Civo</td>
+        <td>Migrate stateful services off self-managed StatefulSets to Civo managed DBs for backups/HA/SLO</td>
+        <td>~$43/mo extra defeats the cost directive that motivated this epic; revisit once the value of higher SLOs justifies the spend</td>
+        <td>—</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D3 — Multi-region deployment</td>
+        <td>Caroline reachable from multiple regions with geo-routing</td>
+        <td>Premature for single-operator scale; domestic DeepInfra provider already minimizes routing concerns</td>
+        <td>D0 (per-region replicas need a single-writer story)</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D4 — MCP-bridge in-cluster</td>
+        <td>Deploy the local MCP relay into the K8s cluster</td>
+        <td>Per AGENTS.md, MCP-bridge is local-only — <code>apps/mcp-bridge</code> ships only a Dockerfile and no package.json</td>
+        <td>—</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D5 — In-cluster observability stack (Loki/Tempo/Mimir/Grafana)</td>
+        <td>Port <code>docker-compose.obs.yml</code> to K8s manifests on the same node, or a separate obs node</td>
+        <td>L9 — too heavy for the 4&nbsp;GB node co-hosting the app. <code>docker-compose.obs.yml</code> remains the local-dev substrate. Re-evaluate when a separate obs node (~$21.72/mo) is in budget.</td>
+        <td>Separate obs node budget OR a 2-node cluster</td>
+        <td>Medium</td>
+      </tr>
+      <tr>
+        <td>D6 — Offsite backups (Civo Object Store or Backblaze B2)</td>
+        <td>Replace the <code>pg_dump → PVC → kubectl cp</code> pattern with automated S3-compatible offsite shipping</td>
+        <td>L17 — Civo Object Store's 500&nbsp;GB minimum block ($5.43/mo) is overkill for a tiny Postgres dump. Backblaze B2 (~$0.005/GB) is the likely successor once the manual flow becomes a burden.</td>
+        <td>Usage volume large enough to justify the spend</td>
+        <td>Medium</td>
+      </tr>
+      <tr>
+        <td>D7 — SealedSecrets / SOPS+age secret rotation</td>
+        <td>Move from plain K8s Secrets applied out-of-band to a GitOps-friendly seal/age scheme with rotation</td>
+        <td>L5 — single-operator scale doesn't justify the controller/key-management burden. Re-evaluate when a second operator arrives or gitops becomes the deploy model.</td>
+        <td>Multi-operator OR gitops deploy pipeline</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D8 — Multi-arch (arm64) image builds</td>
+        <td>Add arm64 to the GHCR build matrix</td>
+        <td>L10 — Civo K3s nodes are amd64; arm64 QEMU cross-compile doubles build time and adds flake risk for zero benefit. Re-evaluate if Civo adds arm64 nodes or we self-host a build cluster.</td>
+        <td>arm64 cluster node availability</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D9 — Civo managed LoadBalancer ($10.86/mo)</td>
+        <td>Replace Traefik-over-NodePort-public with Civo's managed LB for proper port 80/443 + reliability</td>
+        <td>L23 — Traefik-over-NodePort-public is free and acceptable for a single-node dev/staging cloud deployment. Re-evaluate when uptime SLO matters more than cost.</td>
+        <td>—</td>
+        <td>Low</td>
+      </tr>
+      <tr>
+        <td>D10 — Real domain purchase (~$10/yr)</td>
+        <td>Own a <code>.xyz</code> / <code>.click</code> domain via Porkbun/Cloudflare; replace sslip.io hostname</td>
+        <td>L22 — sslip.io is free and zero-management; the URL is ugly but fine for v1.6. Revisit when the URL needs to be pretty or the node IP is changing too often.</td>
+        <td>—</td>
+        <td>Low</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="epic-overview.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Epic Backlog</span>
+</nav>
+
+</article>
+
+</body>
+</html>

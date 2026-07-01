@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Risk Registry — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="risk-registry" data-epic="v1.6-cloud-deployment" data-status="active">
+
+<header>
+  <h1>Risk Registry — v1.6-cloud-deployment</h1>
+</header>
+
+<section id="risks">
+  <h2>Active Risks</h2>
+
+  <table>
+    <thead>
+      <tr><th>Risk</th><th>Likelihood</th><th>Impact</th><th>Mitigation</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>R1 — <code>.env</code> secrets leak into a CI-built image layer (verified: root <code>.dockerignore</code> excludes only <code>node_modules, dist, .git, Docs, k8s, plans, *.md</code>; a real <code>.env</code> exists at repo root; every Dockerfile does <code>COPY . .</code>)</td>
+        <td>High</td>
+        <td>Secrets baked into public GHCR image — full credential rotation required</td>
+        <td>Sprint 0 hard-blocker: add <code>.env*</code> + <code>*.env.local</code> to <code>.dockerignore</code>. Verify post-build with <code>dive</code>/<code>docker history</code>. No image ships without this gate.</td>
+      </tr>
+      <tr>
+        <td>R2 — cert-manager Let's Encrypt ACME challenge fails on first run (HTTP-01 solver misconfig, Traefik ingress class mismatch, or LE rate limit)</td>
+        <td>Medium</td>
+        <td>Blocks Phase 3 / Sprint 1 → Phase 4 / Sprint 0 transition; OAuth callback URLs cannot be re-registered</td>
+        <td>Use LE <strong>staging</strong> issuer first to verify the HTTP-01 flow end-to-end, then promote to production. Verify <code>kubectl describe certificate</code> shows <code>Ready: True</code>. The +3.5-day buffer in §Time Estimate lives here.</td>
+      </tr>
+      <tr>
+        <td>R3 — Civo firewall blocks UDP 40000–40100 by default; WebRTC ICE from external browsers fails</td>
+        <td>High</td>
+        <td>Phase 4 cloud smoke stalls on "no ICE candidates" — looks like a mediasoup bug but is a firewall issue</td>
+        <td>Phase 4 / Sprint 0 runbook documents opening TCP 80/443 + UDP 40000–40100 on the Civo firewall BEFORE the cloud smoke test. Verify with <code>nc -uv &lt;node-ip&gt; 40000</code> from an external host.</td>
+      </tr>
+      <tr>
+        <td>R4 — Backend pod uses <code>hostNetwork: true</code> but <code>dnsPolicy</code> not set; pod loses cluster DNS, cannot resolve <code>postgres</code>/<code>redis</code>/<code>audio-worker</code></td>
+        <td>Medium</td>
+        <td>Backend CrashLoopBackOff; non-obvious root cause</td>
+        <td>L7 — always set <code>dnsPolicy: ClusterFirstWithHostNet</code> on the backend Deployment. Static check in Phase 3 / Sprint 0 acceptance criteria.</td>
+      </tr>
+      <tr>
+        <td>R5 — Drizzle migrations neither run on startup nor via init container (verified: no <code>migrate()</code> anywhere in <code>apps/backend/src/</code>; app expects <code>schema.sql</code> pre-provisioned)</td>
+        <td>Certain (current behavior)</td>
+        <td>Backend boots against an empty Postgres on first cloud deploy; every query 500s</td>
+        <td>L16 — Phase 3 / Sprint 0 lands an init container running <code>drizzle-kit push</code> before the main container. Verify <code>\dt</code> shows tables after first pod boot.</td>
+      </tr>
+      <tr>
+        <td>R6 — 4&nbsp;GB node OOM-kills under WebRTC burst + Automerge snapshot flush</td>
+        <td>Low</td>
+        <td>Backend pod restarts; brief lobby corruption risk</td>
+        <td>L14 — already moved the floor from 2&nbsp;GB to 4&nbsp;GB / 2&nbsp;vCPU. Resource requests cap each pod; Postgres tuned to ~256&nbsp;Mi, Redis to ~64&nbsp;Mi. If OOM recurs, bump to 8&nbsp;GB node (~$43.45/mo) as a backlog item.</td>
+      </tr>
+      <tr>
+        <td>R7 — Civo node public IP changes (rare, but possible on node replacement)</td>
+        <td>Low</td>
+        <td>sslip.io hostname invalid; cert-manager cert stale; WebRTC broken; OAuth callback URLs stale</td>
+        <td>L22 — re-run <code>helm upgrade</code> with new IP in values; delete &amp; re-issue the cert; update the two OAuth callback URLs in the consoles. Document in Phase 3 / Sprint 1 runbook.</td>
+      </tr>
+      <tr>
+        <td>R8 — Two CI systems created if Gas Town residue lingers in AGENTS.md / scripts</td>
+        <td>Medium</td>
+        <td>Confused execution; merge-gate ambiguity</td>
+        <td>L27 — Phase 0 / Sprint 1 updates <code>AGENTS.md</code> CI section to reflect GHA-only flow. <code>pnpm</code> commands in the doc remain as the human fallback.</td>
+      </tr>
+      <tr>
+        <td>R9 — sslip.io Let's Encrypt rate-limit collision (sslip.io is on the Public Suffix List)</td>
+        <td>Low</td>
+        <td>Cert issuance fails intermittently</td>
+        <td>Use the LE staging issuer first; verify rate-limit posture on the staging cert before promoting. A real domain (D10) eliminates this entirely.</td>
+      </tr>
+      <tr>
+        <td>R10 — mediasoup postinstall prebuilt download fails inside GHA runner</td>
+        <td>Low</td>
+        <td>Backend + audio-worker image builds fail</td>
+        <td>mediasoup <code>npm-scripts.mjs</code> falls back to source compile (verified) which needs python3/make/g++ (already in both Dockerfiles). Add a Buildx registry cache keyed on <code>pnpm-lock.yaml</code> to avoid re-downloading/re-compiling on every run.</td>
+      </tr>
+      <tr>
+        <td>R11 — WebRTC cloud smoke is flaky for &gt;1 working day (the anti-thrash cap trigger)</td>
+        <td>Medium</td>
+        <td>Phase 4 blocks Phase 5 closeout</td>
+        <td>Conventions §5: if Phase 4 / Sprint 0 smoke is still flaky after 1 full working day, fall back to documenting it as a backlog-deferred verification and proceed to Phase 5 closeout regardless. No spiral.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="questions">
+  <h2>Open Questions (resolved during planning — captured for audit)</h2>
+  <table>
+    <thead>
+      <tr><th>Question</th><th>Decision Point</th><th>Resolved Answer</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Does mediasoup ship prebuilt binaries or always compile from source?</td><td>Arm64 multi-arch decision</td><td><strong>Prebuilts exist</strong> — <code>node_modules/mediasoup/npm-scripts.mjs</code> postinstall calls <code>downloadPrebuiltWorker()</code> first, falling back to local compile. moot for v1.6: building amd64 only regardless.</td></tr>
+      <tr><td>Does audio-worker use mediasoup?</td><td>hostNetwork scope</td><td><strong>No</strong> — audio-worker's <code>package.json</code> has no <code>mediasoup</code> dependency; it uses <code>@discordjs/opus</code> + raw <code>dgram</code> on an ephemeral port. Only backend needs <code>hostNetwork: true</code>.</td></tr>
+      <tr><td>Does backend run Drizzle migrations on startup?</td><td>Phase 3 / Sprint 0 design</td><td><strong>No</strong> — no <code>migrate()</code> anywhere; <code>schema.sql</code> is pre-provisioned in dev. Init container required. (R5 / L16)</td></tr>
+      <tr><td>Is the $250 signup credit reliable?</td><td>Cost baseline</td><td><strong>Treat as unverified</strong> — L21 strips the claim from the plan. Recurring cost only.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tech-debt">
+  <h2>Known Technical Debt Carried Forward</h2>
+  <ul>
+    <li><code>apps/backend/src/env.ts</code> walks up from <code>__dirname</code> for a <code>.env</code> file — no-op in containers (process.env authoritative via K8s <code>envFrom</code>), but a future contributor could <code>COPY .env .</code> "for convenience" and leak secrets. The <code>.dockerignore</code> fix (Sprint 0) is the durable guard.</li>
+    <li><code>scripts/ensure-lan-ip.sh</code> remains the dev-time IP auto-detect; the cloud path bypasses it via a ConfigMap-driven <code>MEDIASOUP_ANNOUNCED_IP</code> (L15). A Sprint 0 comment block documents this so it isn't mistaken for the cloud mechanism.</li>
+    <li><code>apps/web/nginx.conf</code> uses Docker's embedded DNS <code>127.0.0.11</code> as resolver — Sprint 0 parameterizes it; the bare string is replaced by an envsubst template.</li>
+    <li>The existing <code>k8s/</code> directory is deleted in Sprint 0 (L26) — its contents (0-byte manifests, wrong-port backend deployment, no probes) are not worth preserving. The <code>k8s/infra/monitoring/</code> Grafana dashboard JSONs may be worth porting to a backlog reference if D5 lands; they are <em>not</em> migrated automatically.</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="epic-overview.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Risk Registry</span>
+</nav>
+
+</article>
+
+</body>
+</html>
