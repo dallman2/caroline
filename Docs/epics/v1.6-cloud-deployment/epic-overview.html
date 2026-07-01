@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epic Overview: v1.6 — Cloud Deployment</title>
+<link rel="stylesheet" href="../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="epic-overview" data-epic="v1.6-cloud-deployment" data-status="active">
+
+<header>
+  <h1>Epic Overview: v1.6 — Cloud Deployment</h1>
+</header>
+
+<aside data-doc-type="reference" data-status="active" style="border-left: 3px solid #d0272f; padding: 0.75rem 1rem; background: #fff5f5; margin-bottom: 1.5rem;">
+  <strong>Note:</strong> This epic <strong>subsumes the deferred <code>v1.1-cloud-collaboration</code> backlog</strong>. The v1.1 vision — migrating Caroline to managed cloud infrastructure — will be realized here on Civo K3s with self-managed stateful services, rather than on managed DBs. v1.1's epic backlog is marked deprecated and points here for the canonical plan.
+</aside>
+
+<section id="vision">
+  <h2>Epic Vision</h2>
+
+  <p>Deploy Caroline — the real-time collaborative canvas, audio transcription, and distiller stack — to a single low-cost cloud node on <strong>Civo K3s</strong>, reachable from any browser on the public internet with TLS, OAuth login, WebRTC audio/video, and the in-process distiller running against DeepSeek-via-DeepInfra. Target steady-state cost: <strong>~$22–28/month</strong> fixed plus DeepInfra per-usage. The product runs on one machine, not a region.</p>
+
+  <p>This is a migration epic, not a feature epic. No product behavior changes — the same lobby/canvas/transcription/distiller flows that work in Docker Compose must work unchanged against the cloud deployment. The work is packaging (Helm), ops (TLS, OAuth, hostNetwork WebRTC), CI (GitHub Actions became the sole pipeline once Gas Town was removed from the project), schema provisioning (Drizzle init container), and verification (cloud smoke). Cost discipline is a first-class acceptance criterion: every choice below was sifted against a "~$22/mo floor" budget.</p>
+
+  <p>Success looks like: from an empty Civo account, Day-0 prerequisites done, <code>helm install caroline deploy/helm/caroline -f values.prod.yaml</code> brings the full stack live at <code>https://caroline.&lt;node-ip&gt;.sslip.io</code> with a Let's Encrypt cert, Google + GitHub login works, two browser tabs see canvas edits propagate in &lt;1s, a producer triggers transcription whose text threads through Redis into the distiller and back onto the canvas, and a nightly <code>pg_dump</code> retrieves cleanly via <code>kubectl cp</code>.</p>
+</section>
+
+<section id="decisions">
+  <h2>Decisions (Locked)</h2>
+  <p>Each decision was synthesized from three independent plans (DeepSeek V4 Pro / Nemotron 3 Ultra / GLM 5.2), verified against the live repo, and locked. These are binding for this epic — sprints execute the recorded call; they don't reopen it.</p>
+  <table>
+    <thead><tr><th>ID</th><th>Pattern</th><th>Decision</th><th>Rationale (verified)</th></tr></thead>
+    <tbody>
+      <tr><td>L1</td><td>Cloud platform</td><td>Civo K3s, single small node (4&nbsp;GB / 2&nbsp;vCPU, ~$21.72/mo)</td><td>Lowest-cost managed K8s; free control plane + free data transfer. The 2&nbsp;GB node was rejected — realistic footprint (Postgres + Redis + backend + mediasoup worker + audio-worker + nginx + kubelet) is ~1.5–1.9&nbsp;GB resident, leaving &lt;300&nbsp;MB headroom.</td></tr>
+      <tr><td>L2</td><td>Helm chart structure</td><td>Single umbrella chart at <code>deploy/helm/caroline/</code> with sub-templates per service</td><td>One <code>helm upgrade</code> = atomic lifecycle. A two-chart split (infra vs app) adds inter-release ordering pain on Helm for zero benefit at single-cluster scale.</td></tr>
+      <tr><td>L3</td><td>Container registry</td><td>GitHub Container Registry (GHCR)</td><td>Free for public repos; integrates with GHA.</td></tr>
+      <tr><td>L4</td><td>CI/CD</td><td>GitHub Actions owns all CI: <code>lint → typecheck → test:ci</code> on PRs; <code>build+push</code> on push to main</td><td>Gas Town was removed from the project for the foreseeable future. GHA is the sole pipeline. No duplicate gates.</td></tr>
+      <tr><td>L5</td><td>Secrets</td><td>Plain K8s <code>Secret</code> manifests in a gitignored <code>k8s/secrets/&lt;env&gt;.yaml</code>, applied out-of-band via <code>kubectl apply</code></td><td>Civo-managed K3s already encrypts etcd at rest. Single-operator scale doesn't justify SealedSecrets (private-key loss risk + controller) or SOPS+age (toolchain sprawl). Re-evaluate when a second operator arrives.</td></tr>
+      <tr><td>L6</td><td>TLS / Ingress</td><td>Civo's pre-installed <strong>Traefik</strong> ingress + <strong>cert-manager</strong> + Let's Encrypt HTTP-01</td><td>Traefik ships with the cluster; no extra RAM. Installing nginx-ingress alongside would conflict with Traefik and waste ~100&nbsp;MB on a memory-constrained node.</td></tr>
+      <tr><td>L7</td><td>mediasoup networking</td><td><strong>Backend pod only</strong>: <code>hostNetwork: true</code> + <code>dnsPolicy: ClusterFirstWithHostNet</code>; browser-facing WebRTC UDP 40000–40100 binds on the node's public IP. Audio-worker stays a normal ClusterIP pod.</td><td>Verified <code>apps/audio-worker/package.json</code> has <em>no</em> <code>mediasoup</code> dependency — it uses <code>@discordjs/opus</code> + raw <code>dgram</code> on an ephemeral OS-assigned port (<code>TranscriptionManager.ts:54</code>), reached by the backend over intra-cluster HTTP. Only the backend needs hostNetwork for browser ICE.</td></tr>
+      <tr><td>L8</td><td>Postgres + Redis</td><td>Self-managed <code>StatefulSet</code>s on 1&nbsp;GB PVCs each (~$0.22/mo), tuned memory requests</td><td>Bitnami Helm charts pull in subcharts and default memory overhead that blows the 4&nbsp;GB node budget. Hand-authored YAML gives exactly single-replica Postgres + single-replica Redis with ~256&nbsp;Mi / 64&nbsp;Mi requests.</td></tr>
+      <tr><td>L9</td><td>In-cluster observability</td><td><strong>Defer</strong> the Loki/Tempo/Mimir/Grafana stack to backlog; v1.6 ships structured stdout JSON only</td><td>Too heavy for a 4&nbsp;GB node co-hosting the app. Keep <code>docker-compose.obs.yml</code> for local dev only.</td></tr>
+      <tr><td>L10</td><td>Image architecture</td><td><code>linux/amd64</code> only</td><td>Civo K3s nodes are amd64. mediasoup's postinstall downloads the amd64 prebuilt worker (<code>downloadPrebuiltWorker()</code> in <code>node_modules/mediasoup/npm-scripts.mjs</code>) — no QEMU cross-compile needed.</td></tr>
+      <tr><td>L11</td><td>PodDisruptionBudget</td><td>None</td><td><code>minAvailable: 1</code> on a single-replica, single-node cluster deadlocks voluntary evictions and blocks Civo node maintenance. Revisit at HA backlog.</td></tr>
+      <tr><td>L12</td><td>Web nginx parameterization</td><td>Extend <code>apps/web/docker-entrypoint.sh</code> sed to substitute <code>BACKEND_UPSTREAM</code> (default <code>backend:4050</code>) and switch the nginx <code>resolver</code> to kube-dns under <code>dnsPolicy: ClusterFirst</code>. Add a <code>location = /health { return 200; }</code>.</td><td>Reuses the existing <code>RELAY_HOST</code> sed pattern already proven in Docker Compose. The web pod does not use hostNetwork so default DNS policy resolves cluster names.</td></tr>
+      <tr><td>L13</td><td>Epic name</td><td><code>v1.6-cloud-deployment</code> (subsumes deprecated <code>v1.1-cloud-collaboration</code>)</td><td><code>v2.0</code> is already taken by <code>v2.0-multimodal-agents</code>; <code>v1.1-cloud-collaboration</code> reuses an old slug; <code>v1.6</code> follows the 1.x series numbering cleanly.</td></tr>
+      <tr><td>L14</td><td>Node floor</td><td>4&nbsp;GB / 2&nbsp;vCPU small Civo node</td><td>Real footprint math (see L1).</td></tr>
+      <tr><td>L15</td><td><code>MEDIASOUP_ANNOUNCED_IP</code></td><td>Literal node public IP set in a ConfigMap value</td><td>Single static node. The <code>scripts/ensure-lan-ip.sh</code> dev-time auto-detect is bypassed in the container runtime — it remains a host-dev-only helper.</td></tr>
+      <tr><td>L16</td><td>Schema migrations</td><td>Drizzle migration <strong>init container</strong> running <code>drizzle-kit push</code> before the backend main container starts</td><td>Verified: backend has <code>drizzle.config.ts</code> + <code>schema.sql</code> but no <code>migrate()</code> invocation anywhere in <code>apps/backend/src/</code>. The app today assumes the schema is pre-provisioned. An init container makes the Deployment restart-safe without baking migration coupling into the app image.</td></tr>
+      <tr><td>L17</td><td>Backups</td><td><code>pg_dump</code> CronJob → 1&nbsp;GB backup PVC; weekly <code>kubectl cp</code> to local disk. Defer Civo Object Store / Backblaze B2 to backlog.</td><td>Civo Object Store's 500&nbsp;GB minimum block ($5.43/mo) is overkill for a tiny Postgres dump. A 1&nbsp;GB backup PVC is ~$0.11/mo.</td></tr>
+      <tr><td>L18</td><td>Secret leak prevention</td><td><code>.dockerignore</code> MUST add <code>.env*</code> in Sprint 0</td><td>Verified the repo-root <code>.dockerignore</code> excludes only <code>node_modules, dist, .git, Docs, k8s, plans, *.md</code> — <strong>not <code>.env</code></strong>. A real <code>.env</code> sits at the repo root. Every Dockerfile does <code>COPY . .</code>; if <code>.env</code> is present at CI build time, secrets bake into the image layer.</td></tr>
+      <tr><td>L19</td><td>Backend Dockerfile</td><td>Fix <code>EXPOSE 3000</code> → <code>EXPOSE 4050</code>; <code>CMD</code> unchanged</td><td>Verified drift at <code>apps/backend/Dockerfile:49</code>. The real listen port comes from <code>PORT</code> env at <code>apps/backend/src/index.ts:214</code>; EXPOSE is cosmetic but its drift mistrains tooling.</td></tr>
+      <tr><td>L20</td><td>TLS-before-OAuth ordering</td><td>TLS must be live <strong>before</strong> OAuth callback URLs are re-registered in Google/GitHub consoles</td><td>Google authorized redirect URIs are exact-match and reject self-signed. Hard dependency; most likely thrash point.</td></tr>
+      <tr><td>L21</td><td>Cost claims</td><td>Strip all "$250 signup credit covers first year" language</td><td>Unverified, time-limited, region/account-dependent. Recurring cost is the only honest number.</td></tr>
+      <tr><td>L22</td><td>Domain</td><td><code>caroline.&lt;node-ip&gt;.sslip.io</code> (free wildcard DNS that embeds the IP in the hostname)</td><td>Zero registration, zero renewal, zero DNS management. cert-manager + Let's Encrypt issue a real cert for the name. Caveat: hostname changes if the Civo node's IP is recycled (rare; static for the life of the node) — re-<code>helm upgrade</code> with new IP + re-register one OAuth callback URL.</td></tr>
+      <tr><td>L23</td><td>Load Balancer</td><td>Traefik-over-NodePort-public (free); defer the $10.86/mo Civo managed LB to backlog</td><td>Honors the low-cost directive. Acceptable for a single-node dev/staging cloud deployment.</td></tr>
+      <tr><td>L24</td><td>OAuth providers</td><td>Google + GitHub — both already wired in-app; cloud callback URLs added manually during the Phase 3 / Sprint 1 → Phase 4 / Sprint 0 transition</td><td>~10 min of human time once <code>https://caroline.&lt;IP&gt;.sslip.io</code> has a live cert.</td></tr>
+      <tr><td>L25</td><td>Distiller LLM provider in production</td><td>DeepSeek via DeepInfra (keys in <code>k8s/secrets/prod.yaml</code>)</td><td>Cost-discipline directive + domestic provider preference. DeepInfra key already present in <code>.env</code>.</td></tr>
+      <tr><td>L26</td><td>k8s/ prototype cleanup</td><td>Delete the existing <code>k8s/</code> tree entirely; start fresh under <code>deploy/helm/caroline/</code></td><td>Verified: <code>k8s/infra/postgres.yaml</code> and <code>k8s/infra/redis.yaml</code> are 0 bytes; <code>k8s/backend/deployment.yaml</code> has wrong port 3000 and <code>imagePullPolicy: Never</code>. Dead weight.</td></tr>
+      <tr><td>L27</td><td>Gas Town</td><td>Removed from the project for the foreseeable future; GHA is the sole CI system</td><td>User directive. <code>AGENTS.md</code>'s CI section will be updated to reflect GHA-only flow.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Feature</th></tr></thead>
+      <tbody>
+        <tr><td>P0</td><td>Repo hygiene &amp; Dockerfile correctness gates — fix the <code>.env</code> leak hole, EXPOSE drift, web nginx <code>/health</code> + upstream parameterization, delete prototype <code>k8s/</code></td></tr>
+        <tr><td>P1</td><td>Epic doc scaffold &amp; locked-decision capture per AGENTS.md doc conventions</td></tr>
+        <tr><td>P2</td><td>GitHub Actions full CI — lint → typecheck → test:ci on PRs; amd64 image build + GHCR push on merge to main</td></tr>
+        <tr><td>P3</td><td>Single Helm chart — Postgres + Redis StatefulSets with PVCs, installable against a fresh Civo cluster</td></tr>
+        <tr><td>P4</td><td>Backend deployment with <code>hostNetwork</code> for browser-facing WebRTC + Drizzle migration init container</td></tr>
+        <tr><td>P5</td><td>Audio-worker (ClusterIP), web (parameterized nginx), Traefik ingress + cert-manager TLS for <code>caroline.&lt;IP&gt;.sslip.io</code></td></tr>
+        <tr><td>P6</td><td>WebRTC cloud smoke against the live node public IP + Civo firewall rules + <code>pg_dump</code> backup CronJob</td></tr>
+        <tr><td>P7</td><td>Docs closeout via the toolchain — mark tasks complete, spin off deferred items to epic backlog</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="out-of-scope">
+    <h3>Out-of-Scope (Deferred — moved to epic backlog at closeout)</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Item</th><th>Rationale</th></tr></thead>
+      <tbody>
+        <tr><td>D0</td><td>Multi-replica backend (sticky-shard routing for Automerge single-writer)</td><td>Automerge's single-writer constraint forces <code>replicas: 1</code>. HA backend needs sticky-shard design — separate epic.</td></tr>
+        <tr><td>D1</td><td>Horizontal Pod Autoscaler</td><td>No multi-replica substrate yet.</td></tr>
+        <tr><td>D2</td><td>Managed Postgres / Redis on Civo</td><td>~$43/mo extra defeats the cost directive.</td></tr>
+        <tr><td>D3</td><td>Multi-region</td><td>Premature for single-operator scale.</td></tr>
+        <tr><td>D4</td><td>MCP-bridge in-cluster</td><td>Per AGENTS.md, MCP-bridge is local-only.</td></tr>
+        <tr><td>D5</td><td>In-cluster observability stack (Loki/Tempo/Mimir/Grafana)</td><td>L9 — too heavy for the 4&nbsp;GB node. Keep <code>docker-compose.obs.yml</code> for local dev.</td></tr>
+        <tr><td>D6</td><td>Offsite backups (Civo Object Store / Backblaze B2)</td><td>L17 — weekly <code>kubectl cp</code> suffices for v1.6.</td></tr>
+        <tr><td>D7</td><td>SealedSecrets / SOPS+age secret rotation</td><td>L5 — plain K8s Secrets adequate at single-operator scale.</td></tr>
+        <tr><td>D8</td><td>Multi-arch (arm64) image builds</td><td>L10 — Civo nodes are amd64; arm64 QEMU doubles build time + flake risk for zero benefit.</td></tr>
+        <tr><td>D9</td><td>Civo managed LoadBalancer ($10.86/mo)</td><td>L23 — Traefik-over-NodePort-public is free and acceptable.</td></tr>
+        <tr><td>D10</td><td>Real domain purchase (~$10/yr)</td><td>L22 — sslip.io free hostname acceptable for v1.6; revisit when the URL needs to be pretty.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<section id="phase-structure">
+  <h2>Phase Structure</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Sprint</th><th>Name</th><th>Status</th><th>Depends On</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td rowspan="2"><a href="phase-0/">Phase 0 — Foundations</a></td>
+        <td><a href="phase-0/sprint-0-repo-hygiene-dockerfile-gates/sprint.html">Sprint 0</a></td>
+        <td>Repo Hygiene &amp; Dockerfile Gates</td>
+        <td data-status="planned">Planned</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td><a href="phase-0/sprint-1-epic-doc-scaffold/sprint.html">Sprint 1</a></td>
+        <td>Epic Doc Scaffold</td>
+        <td data-status="planned">Planned</td>
+        <td>Sprint 0</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-1/">Phase 1 — Image Build Pipeline</a></td>
+        <td><a href="phase-1/sprint-0-gha-ci-ghcr-push/sprint.html">Sprint 0</a></td>
+        <td>GHA Full CI + GHCR Push</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0 / Sprint 0; <code>GHCR_TOKEN</code> added to repo secrets</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-2/">Phase 2 — Helm &amp; Stateful Services</a></td>
+        <td><a href="phase-2/sprint-0-helm-chart-statefulsets/sprint.html">Sprint 0</a></td>
+        <td>Helm Chart Skeleton + Postgres/Redis</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 0 / Sprint 0; Civo cluster provisioned (Day-0)</td>
+      </tr>
+      <tr>
+        <td rowspan="2"><a href="phase-3/">Phase 3 — Backend Deployment &amp; Networking</a></td>
+        <td><a href="phase-3/sprint-0-backend-hostnetwork-drizzle/sprint.html">Sprint 0</a></td>
+        <td>Backend hostNetwork + Drizzle Migrations</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 2 / Sprint 0; node public IP known; GHCR images; secrets applied</td>
+      </tr>
+      <tr>
+        <td><a href="phase-3/sprint-1-audio-web-ingress-tls/sprint.html">Sprint 1</a></td>
+        <td>Audio-worker, Web, Ingress &amp; TLS</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 3 / Sprint 0; cert-manager installed; dns resolves</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-4/">Phase 4 — Hardening, Backups &amp; Cloud Smoke</a></td>
+        <td><a href="phase-4/sprint-0-webrtc-cloud-smoke-backups/sprint.html">Sprint 0</a></td>
+        <td>WebRTC Cloud Smoke + Firewall + Backups</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 3 / Sprint 1; OAuth callbacks registered; Civo firewall rules applied</td>
+      </tr>
+      <tr>
+        <td rowspan="1"><a href="phase-5/">Phase 5 — Validation &amp; Closure</a></td>
+        <td><a href="phase-5/sprint-0-docs-closeout-backlog/sprint.html">Sprint 0</a></td>
+        <td>Docs Closeout + Backlog Spinoff</td>
+        <td data-status="planned">Planned</td>
+        <td>Phase 4 / Sprint 0</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+
+  <p>Target topology on a single Civo K3s node (4&nbsp;GB / 2&nbsp;vCPU):</p>
+  <ul>
+    <li><strong>Backend</strong> (Express, port 4050): <code>hostNetwork: true</code> + <code>dnsPolicy: ClusterFirstWithHostNet</code>; browser-facing WebRTC UDP 40000–40100 binds on the node's public IP; init container runs <code>drizzle-kit push</code> before the main container; <code>MEDIASOUP_ANNOUNCED_IP</code> = literal node public IP from ConfigMap; in-process distiller calls DeepSeek via DeepInfra</li>
+    <li><strong>Audio-worker</strong> (Express, port 4060): normal ClusterIP pod (NO <code>hostNetwork</code>); receives RTP from backend over an ephemeral intra-cluster UDP socket; <code>/health</code> probe</li>
+    <li><strong>Web</strong> (nginx, port 80): parameterized <code>BACKEND_UPSTREAM</code> via <code>docker-entrypoint.sh</code> sed; <code>resolver kube-dns.kube-system.svc.cluster.local</code>; <code>location = /health { return 200; }</code></li>
+    <li><strong>Postgres</strong> StatefulSet — 1 replica, 1&nbsp;GB PVC, ~256&nbsp;Mi request</li>
+    <li><strong>Redis</strong> StatefulSet — 1 replica, AOF, 1&nbsp;GB PVC, ~64&nbsp;Mi request</li>
+    <li><strong>Ingress</strong> — Civo's pre-installed Traefik; <code>Ingress</code> routes <code>/</code> → web, <code>/api</code> + <code>/auth</code> → backend; cert-manager <code>ClusterIssuer</code> (Let's Encrypt HTTP-01) issues a cert for <code>caroline.&lt;node-ip&gt;.sslip.io</code></li>
+    <li><strong>Secrets</strong> — plain K8s <code>Secret</code> applied out-of-band from gitignored <code>k8s/secrets/prod.yaml</code></li>
+    <li><strong>CI</strong> — GitHub Actions: PR gate (lint+typecheck+test:ci) and main-branch build+push to GHCR; no Gas Town</li>
+    <li><strong>Backups</strong> — <code>pg_dump</code> CronJob (nightly) → 1&nbsp;GB backup PVC; weekly <code>kubectl cp</code> offsite</li>
+  </ul>
+
+  <p><strong>NOT in-cluster:</strong> the v1.5 Loki/Tempo/Mimir/Grafana stack (D5); mcp-bridge (D4, local-only per AGENTS.md); ascent (Firebase separately).</p>
+
+  <section id="cost-baseline">
+    <h3>Cost Baseline (verified)</h3>
+    <table>
+      <thead><tr><th>Item</th><th>$/mo</th><th>Source</th></tr></thead>
+      <tbody>
+        <tr><td>Civo small node (4&nbsp;GB / 2&nbsp;vCPU, 40&nbsp;GB NVMe)</td><td>$21.72</td><td>Civo pricing page</td></tr>
+        <tr><td>3× 1&nbsp;GB PVCs (Postgres + Redis + backup)</td><td>~$0.33</td><td>$0.11/GB/mo</td></tr>
+        <tr><td>Optional Automerge snapshot 1&nbsp;GB PVC on backend</td><td>~$0.11</td><td>tbd per Phase 3 / Sprint 0</td></tr>
+        <tr><td>Traefik ingress</td><td>free</td><td>ships with cluster</td></tr>
+        <tr><td>sslip.io DNS</td><td>free</td><td>public wildcard DNS</td></tr>
+        <tr><td>Let's Encrypt TLS</td><td>free</td><td>cert-manager HTTP-01</td></tr>
+        <tr><td>GHCR (public repos)</td><td>free</td><td>GitHub free tier</td></tr>
+        <tr><td>GitHub Actions (free tier)</td><td>free</td><td>2,000 min/mo for private repos; unlimited for public</td></tr>
+        <tr><td>DeepSeek via DeepInfra</td><td>variable, low</td><td>per-token usage</td></tr>
+        <tr><td><strong>Total fixed</strong></td><td><strong>~$22–28</strong></td><td>+ DeepInfra usage</td></tr>
+      </tbody>
+    </table>
+    <p>The "$250 signup credit covers the first year" claim is <strong>struck from this epic</strong> (L21). It is unverified, time-limited, and region/account-dependent.</p>
+  </section>
+</section>
+
+<section id="day-0-prerequisites">
+  <h2>Day-0 Human Prerequisites (operator, before Phase 2)</h2>
+  <ol>
+    <li>Create a Civo account → generate an API token → choose the closest region.</li>
+    <li><code>civo k3s create caroline --size g3.k3s.small --nodes 1</code> (or via the Civo web UI) and wait for <code>Ready</code>.</li>
+    <li>Note the cluster's <strong>node public IP</strong> — from <code>civo k3s show caroline</code> or <code>kubectl get nodes -o wide</code>. This value fills the ConfigMap's <code>MEDIASOUP_ANNOUNCED_IP</code> and the sslip.io hostname.</li>
+    <li>Generate a GitHub PAT with <code>write:packages</code> scope; add to the repo's Actions secrets as <code>GHCR_TOKEN</code>.</li>
+    <li><strong>Block the Phase 3 / Sprint 1 → Phase 4 / Sprint 0 transition</strong>: once cert-manager issues a cert for <code>https://caroline.&lt;IP&gt;.sslip.io</code>, manually add <code>https://caroline.&lt;IP&gt;.sslip.io/auth/google/callback</code> + <code>/auth/github/callback</code> to Google Cloud Console → APIs &amp; Services → Credentials, and to your GitHub OAuth App settings (GitHub allows multiple redirect URIs; keep the <code>localhost</code> entries for dev).</li>
+  </ol>
+</section>
+
+<section id="critical-path">
+  <h2>Dependency-Ordered Critical Path</h2>
+  <pre><code>Phase 0 / Sprint 0 (repo hygiene)  ─┐
+                                    ├─► Phase 0 / Sprint 1 (docs scaffold)
+                                    │
+                                    └─► Phase 1 / Sprint 0 (GHA CI + GHCR) ──┐
+                                                                              │
+                          [ Day-0: Civo cluster provisioned, node IP known ]  │
+                                                                              ▼
+                          Phase 2 / Sprint 0 (Helm + StatefulSets)
+                                                                              │
+                                                                              ▼
+                          Phase 3 / Sprint 0 (backend hostNetwork + Drizzle) ──┐
+                                                                                │
+                          [ cert-manager installed; sslip.io DNS resolves ]     │
+                                                                                ▼
+                          Phase 3 / Sprint 1 (audio/web/ingress/TLS)
+                                                                                │
+                                                                                ▼
+                          [ HUMAN: OAuth callback URL update — ~10 min ] (L20)
+                                                                                │
+                                                                                ▼
+                          Phase 4 / Sprint 0 (WebRTC cloud smoke + backups)
+                                                                                │
+                                                                                ▼
+                          Phase 5 / Sprint 0 (docs closeout + backlog spinoff)</code></pre>
+  <p><strong>Single most likely thrash point:</strong> Phase 3 / Sprint 1 — cert-manager ACME challenges on first run can hit rate limits or HTTP-01 solver misconfiguration. The +3.5 day buffer sits here.</p>
+</section>
+
+<section id="conventions">
+  <h2>Conventions</h2>
+  <ol>
+    <li><strong>Locked decisions stay locked.</strong> Sprints execute the recorded call; they don't reopen it. The decision rationale is traceable to a verified repo fact or doc.</li>
+    <li>Every sprint re-runs <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> with zero regressions on the PR lane (GHA).</li>
+    <li>Sprint HTML is authored by copying <code>Docs/templates/sprint-plan.html</code>; tasks use <code>data-task-id="X.Y"</code> with <code>&lt;input type="checkbox"&gt;</code> + <code>&lt;data data-files="..."&gt;</code>. <strong>Never hand-edit checkboxes</strong> — use <code>mark-tasks-complete.mjs</code> at closeout.</li>
+    <li><code>unknown</code> usage rules from AGENTS.md still apply across all sprint code; this epic introduces no new escape hatches.</li>
+    <li><strong>Anti-thrash cap (user directive):</strong> if Phase 4 / Sprint 0 WebRTC cloud smoke is still flaky after 1 full working day, fall back to documenting it as a backlog-deferred verification and proceed to Phase 5 closeout regardless. No spiral.</li>
+  </ol>
+</section>
+
+<section id="time-estimate">
+  <h2>Time Estimate</h2>
+  <table>
+    <thead><tr><th>Phase / Sprint</th><th>Days</th></tr></thead>
+    <tbody>
+      <tr><td>Phase 0 / Sprint 0 — Repo hygiene</td><td>0.5</td></tr>
+      <tr><td>Phase 0 / Sprint 1 — Docs scaffold</td><td>0.5</td></tr>
+      <tr><td>Phase 1 / Sprint 0 — GHA CI + GHCR</td><td>1.5</td></tr>
+      <tr><td>Phase 2 / Sprint 0 — Helm + StatefulSets</td><td>2.0</td></tr>
+      <tr><td>Phase 3 / Sprint 0 — Backend + Drizzle</td><td>2.5</td></tr>
+      <tr><td>Phase 3 / Sprint 1 — Audio/web/ingress/TLS</td><td>2.5</td></tr>
+      <tr><td>Phase 4 / Sprint 0 — WebRTC smoke + backups</td><td>2.5</td></tr>
+      <tr><td>Phase 5 / Sprint 0 — Docs closeout</td><td>0.5</td></tr>
+      <tr><td><strong>Subtotal</strong></td><td><strong>12.5</strong></td></tr>
+      <tr><td>Buffer (ACME rate limits, OAuth re-reg iterations, firewall checks, cert-manager install issues)</td><td>+3.5</td></tr>
+      <tr><td><strong>Total calendar</strong></td><td><strong>~16 working days</strong></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="acceptance">
+  <h2>Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"> The repo-root <code>.dockerignore</code> excludes <code>.env*</code>; verified by building with a fake <code>.env</code> present and confirming no <code>.env</code> in any image layer.</li>
+    <li><input type="checkbox"> <code>apps/backend/Dockerfile</code> uses <code>EXPOSE 4050</code>; <code>apps/web/nginx.conf</code> has a <code>/health</code> location and a parameterized upstream.</li>
+    <li><input type="checkbox"> The prototype <code>k8s/</code> tree is deleted; the canonical chart lives under <code>deploy/helm/caroline/</code>.</li>
+    <li><input type="checkbox"> <code>.github/workflows/ci.yml</code> runs <code>lint → typecheck → test:ci</code> on every PR and <code>build+push</code> on <code>push: main</code> for backend/web/audio-worker → GHCR (amd64).</li>
+    <li><input type="checkbox"> <code>helm install caroline deploy/helm/caroline --dry-run --debug</code> renders valid YAML; on a fresh Civo cluster, <code>kubectl get pods</code> shows backend, audio-worker, web, postgres, redis all <code>Ready 1/1</code>.</li>
+    <li><input type="checkbox"> Drizzle tables are present on first backend pod boot (<code>\dt</code> in psql) — proves the init container ran.</li>
+    <li><input type="checkbox"> <code>kubectl exec</code> into backend: <code>wget -qO- localhost:4050/health</code> returns 200 with <code>mediasoup: healthy</code>.</li>
+    <li><input type="checkbox"> Browser at <code>https://caroline.&lt;node-ip&gt;.sslip.io/</code> serves the SPA; static <code>/health</code> returns 200; <code>/api/*</code> proxies to backend; TLS cert is Let's Encrypt (not self-signed) and <code>Ready: True</code>.</li>
+    <li><input type="checkbox"> Two browser tabs (different users) at the cloud URL see canvas edits propagate via SSE within ~1s.</li>
+    <li><input type="checkbox"> Google login completes the round trip; GitHub login completes the round trip; sessions create and lobbies join.</li>
+    <li><input type="checkbox"> Audio producer triggers transcription → transcript lines arrive on SSE → distiller picks up Redis stream → annotation shape renders on canvas.</li>
+    <li><input type="checkbox"> Firewall rules verified open: TCP 80/443 + UDP 40000–40100 from an external host via <code>nc -uv</code>.</li>
+    <li><input type="checkbox"> Backup <code>CronJob</code> ran once; <code>kubectl cp</code> retrieves a non-empty <code>pg_dump</code> file locally.</li>
+    <li><input type="checkbox"> <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green; <code>node Docs/scripts/validate-docs.mjs</code> and <code>check-doc-drift.mjs</code> pass; <code>query-open-tasks.mjs</code> shows zero open tasks in <code>v1.6-cloud-deployment</code>.</li>
+    <li><input type="checkbox"> v1.1-cloud-collaboration epic backlog carries a deprecation banner pointing at v1.6.</li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">v1.6 Cloud Deployment</span>
+</nav>
+
+</article>
+
+</body>
+</html>

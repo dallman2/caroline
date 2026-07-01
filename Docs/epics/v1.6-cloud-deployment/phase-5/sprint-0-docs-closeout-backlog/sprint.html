@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Docs Closeout + Backlog Spinoff — Phase 5 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="5" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Docs Closeout + Backlog Spinoff</h1>
+  <div class="meta">
+    <span>Phase: 5</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 4 / Sprint 0</span>
+    <span>Estimate: 0.5 day</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Mark every task in the v1.6 epic complete via the doc toolchain — never hand-edit checkboxes — and capture any pieces deferred by the anti-thrash cap (or other late discoveries) on the epic backlog so they survive into the future epic queue.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The AGENTS.md doc toolchain is the source of truth for sprint task status. <code>mark-tasks-complete.mjs</code> is the only sanctioned way to flip a checkbox — it also auto-updates <code>data-status="completed"</code> on the article when all tasks are done. Per the epic conventions, the closeout sprint owns this toolchain-driven closure plus any backlog edits that surface from the anti-thrash cap (Phase 4) or from mid-epic discoveries.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Pipe a JSON task manifest to <code>mark-tasks-complete.mjs</code> for all completed tasks across the 7 sprints</li>
+      <li>Extend <code>Docs/epics/v1.6-cloud-deployment/epic-backlog.html</code> with any items deferred by the anti-thrash cap or late discoveries</li>
+      <li>Run <code>generate-index.mjs</code> to refresh the root + epic + phase index pages (status flips to Completed)</li>
+      <li>Run <code>validate-docs.mjs</code> + <code>check-doc-drift.mjs</code>; fix any reported issues</li>
+      <li>Run <code>query-open-tasks.mjs --epic v1.6-cloud-deployment</code> to confirm zero open tasks</li>
+      <li>Capture a short Phase 5 retrospective (the Sprint 4 blackhole-harness pivot pattern is the model: what worked, what didn't, what's deferred)</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>New feature work — if any unclosed tasks require code, that work is a new epic, not a closeout-detour</li>
+      <li>Touching the v2.0-multimodal-agents epic backlog (different epic; untouched by v1.6)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Mark Complete</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Build the complete task-ID manifest</strong>
+        <data data-files="Docs/scripts/mark-tasks-complete.mjs, Docs/epics/v1.6-cloud-deployment/"></data>
+        <p>Walk all 7 sprint HTML files and collect the <code>data-task-id</code> values that are <em>verified complete</em> (checkbox <code>checked</code> + the task's acceptance criteria met). Build a JSON manifest shaped <code>{"tasks": [{"doc":"epics/v1.6-cloud-deployment/&lt;phase&gt;/&lt;sprint&gt;/sprint.html","task_id":"X.Y"}, ...]}</code>. Any task that did not actually complete (e.g. WebRTC smoke deferred per the anti-thrash cap) is <strong>NOT</strong> included in the manifest — it instead becomes a backlog item in Task 2.1.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.2: Pipe the manifest to <code>mark-tasks-complete.mjs</code></strong>
+        <data data-files="Docs/scripts/mark-tasks-complete.mjs"></data>
+        <p><code>cat manifest.json | node Docs/scripts/mark-tasks-complete.mjs</code>. The script flips the checkboxes and auto-sets <code>data-status="completed"</code> on each sprint article where all tasks are done. Spot-check by opening one sprint HTML and confirming the checkboxes reflect completion.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Backlog Spinoff</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Extend the epic backlog with deferred items</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/epic-backlog.html"></data>
+        <p>If the anti-thrash cap fired (Phase 4 / Sprint 0), add a new row to the backlog table capturing the deferred WebRTC smoke flow (Feature, Description, Why Deferred = "anti-thrash cap fired after 1 working day of cloud smoke flakiness", Dependencies, Priority). Add any other late-discovered items (e.g. Automerge snapshot PVC if Phase 3 revealed a cold-start issue; real-domain purchase if sslip.io proved limiting; etc.). The v1.6 epic backlog already contains D0–D10 from the planning round — these late additions are runtime discoveries.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Validate &amp; Regenerate</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Regenerate index pages + validate</strong>
+        <data data-files="Docs/scripts/generate-index.mjs, Docs/scripts/validate-docs.mjs, Docs/scripts/check-doc-drift.mjs, Docs/scripts/query-open-tasks.mjs"></data>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code>; <code>node Docs/scripts/validate-docs.mjs</code>; <code>node Docs/scripts/check-doc-drift.mjs</code>; and <code>node Docs/scripts/query-open-tasks.mjs --epic v1.6-cloud-deployment</code>. The root <code>Docs/index.html</code> should reflect the v1.6 epic as <code>Completed</code> (6 phases, 7 sprints). The open-tasks query should return zero open tasks. Fix any drift in <code>data-files</code> references.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Capture Phase 5 retrospective</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-5/sprint-0-docs-closeout-backlog/phase-5-retrospective.html, Docs/templates/retrospective.html"></data>
+        <p>Author a short retrospective capturing: what worked well (planning rigor, the <code>.dockerignore</code> R1 catch, the mediasoup-prebuild-audio-worker fact-checks), what didn't (anything that ran over estimate, the ACME flake if R2 fired, the OAuth re-registration ordering slack), and what's explicitly deferred. Pattern on the v1.5 Phase 6 retrospective.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Docs toolchain</td><td><code>Docs/scripts/mark-tasks-complete.mjs</code>, <code>generate-index.mjs</code>, <code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code>, <code>query-open-tasks.mjs</code></td></tr>
+      <tr><td>Template</td><td><code>Docs/templates/retrospective.html</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span>All completed sprint tasks have their checkbox flipped via <code>mark-tasks-complete.mjs</code> (no hand-edited checkboxes anywhere in the epic)</span></li>
+    <li><input type="checkbox"><span>Every sprint article with all tasks done carries <code>data-status="completed"</code> after the run</span></li>
+    <li><input type="checkbox"><span>The epic backlog captures any anti-thrash deferrals + late discoveries</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/query-open-tasks.mjs --epic v1.6-cloud-deployment</code> returns zero open tasks</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/validate-docs.mjs</code> exits 0</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/check-doc-drift.mjs</code> reports no drift</span></li>
+    <li><input type="checkbox"><span>The root <code>Docs/index.html</code> lists <code>v1.6-cloud-deployment</code> with status Completed</span></li>
+    <li><input type="checkbox"><span>Phase 5 retrospective HTML exists and validates</span></li>
+    <li><input type="checkbox"><span><code>v1.1-cloud-collaboration</code> epic backlog still carries its deprecation banner (Phase 0 / Sprint 1 set it)</span></li>
+    <li><input type="checkbox"><span><code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> all green at closeout</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 5 — Validation &amp; Closure</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Docs Closeout + Backlog Spinoff</span>
+</nav>
+
+</article>
+
+</body>
+</html>

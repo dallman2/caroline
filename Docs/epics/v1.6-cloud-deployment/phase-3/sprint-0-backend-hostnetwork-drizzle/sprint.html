@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 0: Backend hostNetwork + Drizzle Migrations — Phase 3 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="3" data-sprint="0" data-status="planned">
+
+<header>
+  <h1>Sprint 0: Backend hostNetwork + Drizzle Migrations</h1>
+  <div class="meta">
+    <span>Phase: 3</span>
+    <span>Sprint: 0</span>
+    <span>Depends on: Phase 2 / Sprint 0; node public IP known; GHCR images; secrets applied</span>
+    <span>Estimate: 2.5 days</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Bring the backend Deployment live on the Civo cluster with browser-facing WebRTC bound to the node's public IP (via <code>hostNetwork: true</code> + <code>dnsPolicy: ClusterFirstWithHostNet</code>), and provision the Automerge/Drizzle schema automatically via an init container — so a fresh Postgres on first pod boot is never an empty-DB disaster.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>Two verified facts shape this sprint:</p>
+  <ul>
+    <li><strong>Backend runs no Drizzle migrations on startup.</strong> Verified — no <code>migrate()</code> invocation anywhere in <code>apps/backend/src/</code>; <code>apps/backend/src/db/schema.sql</code> is a 47-line <code>CREATE TABLE IF NOT EXISTS</code> bootstrap; <code>package.json</code> <code>start</code> script is <code>node dist/index.js</code> with no migration step. The dev flow pre-provisions the schema manually against <code>caroline_dev</code>. Per L16, a Drizzle init container closes this gap.</li>
+    <li><strong>Backend uses hostNetwork for browser WebRTC.</strong> Per L7, the backend's mediasoup <code>rtcMinPort: 40000</code> / <code>rtcMaxPort: 40100</code> (in <code>apps/backend/src/services/mediasoup-supervisor.ts:35-36</code>) must bind on the node's public IP so external browser ICE candidates reach them. Audio-worker is NOT hostNetwork — it has no mediasoup dep and uses an ephemeral intra-cluster socket.</li>
+  </ul>
+  <p>Per R4, <code>dnsPolicy: ClusterFirstWithHostNet</code> is mandatory — otherwise the backend pod can't resolve <code>postgres</code>, <code>redis</code>, or <code>audio-worker</code>. Per L15, <code>MEDIASOUP_ANNOUNCED_IP</code> is a literal node public IP set in a ConfigMap, sidestepping <code>scripts/ensure-lan-ip.sh</code> entirely in the container runtime.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Backend Deployment template: <code>replicas: 1</code>, <code>hostNetwork: true</code>, <code>dnsPolicy: ClusterFirstWithHostNet</code>, NO PDB (L11)</li>
+      <li>init container <code>db-migrate</code> running <code>pnpm --filter @caroline/backend exec drizzle-kit push</code> with <code>DATABASE_URL</code> env</li>
+      <li>main container image <code>ghcr.io/&lt;owner&gt;/caroline-backend:{{ .Values.global.imageTag }}</code>, <code>containerPort 4050</code></li>
+      <li>UDP <code>hostPort</code> declarations for 40000–40100 (bound on node IP via hostNetwork)</li>
+      <li>Env wired from ConfigMap + Secret: <code>MEDIASOUP_ANNOUNCED_IP</code>, <code>MEDIASOUP_LISTEN_IP=0.0.0.0</code>, <code>PORT=4050</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>JWT_SECRET</code>, OAuth IDs/secrets, <code>DEEPINFRA_API_KEY</code>, AssemblyAI key, <code>CORS_ORIGINS</code>, <code>FRONTEND_URL</code></li>
+      <li>Readiness + liveness probes on <code>/health</code> (200 path; 503 mediasoup-degraded path stays as-is)</li>
+      <li>Drizzle migrations directory verified/generated</li>
+      <li>Secrets manifest shape — placeholder doc + the actual gitignored <code>k8s/secrets/prod.yaml</code> applied out-of-band</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Audio-worker / web / ingress / TLS — Phase 3 / Sprint 1</li>
+      <li>OAuth callback URL re-registration — manual gap between Phase 3 / Sprint 1 and Phase 4 / Sprint 0 (L20)</li>
+      <li>Automerge snapshot PVC — optional, defer to a small backlog item or add a 1&nbsp;GB PVC here if Sprint 4 reveals a cold-start issue</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Drizzle Migrations</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 1.1: Verify or generate Drizzle migrations</strong>
+        <data data-files="apps/backend/drizzle.config.ts, apps/backend/src/db/schema.sql, apps/backend/drizzle/"></data>
+        <p>Inspect <code>apps/backend/drizzle</code> for generated migrations. If absent, run <code>pnpm --filter @caroline/backend exec drizzle-kit generate</code> to materialize the SQL migration files from the schema. Commit the generated <code>drizzle/</code> outputs to the repo so the init container can pick them up from the image build (the Dockerfile already copies the package, but verify the migrations dir is included — add it to the COPY line if needed).</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Backend Deployment Template</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.1: Author backend Deployment</strong>
+        <data data-files="deploy/helm/caroline/templates/backend-deployment.yaml, deploy/helm/caroline/templates/_helpers.tpl"></data>
+        <p>YAML outline: <code>apiVersion: apps/v1</code>, <code>kind: Deployment</code>, metadata name <code>caroline-backend</code>; <code>spec.replicas: 1</code>; <code>spec.template.spec.hostNetwork: true</code>; <code>spec.template.spec.dnsPolicy: ClusterFirstWithHostNet</code>; NO <code>PodDisruptionBudget</code>. init container <code>db-migrate</code>: image <code>ghcr.io/&lt;owner&gt;/caroline-backend:{{ .Values.global.imageTag }}</code>, command <code>["sh","-c","pnpm --filter @caroline/backend exec drizzle-kit push"]</code>, env <code>DATABASE_URL</code> from Secret. main container <code>backend</code>: <code>containerPort 4050</code>, <code>containerPort</code> entries for <code>40000-40100</code> with <code>protocol: UDP</code>; <code> readinessProbe</code> + <code>livenessProbe</code> on <code>/health</code>, port 4050, initialDelay 5s. Env via <code>envFrom</code> with ConfigMap + Secret refs. Resources: 512&nbsp;Mi / 500m request, 1.5&nbsp;Gi / 1500m limit (per L14 node-floor plan).</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.2: Author backend ConfigMap</strong>
+        <data data-files="deploy/helm/caroline/templates/backend-configmap.yaml, deploy/helm/caroline/values.yaml"></data>
+        <p>Non-sensitive env: <code>PORT=4050</code>, <code>MEDIASOUP_LISTEN_IP=0.0.0.0</code>, <code>MEDIASOUP_ANNOUNCED_IP={{ .Values.backend.announcedIp }}</code> (operator-supplied literal node public IP from <code>values.prod.yaml</code>), <code>CORS_ORIGINS=https://caroline.{{ .Values.backend.announcedIp }}.sslip.io</code>, <code>FRONTEND_URL=https://caroline.{{ .Values.backend.announcedIp }}.sslip.io</code>, <code>BACKEND_GOOGLE_CALLBACK_URL=https://caroline.{{ .Values.backend.announcedIp }}.sslip.io/auth/google/callback</code>, <code>BACKEND_GITHUB_CALLBACK_URL=https://caroline.{{ .Values.backend.announcedIp }}.sslip.io/auth/github/callback</code>, <code>AUDIO_WORKER_URL=http://audio-worker:4060</code>, <code>LOG_LEVEL=info</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input type="checkbox">
+      <div>
+        <strong>Task 2.3: Secret manifest shape + out-of-band apply</strong>
+        <data data-files="deploy/helm/caroline/templates/secrets-placeholder.yaml, k8s/secrets/prod.yaml, .gitignore"></data>
+        <p>Add a placeholder template <code>secrets-placeholder.yaml</code> showing the keys the backend expects (names only — the real Secret is applied out-of-band via <code>kubectl apply -f k8s/secrets/prod.yaml</code> from a gitignored file). Real Secret carries: <code>JWT_SECRET</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GITHUB_CLIENT_SECRET</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>DEEPINFRA_API_KEY</code>, <code>ASSEMBLYAI_API_KEY</code>. Confirm <code>.gitignore</code> already excludes <code>k8s/secrets/</code> (Phase 2 / Sprint 0 added it); if not, add it here.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Cloud Apply + Smoke</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.1: Apply secrets + <code>helm upgrade</code> against Civo</strong>
+        <data data-files="k8s/secrets/prod.yaml, deploy/helm/caroline/values.prod.yaml"></data>
+        <p>Create <code>deploy/helm/caroline/values.prod.yaml</code> with <code>global.imageTag</code> set to the SHA of the latest GHCR image and <code>backend.announcedIp</code> set to the Civo node's public IP. <code>kubectl apply -f k8s/secrets/prod.yaml -n caroline</code>; <code>helm upgrade caroline deploy/helm/caroline -f deploy/helm/caroline/values.prod.yaml -n caroline</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input type="checkbox">
+      <div>
+        <strong>Task 3.2: Verify backend pod health + schema</strong>
+        <data data-files="apps/backend/src/index.ts, apps/backend/drizzle/"></data>
+        <p><code>kubectl -n caroline get pods -w</code> → backend reaches <code>Running 1/1</code> with init container <code>db-migrate</code> shown Completed. <code>kubectl -n caroline exec deployment/$(RELEASE)-backend -- wget -qO- localhost:4050/health</code> returns <code>{"status":"healthy","mediasoup":"healthy",...}</code>. <code>kubectl -n caroline exec statefulset/postgres -- psql -U postgres -d caroline -c '\dt'</code> shows <code>users</code>, <code>lobbies</code>, etc. — proves the init container ran <code>drizzle-kit push</code>. <code>kubectl -n caroline logs deploy/caroline-backend | grep -E 'lobby_id|user_id|correlation_id'</code> shows structured-JSON log lines with correlation metadata.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Migration tool</td><td>Drizzle Kit (<code>drizzle-kit push</code>) — Runs in an init container</td></tr>
+      <tr><td>WebRTC SFU</td><td>mediasoup v3.19.22 (single worker process); <code>hostNetwork: true</code></td></tr>
+      <tr><td>DNS</td><td><code>dspolicy: ClusterFirstWithHostNet</code> + kube-dns</td></tr>
+      <tr><td>Registry</td><td>GHCR — image tag interpolates from <code>values.global.imageTag</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>helm upgrade</code> on the Civo cluster brings the backend pod to <code>Running 1/1</code> with init container <code>db-migrate</code> Completed</span></li>
+    <li><input type="checkbox"><span><code>kubectl exec</code> into the backend pod: <code>wget -qO- localhost:4050/health</code> returns 200 with <code>mediasoup: healthy</code></span></li>
+    <li><input type="checkbox"><span>Postgres <code>\dt</code> shows the expected tables — proves the Drizzle init container ran</span> <code>kubectl -n caroline exec statefulset/postgres -- psql -U postgres -d caroline -c '\dt'</code></li>
+    <li><input type="checkbox"><span><code>kubectl describe pod</code> for the backend shows <code>dnsPolicy: ClusterFirstWithHostNet</code> set (R4 guard)</span></li>
+    <li><input type="checkbox"><span>Backend pod logs structured JSON with <code>lobby_id</code> / <code>user_id</code> / <code>correlation_id</code> fields visible on at least one log event</span></li>
+    <li><input type="checkbox"><span><code>MEDIASOUP_ANNOUNCED_IP</code> equals the Civo node's public IP (verify via <code>kubectl exec ... -- printenv MEDIASOUP_ANNOUNCED_IP</code>)</span></li>
+    <li><input type="checkbox"><span>No <code>PodDisruptionBudget</code> rendered for the backend (L11)</span> <code>rg "PodDisruptionBudget" deploy/helm/caroline/</code> empty</li>
+    <li><input type="checkbox"><span><code>pnpm lint</code> + <code>typecheck</code> + <code>test --run</code> green on the backend package (<code>pnpm --filter @caroline/backend test</code>)</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 3 — Backend Deployment &amp; Networking</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 0: Backend hostNetwork + Drizzle Migrations</span>
+</nav>
+
+</article>
+
+</body>
+</html>

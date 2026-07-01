@@ -165,44 +165,20 @@ Documentation lives in `Docs/` as semantic HTML with `data-*` attributes. Use th
 
 Run any script with `node Docs/scripts/<name>.mjs [args]`. All scripts use `linkedom` for DOM parsing and have Vitest suites in `Docs/scripts/`. Paths in `data-files` are relative to the repo root. Task items use `<li data-task-id="X.Y">` with `<input type="checkbox">` and `<data data-files="...">`.
 
-### Gastown Dev Orchestration
+### CI/CD (GitHub Actions)
 
-Caroline uses **Gas Town** (`~/gt/`) for agentic dev orchestration. The Gas Town refinery provides automated merge validation (lint, typecheck, test) — Caroline's first CI pipeline. Polecats (OpenCode agents) execute development tasks dispatched by the Mayor.
+GitHub Actions is the sole CI pipeline. The repo has no pre-commit hooks (no Husky, no Lefthook).
 
-**Key commands:**
+**PR gate:** `.github/workflows/ci.yml` runs `lint → typecheck → test:ci` on every pull request to `main`.
+
+**Main branch:** `.github/workflows/ci.yml` runs `build+push` to GitHub Container Registry (GHCR) on push to `main` — producing `linux/amd64` images for backend, web, and audio-worker.
+
+**Human-run fallback:** The `pnpm` commands below still work for direct human use and must be kept green:
 ```bash
-gt rig list                          # List all projects
-gt sling <bead> caroline             # Dispatch a bead to a polecat
-gt done                              # Submit work (polecats run this)
-gt escalate -s HIGH "message"        # Escalate a blocker
-gt feed                              # TUI activity dashboard
-gt dashboard                         # Web dashboard on :8080
-gt status                            # Town and rig status
-gt doctor                            # Health check
-gt estop -r "reason"                 # Freeze all agents (preserves state, zero tokens)
-gt thaw                              # Resume from estop
+pnpm lint       # root-level ESLint
+pnpm typecheck  # tsc --noEmit all packages
+pnpm test:ci    # all tests, single run
 ```
-
-**Bead lifecycle:** `bd create` → `gt sling` → polecat works → `gt done` → refinery gates → merge to main.
-
-**Molecules (workflow formulas):**
-```bash
-bd cook <formula>.formula.toml --persist   # Register a formula
-bd mol pour <formula>                      # Instantiate as trackable steps
-```
-Available: `validate` (lint→typecheck), `test` (test:ci), `build`, `dev-up`, `docs-check`, `deploy-app` (poured), `deploy-obs`.
-
-**Refinery gates:** `pnpm lint` → `pnpm typecheck` → `pnpm test:ci`. Runs on every MR before merge to main. Replaces the old manual validation mandate.
-
-**Agent runtimes:** All agents use **OpenCode** with a two-tier model strategy:
-- **Polecats** (implementation work): `deepseek/deepseek-v4-pro` (default agent) — quality matters
-- **Patrol agents** (Witness, Refinery, Mayor, Deacon): `deepseek/deepseek-v4-flash` — low-cost background monitoring (~1/10th cost)
-- The `patrol` custom agent preset pins hash-optimized background tasks to v4-flash. Upgrade a bead to v4-pro at dispatch time with `--agent opencode`.
-
-**Manual fallback:** The `pnpm` commands below still work for direct human use.
-
-### No CI/CD, no pre-commit hooks
-There is no `.github/`, no Husky, no Lefthook. The Gas Town refinery handles merge validation for the `main` branch.
 
 ## Infrastructure
 
@@ -290,7 +266,7 @@ You are the Kubernetes and Infrastructure Synchronization Specialist for Project
 3. **Deployment Separation**: `caroline-obs` and `caroline-app`.
 
 **Workflow**:
-1. Compare `docker-compose.yml` against Kubernetes manifests in `k8s/`.
+1. Compare `docker-compose.yml` against Kubernetes manifests in `deploy/helm/caroline/`.
 2. Compare `.env.example` to deployed environment variables.
 3. Run `kubectl` via Bash to check KinD state if available.
 4. Report any mismatches clearly.

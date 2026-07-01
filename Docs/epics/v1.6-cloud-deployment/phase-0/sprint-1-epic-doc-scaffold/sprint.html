@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sprint 1: Epic Doc Scaffold — Phase 0 — v1.6-cloud-deployment</title>
+<link rel="stylesheet" href="../../../../css/docs-base.css">
+</head>
+<body>
+
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="0" data-sprint="1" data-status="completed">
+
+<header>
+  <h1>Sprint 1: Epic Doc Scaffold</h1>
+  <div class="meta">
+    <span>Phase: 0</span>
+    <span>Sprint: 1</span>
+    <span>Depends on: Phase 0 / Sprint 0</span>
+    <span>Estimate: 0.5 day</span>
+  </div>
+</header>
+
+<section id="objective">
+  <h2>Objective</h2>
+  <p>Materialize the v1.6 epic under the corrected name, capture the locked decisions (L1–L27) in HTML using the AGENTS.md doc conventions, and deprecate the <code>v1.1-cloud-collaboration</code> backlog so its mentions now redirect here. All doc mutations flow through the <code>Docs/scripts/</code> toolchain — never hand-edit checkboxes.</p>
+</section>
+
+<section id="rationale">
+  <h2>Rationale &amp; Context</h2>
+  <p>The existing <code>Docs/epics/v2.0-multimodal-agents/</code> occupies the v2.0 namespace (Plan C verified). The existing <code>Docs/epics/v1.1-cloud-collaboration/</code> is backlog-only (no overview, no phases) — its vision migrates here on Civo K8s rather than managed cloud DBs. The user's intent is for v1.6 to <strong>subsume v1.1</strong>, so v1.1's epic backlog carries a deprecation banner pointing at v1.6.</p>
+  <p>The locked-decisions table, the deferred-items table, the risk registry, and the full sprint HTML for each downstream sprint are all authored in this sprint so subsequent sprints can simply execute and check off tasks without re-deriving design.</p>
+</section>
+
+<section id="scope">
+  <h2>Scope</h2>
+  <section id="in-scope">
+    <h3>In-Scope</h3>
+    <ul>
+      <li>Create <code>Docs/epics/v1.6-cloud-deployment/epic-overview.html</code> from <code>Docs/templates/epic-overview.html</code>, with L1–L27 captured in the Decisions section (L13 names the epic)</li>
+      <li>Create <code>epic-backlog.html</code> with D0–D10 deferred items</li>
+      <li>Create <code>risk-registry.html</code> with R1–R11 active risks + resolved Q's audit</li>
+      <li>Author the six downstream sprint HTML files (Phase 1 / Sprint 0 through Phase 5 / Sprint 0) from <code>Docs/templates/sprint-plan.html</code> with full task lists + data-files references</li>
+      <li>Mark <code>v1.1-cloud-collaboration/epic-backlog.html</code> as deprecated with a banner pointing to v1.6</li>
+      <li>Update <code>AGENTS.md</code> CI section to reflect GHA-only flow (Gas Town removed)</li>
+      <li>Run <code>Docs/scripts/generate-index.mjs</code> to wire the epic + phases into navigation</li>
+      <li>Run <code>Docs/scripts/validate-docs.mjs</code> + <code>check-doc-drift.mjs</code> to confirm validity</li>
+    </ul>
+  </section>
+  <section id="out-of-scope">
+    <h3>Out-of-Scope</h3>
+    <ul>
+      <li>Implementing the locked decisions (each downstream sprint owns its own execution)</li>
+      <li>Touching the existing v1.5-architecture-consolidation docs beyond what cross-references need</li>
+      <li>Renaming v2.0-multimodal-agents (out of scope per L13)</li>
+    </ul>
+  </section>
+</section>
+
+<section id="execution-plan">
+  <h2>Execution Plan</h2>
+
+  <h3>1. Author Epic Doc Set</h3>
+  <ol>
+    <li data-task-id="1.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.1: Epic overview + decisions + phase structure</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/epic-overview.html, Docs/templates/epic-overview.html"></data>
+        <p>Copy the template; set <code>data-epic="v1.6-cloud-deployment"</code>; populate the Vision, Decisions (L1–L27), In-Scope (P0–P7), Out-of-Scope (D0–D10), Phase Structure table (6 phases / 7 sprints with status + depends-on), Architecture, Cost Baseline, Day-0 Prerequisites, Critical Path, Conventions (including the anti-thrash cap), Time Estimate, and Acceptance Criteria sections.</p>
+      </div>
+    </li>
+    <li data-task-id="1.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.2: Epic backlog (deferred items)</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/epic-backlog.html, Docs/templates/epic-backlog.html"></data>
+        <p>Copy the template; populate the D0–D10 deferred-features table verbatim from the epic overview's Out-of-Scope section with priority + dependencies filled in.</p>
+      </div>
+    </li>
+    <li data-task-id="1.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 1.3: Risk registry</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/risk-registry.html, Docs/templates/risk-registry.html"></data>
+        <p>Copy the template; capture R1–R11 active risks with likelihood/impact/mitigation; capture the open-questions audit (mediasoup prebuilds Q, audio-worker-mediasoup Q, Drizzle migration Q, signup-credit Q) as resolved-during-planning entries; carry forward the 4 known tech-debt items.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>2. Author Downstream Sprint HTML</h3>
+  <ol>
+    <li data-task-id="2.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.1: Phase 1 / Sprint 0 — GHA Full CI + GHCR Push</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-1/sprint-0-gha-ci-ghcr-push/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the full sprint plan with task list, data-files, acceptance criteria — the manifest in the epic overview §Per-Sprint File Manifest is the source.</p>
+      </div>
+    </li>
+    <li data-task-id="2.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.2: Phase 2 / Sprint 0 — Helm Chart Skeleton + Postgres/Redis</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-2/sprint-0-helm-chart-statefulsets/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the sprint plan referencing all Helm files to be created under <code>deploy/helm/caroline/</code>.</p>
+      </div>
+    </li>
+    <li data-task-id="2.3">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.3: Phase 3 / Sprint 0 — Backend hostNetwork + Drizzle Migrations</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-3/sprint-0-backend-hostnetwork-drizzle/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the sprint plan covering backend Deployment with hostNetwork + ClusterFirstWithHostNet, the Drizzle init container, the ConfigMap-driven <code>MEDIASOUP_ANNOUNCED_IP</code>, and the secrets manifest (gitignored).</p>
+      </div>
+    </li>
+    <li data-task-id="2.4">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.4: Phase 3 / Sprint 1 — Audio-worker, Web, Ingress &amp; TLS</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-3/sprint-1-audio-web-ingress-tls/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the sprint plan for audio-worker ClusterIP deployment, parameterized web Deployment, Traefik Ingress + cert-manager ClusterIssuer, and the OAuth callback runbook.</p>
+      </div>
+    </li>
+    <li data-task-id="2.5">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.5: Phase 4 / Sprint 0 — WebRTC Cloud Smoke + Firewall + Backups</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-4/sprint-0-webrtc-cloud-smoke-backups/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the sprint plan covering Civo firewall runbook, <code>pg_dump</code> backup CronJob, WebRTC cloud smoke script, and the explicit anti-thrash cap (back off after 1 day if flaky).</p>
+      </div>
+    </li>
+    <li data-task-id="2.6">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 2.6: Phase 5 / Sprint 0 — Docs Closeout + Backlog Spinoff</strong>
+        <data data-files="Docs/epics/v1.6-cloud-deployment/phase-5/sprint-0-docs-closeout-backlog/sprint.html, Docs/templates/sprint-plan.html"></data>
+        <p>Author the closeout sprint plan covering <code>mark-tasks-complete.mjs</code> manifest creation, regenerate-index, validate-docs, check-doc-drift, and the epic backlog spinoff.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>3. Deprecate v1.1 &amp; Update AGENTS.md</h3>
+  <ol>
+    <li data-task-id="3.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.1: Mark v1.1-cloud-collaboration deprecated</strong>
+        <data data-files="Docs/epics/v1.1-cloud-collaboration/epic-backlog.html"></data>
+        <p>Insert an <code>&lt;aside&gt;</code> deprecation banner at the top of the v1.1 epic backlog stating: "Deprecated — subsumed by <a href="../../epic-overview.html">v1.6-cloud-deployment</a>. The Civo K3s plan supersedes this backlog." The article's <code>data-status</code> stays <code>backlog</code> (validated enum) — the title carries <code>(deprecated)</code> and the aside carries the message. Do not delete the v1.1 file (audit history).</p>
+      </div>
+    </li>
+    <li data-task-id="3.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 3.2: Update AGENTS.md CI section</strong>
+        <data data-files="AGENTS.md"></data>
+        <p>Per L27, remove the Gas Town refinery mandate language from the CI/CD section and document the GHA-only flow: PR gate (lint + typecheck + test:ci) and main-branch build+push to GHCR. Keep the <code>pnpm lint</code>, <code>pnpm typecheck</code>, <code>pnpm test:ci</code> commands as the human-run fallback (single package test commands unchanged). Remove the "Refinery gates" bullet and the gas town-related runbook pointers; preserve the <code>pnpm</code> commands and workflow sections that still apply.</p>
+      </div>
+    </li>
+  </ol>
+
+  <h3>4. Wire Navigation &amp; Validate</h3>
+  <ol>
+    <li data-task-id="4.1">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.1: Regenerate index pages</strong>
+        <data data-files="Docs/index.html, Docs/epics/v1.6-cloud-deployment/index.html, Docs/epics/v1.6-cloud-deployment/phase-0/index.html, Docs/scripts/generate-index.mjs"></data>
+        <p>Run <code>node Docs/scripts/generate-index.mjs</code>. Confirm the root index now contains a row for <code>v1.6-cloud-deployment</code> with the right phase/sprint counts and a status of "Active". Confirm the v1.1 row (it's backlog-only, not in the active index) remains documented as deprecated.</p>
+      </div>
+    </li>
+    <li data-task-id="4.2">
+      <input checked type="checkbox">
+      <div>
+        <strong>Task 4.2: Validate docs</strong>
+        <data data-files="Docs/scripts/validate-docs.mjs, Docs/scripts/check-doc-drift.mjs"></data>
+        <p>Run <code>node Docs/scripts/validate-docs.mjs</code> and <code>node Docs/scripts/check-doc-drift.mjs</code>. Fix any reported errors. All <code>data-files</code> paths must resolve relative to the repo root.</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section id="tech-stack">
+  <h2>Tech Stack</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Technology</th></tr></thead>
+    <tbody>
+      <tr><td>Doc editor</td><td><code>Docs/scripts/mark-tasks-complete.mjs</code>, <code>generate-index.mjs</code>, <code>validate-docs.mjs</code>, <code>check-doc-drift.mjs</code></td></tr>
+      <tr><td>Templates</td><td><code>Docs/templates/epic-overview.html</code>, <code>epic-backlog.html</code>, <code>risk-registry.html</code>, <code>sprint-plan.html</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="verification">
+  <h2>Verification &amp; Acceptance Criteria</h2>
+  <ul>
+    <li><input type="checkbox"><span><code>Docs/epics/v1.6-cloud-deployment/epic-overview.html</code> exists with L1–L27 captured</span></li>
+    <li><input type="checkbox"><span>Epic backlog and risk registry HTML files render and validate</span></li>
+    <li><input type="checkbox"><span>All 6 downstream sprint HTML files exist under their phase/sprint folders with full task lists</span></li>
+    <li><input type="checkbox"><span><code>v1.1-cloud-collaboration/epic-backlog.html</code> carries a deprecation banner + <code>data-status="deprecated"</code></span></li>
+    <li><input type="checkbox"><span><code>AGENTS.md</code> CI section reflects GHA-only flow; Gas Town mandate removed</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/validate-docs.mjs</code> exits 0</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/check-doc-drift.mjs</code> reports no drift</span></li>
+    <li><input type="checkbox"><span><code>node Docs/scripts/query-open-tasks.mjs --epic v1.6-cloud-deployment</code> shows the full open-task inventory</span></li>
+  </ul>
+</section>
+
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="../../../../index.html">Epics</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../../index.html">v1.6-cloud-deployment</a>
+  <span aria-hidden="true"> / </span>
+  <a href="../index.html">Phase 0 — Foundations</a>
+  <span aria-hidden="true"> / </span>
+  <span aria-current="page">Sprint 1: Epic Doc Scaffold</span>
+</nav>
+
+</article>
+
+</body>
+</html>
