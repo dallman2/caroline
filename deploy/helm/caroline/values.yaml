@@ -1,5 +1,4 @@
 global:
-  imageTag: latest
   namespace: caroline
 
 postgres:
