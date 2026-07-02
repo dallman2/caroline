@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caroline-web
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "caroline.labels" . | nindent 4 }}
+    app: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: "{{ .Values.global.imageRepository }}/caroline-web:{{ .Values.global.imageTag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+              name: http
+              protocol: TCP
+          env:
+            - name: BACKEND_UPSTREAM
+              value: "caroline-backend:4050"
+            - name: DNS_RESOLVER
+              value: "kube-dns.kube-system.svc.cluster.local"
+            - name: RELAY_HOST
+              value: "localhost"
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 10

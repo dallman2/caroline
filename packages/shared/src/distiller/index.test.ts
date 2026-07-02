@@ -43,7 +43,7 @@ describe('Shared Distiller Logic (TLDraw Agent Kit)', () => {
         expect(data.anchor).toBe('top-left');
         expect(data.color).toBe('black');
         expect(data.note).toBe('');
-        expect(data.maxWidth).toBe(null);
+        expect(data.maxWidth).toBe(400);
       }
     });
 

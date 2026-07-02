@@ -44,7 +44,7 @@
       <li>init container <code>db-migrate</code> running <code>pnpm --filter @caroline/backend exec drizzle-kit push</code> with <code>DATABASE_URL</code> env</li>
       <li>main container image <code>ghcr.io/&lt;owner&gt;/caroline-backend:{{ .Values.global.imageTag }}</code>, <code>containerPort 4050</code></li>
       <li>UDP <code>hostPort</code> declarations for 40000–40100 (bound on node IP via hostNetwork)</li>
-      <li>Env wired from ConfigMap + Secret: <code>MEDIASOUP_ANNOUNCED_IP</code>, <code>MEDIASOUP_LISTEN_IP=0.0.0.0</code>, <code>PORT=4050</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>JWT_SECRET</code>, OAuth IDs/secrets, <code>DEEPINFRA_API_KEY</code>, AssemblyAI key, <code>CORS_ORIGINS</code>, <code>FRONTEND_URL</code></li>
+      <li>Env wired from ConfigMap + Secret: <code>MEDIASOUP_ANNOUNCED_IP</code>, <code>MEDIASOUP_LISTEN_IP=0.0.0.0</code>, <code>PORT=4050</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>JWT_SECRET</code>, OAuth IDs/secrets, <code>DEEPSEEK_API_KEY</code>, AssemblyAI key, <code>CORS_ORIGINS</code>, <code>FRONTEND_URL</code></li>
       <li>Readiness + liveness probes on <code>/health</code> (200 path; 503 mediasoup-degraded path stays as-is)</li>
       <li>Drizzle migrations directory verified/generated</li>
       <li>Secrets manifest shape — placeholder doc + the actual gitignored <code>k8s/secrets/prod.yaml</code> applied out-of-band</li>
@@ -55,7 +55,7 @@
     <ul>
       <li>Audio-worker / web / ingress / TLS — Phase 3 / Sprint 1</li>
       <li>OAuth callback URL re-registration — manual gap between Phase 3 / Sprint 1 and Phase 4 / Sprint 0 (L20)</li>
-      <li>Automerge snapshot PVC — optional, defer to a small backlog item or add a 1&nbsp;GB PVC here if Sprint 4 reveals a cold-start issue</li>
+      <li>Automerge snapshot PVC — optional, defer to a small backlog item or add a 1&#160;GB PVC here if Sprint 4 reveals a cold-start issue</li>
     </ul>
   </section>
 </section>
@@ -66,7 +66,7 @@
   <h3>1. Drizzle Migrations</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: Verify or generate Drizzle migrations</strong>
         <data data-files="apps/backend/drizzle.config.ts, apps/backend/src/db/schema.sql, apps/backend/drizzle/"></data>
@@ -78,15 +78,15 @@
   <h3>2. Backend Deployment Template</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Author backend Deployment</strong>
         <data data-files="deploy/helm/caroline/templates/backend-deployment.yaml, deploy/helm/caroline/templates/_helpers.tpl"></data>
-        <p>YAML outline: <code>apiVersion: apps/v1</code>, <code>kind: Deployment</code>, metadata name <code>caroline-backend</code>; <code>spec.replicas: 1</code>; <code>spec.template.spec.hostNetwork: true</code>; <code>spec.template.spec.dnsPolicy: ClusterFirstWithHostNet</code>; NO <code>PodDisruptionBudget</code>. init container <code>db-migrate</code>: image <code>ghcr.io/&lt;owner&gt;/caroline-backend:{{ .Values.global.imageTag }}</code>, command <code>["sh","-c","pnpm --filter @caroline/backend exec drizzle-kit push"]</code>, env <code>DATABASE_URL</code> from Secret. main container <code>backend</code>: <code>containerPort 4050</code>, <code>containerPort</code> entries for <code>40000-40100</code> with <code>protocol: UDP</code>; <code> readinessProbe</code> + <code>livenessProbe</code> on <code>/health</code>, port 4050, initialDelay 5s. Env via <code>envFrom</code> with ConfigMap + Secret refs. Resources: 512&nbsp;Mi / 500m request, 1.5&nbsp;Gi / 1500m limit (per L14 node-floor plan).</p>
+        <p>YAML outline: <code>apiVersion: apps/v1</code>, <code>kind: Deployment</code>, metadata name <code>caroline-backend</code>; <code>spec.replicas: 1</code>; <code>spec.template.spec.hostNetwork: true</code>; <code>spec.template.spec.dnsPolicy: ClusterFirstWithHostNet</code>; NO <code>PodDisruptionBudget</code>. init container <code>db-migrate</code>: image <code>ghcr.io/&lt;owner&gt;/caroline-backend:{{ .Values.global.imageTag }}</code>, command <code>["sh","-c","pnpm --filter @caroline/backend exec drizzle-kit push"]</code>, env <code>DATABASE_URL</code> from Secret. main container <code>backend</code>: <code>containerPort 4050</code>, <code>containerPort</code> entries for <code>40000-40100</code> with <code>protocol: UDP</code>; <code> readinessProbe</code> + <code>livenessProbe</code> on <code>/health</code>, port 4050, initialDelay 5s. Env via <code>envFrom</code> with ConfigMap + Secret refs. Resources: 512&#160;Mi / 500m request, 1.5&#160;Gi / 1500m limit (per L14 node-floor plan).</p>
       </div>
     </li>
     <li data-task-id="2.2">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.2: Author backend ConfigMap</strong>
         <data data-files="deploy/helm/caroline/templates/backend-configmap.yaml, deploy/helm/caroline/values.yaml"></data>
@@ -94,11 +94,11 @@
       </div>
     </li>
     <li data-task-id="2.3">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.3: Secret manifest shape + out-of-band apply</strong>
         <data data-files="deploy/helm/caroline/templates/secrets-placeholder.yaml, k8s/secrets/prod.yaml, .gitignore"></data>
-        <p>Add a placeholder template <code>secrets-placeholder.yaml</code> showing the keys the backend expects (names only — the real Secret is applied out-of-band via <code>kubectl apply -f k8s/secrets/prod.yaml</code> from a gitignored file). Real Secret carries: <code>JWT_SECRET</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GITHUB_CLIENT_SECRET</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>DEEPINFRA_API_KEY</code>, <code>ASSEMBLYAI_API_KEY</code>. Confirm <code>.gitignore</code> already excludes <code>k8s/secrets/</code> (Phase 2 / Sprint 0 added it); if not, add it here.</p>
+        <p>Add a placeholder template <code>secrets-placeholder.yaml</code> showing the keys the backend expects (names only — the real Secret is applied out-of-band via <code>kubectl apply -f k8s/secrets/prod.yaml</code> from a gitignored file). Real Secret carries: <code>JWT_SECRET</code>, <code>GOOGLE_CLIENT_SECRET</code>, <code>GITHUB_CLIENT_SECRET</code>, <code>DATABASE_URL</code>, <code>REDIS_URL</code>, <code>DEEPSEEK_API_KEY</code>, <code>ASSEMBLYAI_API_KEY</code>. Confirm <code>.gitignore</code> already excludes <code>k8s/secrets/</code> (Phase 2 / Sprint 0 added it); if not, add it here.</p>
       </div>
     </li>
   </ol>
@@ -106,7 +106,7 @@
   <h3>3. Cloud Apply + Smoke</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Apply secrets + <code>helm upgrade</code> against Civo</strong>
         <data data-files="k8s/secrets/prod.yaml, deploy/helm/caroline/values.prod.yaml"></data>

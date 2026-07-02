@@ -1,0 +1,19 @@
+# Production override values for Civo K3s deployment.
+# Usage:
+#   helm upgrade caroline deploy/helm/caroline \
+#     -f deploy/helm/caroline/values.yaml \
+#     -f deploy/helm/caroline/values.prod.yaml \
+#     -n caroline
+#
+# Before deploying:
+#   1. Replace <NODE_PUBLIC_IP> with the actual Civo node public IP
+#   2. Replace <GIT_SHA> with the GHCR image tag (git commit SHA)
+#   3. Apply secrets out-of-band:
+#        kubectl apply -f k8s/secrets/prod.yaml -n caroline
+
+global:
+  imageTag: "<GIT_SHA>"
+  imageRepository: "ghcr.io/dallman2"
+
+backend:
+  announcedIp: "<NODE_PUBLIC_IP>"

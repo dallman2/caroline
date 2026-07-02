@@ -42,7 +42,13 @@ WORKDIR /usr/src/app
 # Copy production node_modules and built assets from build stage
 # Note: Keeping full node_modules for build speed during development
 COPY --from=build /usr/src/app/node_modules ./node_modules
+COPY --from=build /usr/src/app/package.json ./
+COPY --from=build /usr/src/app/pnpm-workspace.yaml ./
+COPY --from=build /usr/src/app/apps/backend/package.json ./apps/backend/
 COPY --from=build /usr/src/app/apps/backend/dist ./apps/backend/dist
+COPY --from=build /usr/src/app/apps/backend/drizzle.config.ts ./apps/backend/
+COPY --from=build /usr/src/app/apps/backend/drizzle ./apps/backend/drizzle
+COPY --from=build /usr/src/app/apps/backend/src/db/schema.ts ./apps/backend/src/db/schema.ts
 COPY --from=build /usr/src/app/packages/shared/dist ./packages/shared/dist
 
 ENV SERVICE_NAME=caroline-backend

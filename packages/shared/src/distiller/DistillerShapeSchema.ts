@@ -23,7 +23,7 @@ const DistillerTextShape = z.object({
   color: DistillerColor,
   anchor: DistillerAnchor,
   note: z.string().default(''),
-  maxWidth: z.number().nullable().default(null),
+  maxWidth: z.number().nullable().default(400),
   fontSize: z.number().optional(),
 });
 
@@ -141,7 +141,7 @@ export const CreateConceptActionSchema = z.object({
   note: z.string().default(''),
   anchor: DistillerAnchor,
   fontSize: z.number().optional(),
-  maxWidth: z.number().nullable().default(null),
+  maxWidth: z.number().nullable().default(400),
 });
 
 export type CreateConceptActionType = z.infer<typeof CreateConceptActionSchema>;

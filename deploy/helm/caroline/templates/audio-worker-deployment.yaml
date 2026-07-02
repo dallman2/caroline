@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audio-worker
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "caroline.labels" . | nindent 4 }}
+    app: audio-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audio-worker
+  template:
+    metadata:
+      labels:
+        app: audio-worker
+    spec:
+      hostNetwork: false
+      containers:
+        - name: audio-worker
+          image: "{{ .Values.global.imageRepository }}/caroline-audio-worker:{{ .Values.global.imageTag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4060
+              name: http
+              protocol: TCP
+          env:
+            - name: AUDIO_WORKER_PORT
+              value: "4060"
+            - name: MEDIASOUP_ANNOUNCED_IP
+              valueFrom:
+                configMapKeyRef:
+                  name: backend-config
+                  key: MEDIASOUP_ANNOUNCED_IP
+            - name: ASSEMBLYAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: ASSEMBLYAI_API_KEY
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: REDIS_URL
+          resources:
+            {{- toYaml .Values.audioWorker.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4060
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4060
+            initialDelaySeconds: 5
+            periodSeconds: 10

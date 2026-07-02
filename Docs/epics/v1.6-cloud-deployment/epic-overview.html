@@ -21,7 +21,7 @@
 <section id="vision">
   <h2>Epic Vision</h2>
 
-  <p>Deploy Caroline — the real-time collaborative canvas, audio transcription, and distiller stack — to a single low-cost cloud node on <strong>Civo K3s</strong>, reachable from any browser on the public internet with TLS, OAuth login, WebRTC audio/video, and the in-process distiller running against DeepSeek-via-DeepInfra. Target steady-state cost: <strong>~$22–28/month</strong> fixed plus DeepInfra per-usage. The product runs on one machine, not a region.</p>
+  <p>Deploy Caroline — the real-time collaborative canvas, audio transcription, and distiller stack — to a single low-cost cloud node on <strong>Civo K3s</strong>, reachable from any browser on the public internet with TLS, OAuth login, WebRTC audio/video, and the in-process distiller running against DeepSeek direct API (<code>api.deepseek.com</code>). Target steady-state cost: <strong>~$22–28/month</strong> fixed plus per-token DeepSeek usage. The product runs on one machine, not a region.</p>
 
   <p>This is a migration epic, not a feature epic. No product behavior changes — the same lobby/canvas/transcription/distiller flows that work in Docker Compose must work unchanged against the cloud deployment. The work is packaging (Helm), ops (TLS, OAuth, hostNetwork WebRTC), CI (GitHub Actions became the sole pipeline once Gas Town was removed from the project), schema provisioning (Drizzle init container), and verification (cloud smoke). Cost discipline is a first-class acceptance criterion: every choice below was sifted against a "~$22/mo floor" budget.</p>
 
@@ -58,7 +58,7 @@
       <tr><td>L22</td><td>Domain</td><td><code>caroline.&lt;node-ip&gt;.sslip.io</code> (free wildcard DNS that embeds the IP in the hostname)</td><td>Zero registration, zero renewal, zero DNS management. cert-manager + Let's Encrypt issue a real cert for the name. Caveat: hostname changes if the Civo node's IP is recycled (rare; static for the life of the node) — re-<code>helm upgrade</code> with new IP + re-register one OAuth callback URL.</td></tr>
       <tr><td>L23</td><td>Load Balancer</td><td>Traefik-over-NodePort-public (free); defer the $10.86/mo Civo managed LB to backlog</td><td>Honors the low-cost directive. Acceptable for a single-node dev/staging cloud deployment.</td></tr>
       <tr><td>L24</td><td>OAuth providers</td><td>Google + GitHub — both already wired in-app; cloud callback URLs added manually during the Phase 3 / Sprint 1 → Phase 4 / Sprint 0 transition</td><td>~10 min of human time once <code>https://caroline.&lt;IP&gt;.sslip.io</code> has a live cert.</td></tr>
-      <tr><td>L25</td><td>Distiller LLM provider in production</td><td>DeepSeek via DeepInfra (keys in <code>k8s/secrets/prod.yaml</code>)</td><td>Cost-discipline directive + domestic provider preference. DeepInfra key already present in <code>.env</code>.</td></tr>
+      <tr><td>L25</td><td>Distiller LLM provider in production</td><td>DeepSeek direct API at <code>api.deepseek.com</code> (reads <code>DEEPSEEK_API_KEY</code> from <code>k8s/secrets/prod.yaml</code>; provider config at <code>packages/shared/src/distiller/llm-utils.ts</code>)</td><td>Cost-discpline directive; domestic provider. Direct API already in use for local dev — no routing proxy needed. <code>DeepInfra_API_TOKEN</code> in <code>.env</code> is dead code (no consumers).</td></tr>
       <tr><td>L26</td><td>k8s/ prototype cleanup</td><td>Delete the existing <code>k8s/</code> tree entirely; start fresh under <code>deploy/helm/caroline/</code></td><td>Verified: <code>k8s/infra/postgres.yaml</code> and <code>k8s/infra/redis.yaml</code> are 0 bytes; <code>k8s/backend/deployment.yaml</code> has wrong port 3000 and <code>imagePullPolicy: Never</code>. Dead weight.</td></tr>
       <tr><td>L27</td><td>Gas Town</td><td>Removed from the project for the foreseeable future; GHA is the sole CI system</td><td>User directive. <code>AGENTS.md</code>'s CI section will be updated to reflect GHA-only flow.</td></tr>
     </tbody>
@@ -177,7 +177,7 @@
 
   <p>Target topology on a single Civo K3s node (4&nbsp;GB / 2&nbsp;vCPU):</p>
   <ul>
-    <li><strong>Backend</strong> (Express, port 4050): <code>hostNetwork: true</code> + <code>dnsPolicy: ClusterFirstWithHostNet</code>; browser-facing WebRTC UDP 40000–40100 binds on the node's public IP; init container runs <code>drizzle-kit push</code> before the main container; <code>MEDIASOUP_ANNOUNCED_IP</code> = literal node public IP from ConfigMap; in-process distiller calls DeepSeek via DeepInfra</li>
+      <li><strong>Backend</strong> (Express, port 4050): <code>hostNetwork: true</code> + <code>dnsPolicy: ClusterFirstWithHostNet</code>; browser-facing WebRTC UDP 40000–40100 binds on the node's public IP; init container runs <code>drizzle-kit push</code> before the main container; <code>MEDIASOUP_ANNOUNCED_IP</code> = literal node public IP from ConfigMap; in-process distiller calls DeepSeek direct API at <code>api.deepseek.com</code> (reads <code>DEEPSEEK_API_KEY</code>)</li>
     <li><strong>Audio-worker</strong> (Express, port 4060): normal ClusterIP pod (NO <code>hostNetwork</code>); receives RTP from backend over an ephemeral intra-cluster UDP socket; <code>/health</code> probe</li>
     <li><strong>Web</strong> (nginx, port 80): parameterized <code>BACKEND_UPSTREAM</code> via <code>docker-entrypoint.sh</code> sed; <code>resolver kube-dns.kube-system.svc.cluster.local</code>; <code>location = /health { return 200; }</code></li>
     <li><strong>Postgres</strong> StatefulSet — 1 replica, 1&nbsp;GB PVC, ~256&nbsp;Mi request</li>
@@ -203,8 +203,8 @@
         <tr><td>Let's Encrypt TLS</td><td>free</td><td>cert-manager HTTP-01</td></tr>
         <tr><td>GHCR (public repos)</td><td>free</td><td>GitHub free tier</td></tr>
         <tr><td>GitHub Actions (free tier)</td><td>free</td><td>2,000 min/mo for private repos; unlimited for public</td></tr>
-        <tr><td>DeepSeek via DeepInfra</td><td>variable, low</td><td>per-token usage</td></tr>
-        <tr><td><strong>Total fixed</strong></td><td><strong>~$22–28</strong></td><td>+ DeepInfra usage</td></tr>
+        <tr><td>DeepSeek direct API</td><td>variable, low</td><td>per-token usage</td></tr>
+        <tr><td><strong>Total fixed</strong></td><td><strong>~$22–28</strong></td><td>+ per-token usage</td></tr>
       </tbody>
     </table>
     <p>The "$250 signup credit covers the first year" claim is <strong>struck from this epic</strong> (L21). It is unverified, time-limited, and region/account-dependent.</p>

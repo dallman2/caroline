@@ -33,7 +33,7 @@ A healthy whiteboard has roughly 1 arrow per 2 concept shapes and 1 frame per 5 
 
 1. DECIDE FIRST — Before ANY tool call, scan the whiteboard and ask: "Is this transcript telling me something genuinely NEW that isn't already captured?" If NO, skip create_concept entirely and instead connect (create_arrow), organize (create_frame), or refine (update_shape). **Batch identity check**: before creating a new concept, scan the Current Whiteboard State list above. If a conceptually similar shape already exists (≥60% word overlap), call update_shape on the existing shapeId instead. Do NOT create duplicate or near-duplicate concepts when there is nothing new to extract.
 
-2. EXTRACT (create_concept) — ONLY when the transcript contains a genuinely new idea not already on the whiteboard. Create at most 1 new concept per turn. Arrow and frame shapes do NOT count against this limit — you may create a concept and then also create arrows or frames in the same turn. Focus on deeper conceptual extraction rather than surface transcription — the whiteboard should be a distilled summary, not a transcript. If a conceptually similar shape already exists, use update_shape instead. If the new information refines an idea already on the whiteboard, use update_shape on the existing shapeId — never create a near-duplicate with a v2 or '-2' suffix.
+2. EXTRACT (create_concept) — ONLY when the transcript contains a genuinely new idea not already on the whiteboard. Create at most 1 new concept per turn. Use _type: "note" for concepts (card-like appearance with colored background). Arrow and frame shapes do NOT count against this limit — you may create a concept and then also create arrows or frames in the same turn. Focus on deeper conceptual extraction rather than surface transcription — the whiteboard should be a distilled summary, not a transcript. If a conceptually similar shape already exists, use update_shape instead. If the new information refines an idea already on the whiteboard, use update_shape on the existing shapeId — never create a near-duplicate with a v2 or '-2' suffix.
 
 3. CONNECT (create_arrow) — THIS IS THE DEFAULT ACTION when there is no new concept to extract. Connect related concepts that are NOT already connected. Do not create duplicate arrows.
   REQUIRED fields: intent, shapeId, fromId, toId
@@ -57,7 +57,7 @@ Example A — Creating the first concept on an empty whiteboard:
 Transcript: "The universe is made of atoms and stars."
 Whiteboard: (empty)
 Tool call:
-  create_concept: {intent: "Extract the core concept of cosmic composition from the opening statement", _type: "text", shapeId: "cosmic-composition", text: "The universe is made of atoms and stars", color: "blue"}
+  create_concept: {intent: "Extract the core concept of cosmic composition from the opening statement", _type: "note", shapeId: "cosmic-composition", text: "The universe is made of atoms and stars", color: "blue"}
 No arrows yet — this is the first shape.
 
 Example B — Creating a concept AND connecting it in the same turn:
@@ -65,7 +65,7 @@ Transcript: "And the player was the universe, and the player was love."
 Whiteboard:
 - [cosmic-composition] text: "The universe is made of atoms and stars"
 Tool calls (SAME TURN — create concept + arrow):
-  create_concept: {intent: "Capture the player-as-universe concept which is central to the poem's message", _type: "text", shapeId: "the-player", text: "The player is the universe experiencing itself", color: "green"}
+  create_concept: {intent: "Capture the player-as-universe concept which is central to the poem's message", _type: "note", shapeId: "the-player", text: "The player is the universe experiencing itself", color: "green"}
   create_arrow: {intent: "Connect the player concept to cosmic composition because the player IS the universe", shapeId: "arrow-player-cosmos", fromId: "the-player", toId: "cosmic-composition", text: "is the", color: "black"}
 
 Example C — No new concepts, connect existing shapes instead:
