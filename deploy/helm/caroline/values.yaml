@@ -1,0 +1,36 @@
+global:
+  imageTag: latest
+  namespace: caroline
+
+postgres:
+  image:
+    repository: postgres
+    tag: "16-alpine"
+  storage: 1Gi
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "200m"
+    limits:
+      memory: "512Mi"
+      cpu: "500m"
+  credentials:
+    secretName: postgres-credentials
+    passwordKey: POSTGRES_PASSWORD
+
+redis:
+  image:
+    repository: redis
+    tag: "7-alpine"
+  storage: 1Gi
+  appendonly: "yes"
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "100m"
+    limits:
+      memory: "128Mi"
+      cpu: "200m"
+  credentials:
+    secretName: redis-credentials
+    passwordKey: REDIS_PASSWORD

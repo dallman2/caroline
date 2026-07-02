@@ -25,6 +25,10 @@ coverage/
 **/playwright-report/
 **/test-results/
 
+# K8s secrets (L5 — applied out-of-band)
+deploy/helm/caroline/secrets/
+k8s/secrets/
+
 # Temporary files
 tmp/
 *.log
