@@ -8,7 +8,7 @@
 </head>
 <body>
 
-<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="2" data-sprint="0" data-status="planned">
+<article data-doc-type="sprint-plan" data-epic="v1.6-cloud-deployment" data-phase="2" data-sprint="0" data-status="completed">
 
 <header>
   <h1>Sprint 0: Helm Chart Skeleton + Postgres/Redis StatefulSets</h1>
@@ -22,12 +22,12 @@
 
 <section id="objective">
   <h2>Objective</h2>
-  <p>Author the single umbrella Helm chart under <code>deploy/helm/caroline/</code> and stand up Postgres + Redis as self-managed StatefulSets with 1&nbsp;GB PVCs each. The chart installs cleanly against a fresh Civo K3s cluster; this sprint lands only the stateful services and the chart skeleton — the app-layer Deployments come in Phase 3.</p>
+  <p>Author the single umbrella Helm chart under <code>deploy/helm/caroline/</code> and stand up Postgres + Redis as self-managed StatefulSets with 1&#160;GB PVCs each. The chart installs cleanly against a fresh Civo K3s cluster; this sprint lands only the stateful services and the chart skeleton — the app-layer Deployments come in Phase 3.</p>
 </section>
 
 <section id="rationale">
   <h2>Rationale &amp; Context</h2>
-  <p>Per L2 the chart is a single umbrella, not split into infra + app. Per L8 the stateful services are hand-authored StatefulSets — Bitnami charts were rejected for their memory overhead on a 4&nbsp;GB node. The chart skeleton here also reserves template files for the app-layer Deployments that land in Phase 3, so a single <code>helm upgrade</code> later rolls the whole stack atomically.</p>
+  <p>Per L2 the chart is a single umbrella, not split into infra + app. Per L8 the stateful services are hand-authored StatefulSets — Bitnami charts were rejected for their memory overhead on a 4&#160;GB node. The chart skeleton here also reserves template files for the app-layer Deployments that land in Phase 3, so a single <code>helm upgrade</code> later rolls the whole stack atomically.</p>
   <p>Drizzle migrations are <em>not</em> in scope here — that is Phase 3 / Sprint 0's init container (L16). This sprint only brings Postgres to <code>pg_isready</code> and Redis to <code>PONG</code> with PVCs.</p>
 </section>
 
@@ -37,8 +37,8 @@
     <h3>In-Scope</h3>
     <ul>
       <li><code>deploy/helm/caroline/</code> Chart skeleton — <code>Chart.yaml</code>, <code>values.yaml</code>, <code>templates/_helpers.tpl</code></li>
-      <li>Postgres StatefulSet + Headless Service + ClusterIP Service + 1&nbsp;GB PVC, ~256&nbsp;Mi / 200m request</li>
-      <li>Redis StatefulSet with AOF + Headless Service + ClusterIP Service + 1&nbsp;GB PVC, ~64&nbsp;Mi request</li>
+      <li>Postgres StatefulSet + Headless Service + ClusterIP Service + 1&#160;GB PVC, ~256&#160;Mi / 200m request</li>
+      <li>Redis StatefulSet with AOF + Headless Service + ClusterIP Service + 1&#160;GB PVC, ~64&#160;Mi request</li>
       <li><code>values.yaml</code> defaults for image tags, storage, resource requests</li>
       <li><code>.gitignore</code> update to exclude <code>deploy/helm/caroline/secrets/</code> + <code>k8s/secrets/</code></li>
       <li>Local <code>kind</code> cluster smoke test</li>
@@ -62,7 +62,7 @@
   <h3>1. Chart Skeleton</h3>
   <ol>
     <li data-task-id="1.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 1.1: <code>Chart.yaml</code> + <code>values.yaml</code> + helpers</strong>
         <data data-files="deploy/helm/caroline/Chart.yaml, deploy/helm/caroline/values.yaml, deploy/helm/caroline/templates/_helpers.tpl"></data>
@@ -74,7 +74,7 @@
   <h3>2. Postgres StatefulSet</h3>
   <ol>
     <li data-task-id="2.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 2.1: Postgres StatefulSet + Services + PVC</strong>
         <data data-files="deploy/helm/caroline/templates/postgres-statefulset.yaml, deploy/helm/caroline/templates/postgres-service.yaml"></data>
@@ -86,7 +86,7 @@
   <h3>3. Redis StatefulSet</h3>
   <ol>
     <li data-task-id="3.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 3.1: Redis StatefulSet (AOF) + Service + PVC</strong>
         <data data-files="deploy/helm/caroline/templates/redis-statefulset.yaml, deploy/helm/caroline/templates/redis-service.yaml"></data>
@@ -98,7 +98,7 @@
   <h3>4. Verification</h3>
   <ol>
     <li data-task-id="4.1">
-      <input type="checkbox">
+      <input checked type="checkbox">
       <div>
         <strong>Task 4.1: Smoke against a local <code>kind</code> cluster</strong>
         <data data-files="deploy/helm/caroline/values.yaml, scripts/ensure-lan-ip.sh"></data>
@@ -126,7 +126,7 @@
   <ul>
     <li><input type="checkbox"><span><code>helm install caroline deploy/helm/caroline --dry-run --debug</code> renders valid YAML with no errors</span></li>
     <li><input type="checkbox"><span><code>helm lint deploy/helm/caroline</code> passes</span></li>
-    <li><input type="checkbox"><span><code>helm template deploy/helm/caroline</code> shows both StatefulSets with PVCs (1&nbsp;GB each)</span></li>
+    <li><input type="checkbox"><span><code>helm template deploy/helm/caroline</code> shows both StatefulSets with PVCs (1&#160;GB each)</span></li>
     <li><input type="checkbox"><span>On a local <code>kind</code> cluster, both pods reach <code>Ready 1/1</code>; <code>pg_isready</code> + <code>redis-cli ping</code> succeed</span></li>
     <li><input type="checkbox"><span><code>.gitignore</code> excludes <code>deploy/helm/caroline/secrets/</code> and <code>k8s/secrets/</code></span></li>
     <li><input type="checkbox"><span>No Bitnami chart dependency is declared in <code>Chart.yaml</code> (L8)</span></li>
