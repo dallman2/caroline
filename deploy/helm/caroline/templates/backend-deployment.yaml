@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caroline-backend
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "caroline.labels" . | nindent 4 }}
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      initContainers:
+        - name: db-migrate
+          image: "{{ .Values.global.imageRepository }}/caroline-backend:{{ .Values.global.imageTag }}"
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - pnpm --filter @caroline/backend exec drizzle-kit push
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secrets.name }}
+      containers:
+        - name: backend
+          image: "{{ .Values.global.imageRepository }}/caroline-backend:{{ .Values.global.imageTag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 4050
+              name: http
+              protocol: TCP
+            - containerPort: 40000
+              name: rtc-min
+              protocol: UDP
+              hostPort: 40000
+            - containerPort: 40001
+              name: rtc
+              protocol: UDP
+              hostPort: 40001
+            - containerPort: 40100
+              name: rtc-max
+              protocol: UDP
+              hostPort: 40100
+          envFrom:
+            - configMapRef:
+                name: backend-config
+            - secretRef:
+                name: {{ .Values.secrets.name }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4050
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4050
+            initialDelaySeconds: 5
+            periodSeconds: 10

@@ -1,5 +1,38 @@
 global:
   namespace: caroline
+  imageTag: latest
+  imageRepository: ghcr.io/dallman2
+
+backend:
+  announcedIp: "127.0.0.1"
+  resources:
+    requests:
+      memory: "512Mi"
+      cpu: "500m"
+    limits:
+      memory: "1.5Gi"
+      cpu: "1500m"
+
+audioWorker:
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "200m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+
+web:
+  resources:
+    requests:
+      memory: "64Mi"
+      cpu: "100m"
+    limits:
+      memory: "128Mi"
+      cpu: "200m"
+
+secrets:
+  name: caroline-secrets
 
 postgres:
   image:

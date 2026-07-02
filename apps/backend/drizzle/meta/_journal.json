@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1783018809841,
+      "tag": "0000_magical_toxin",
+      "breakpoints": true
+    }
+  ]
+}

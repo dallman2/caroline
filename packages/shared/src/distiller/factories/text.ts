@@ -5,11 +5,11 @@ import type { FactoryTextInput, FactoryOutput } from './types';
 export function createTextShape(input: FactoryTextInput, index: string = 'a1'): FactoryOutput {
   const id = `shape:${input.shapeId}`;
   const text = input.text ?? '';
-  const maxWidth = input.maxWidth ?? null;
-  const autoSize = maxWidth == null || maxWidth === null;
+  const maxWidth = input.maxWidth ?? 400;
+  const autoSize = maxWidth === null;
   const anchor = input.anchor ?? 'top-left';
   const font = 'draw';
-  const w = autoSize ? 200 : maxWidth!;
+  const w = autoSize ? 200 : maxWidth;
 
   const record = {
     id,

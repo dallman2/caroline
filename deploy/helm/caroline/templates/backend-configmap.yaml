@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "caroline.labels" . | nindent 4 }}
+    app: backend
+data:
+  PORT: "4050"
+  MEDIASOUP_LISTEN_IP: "0.0.0.0"
+  MEDIASOUP_ANNOUNCED_IP: {{ .Values.backend.announcedIp | quote }}
+  CORS_ORIGINS: "https://caroline.{{ .Values.backend.announcedIp }}.sslip.io,http://localhost:5050"
+  FRONTEND_URL: "https://caroline.{{ .Values.backend.announcedIp }}.sslip.io"
+  BACKEND_GOOGLE_CALLBACK_URL: "https://caroline.{{ .Values.backend.announcedIp }}.sslip.io/auth/google/callback"
+  BACKEND_GITHUB_CALLBACK_URL: "https://caroline.{{ .Values.backend.announcedIp }}.sslip.io/auth/github/callback"
+  AUDIO_WORKER_URL: "http://audio-worker:4060"
+  LOG_LEVEL: "info"
+  NODE_ENV: "production"

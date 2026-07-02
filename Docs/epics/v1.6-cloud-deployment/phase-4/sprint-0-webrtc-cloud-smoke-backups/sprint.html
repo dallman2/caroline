@@ -40,7 +40,7 @@
       <li>Cloud WebRTC smoke script — ICE candidates use the node's public IP, audio producer triggers transcription, transcript lands on SSE</li>
       <li>Multi-tab canvas sync verification against the cloud URL</li>
       <li>OAuth login verification for Google + GitHub</li>
-      <li>Distiller end-to-end smoke: transcript → Redis stream → in-process distiller → DeepSeek-via-DeepInfra → <code>applyDistillation</code> → shape on canvas</li>
+      <li>Distiller end-to-end smoke: transcript → Redis stream → in-process distiller → DeepSeek direct API → <code>applyDistillation</code> → shape on canvas</li>
     </ul>
   </section>
   <section id="out-of-scope">
@@ -144,7 +144,7 @@
     <li><input type="checkbox"><span>Two browser tabs see canvas edits propagate via SSE within ~1s</span></li>
     <li><input type="checkbox"><span>WebRTC ICE candidates include the node's public IP on UDP ports 40000–40100 (verify via <code>chrome://webrtc-internals</code>)</span></li>
     <li><input type="checkbox"><span>Audio producer triggers transcription; transcript lines appear on the SSE stream</span></li>
-    <li><input type="checkbox"><span>Distiller processes the transcript — DeepSeek via DeepInfra — and a shape lands on the canvas</span></li>
+    <li><input type="checkbox"><span>Distiller processes the transcript — DeepSeek direct API — and a shape lands on the canvas</span></li>
     <li><input type="checkbox"><span>Backup CronJob ran once; <code>kubectl cp</code> retrieves a non-empty gzip file locally</span></li>
     <li><input type="checkbox"><span>If the anti-thrash cap fired, the cloud-smoke-log reference doc explicitly enumerates which flows were deferred and why (each deferred item should land on the epic backlog in Phase 5 / Sprint 0)</span></li>
   </ul>

@@ -30,10 +30,10 @@ describe('createTextShape', () => {
     expect(props.richText).toBeDefined();
     expect(props.color).toBe('black');
     expect(props.font).toBe('draw');
-    expect(props.autoSize).toBe(true);
+    expect(props.autoSize).toBe(false);
     expect(props.scale).toBe(1);
     expect(props.size).toBe('s');
-    expect(props.w).toBe(200);
+    expect(props.w).toBe(400);
 
     const meta = record.meta as Record<string, unknown>;
     expect(meta.note).toBe('');
@@ -53,7 +53,7 @@ describe('createTextShape', () => {
 
     expect(props.color).toBe('black');
     expect((record.meta as Record<string, unknown>).note).toBe('');
-    expect(props.autoSize).toBe(true);
+    expect(props.autoSize).toBe(false);
   });
 
   it('maps anchor to textAlign', () => {

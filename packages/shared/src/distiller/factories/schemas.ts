@@ -20,7 +20,7 @@ export const FactoryTextSchema = z.object({
   anchor: FactoryAnchor,
   note: z.string().default(''),
   fontSize: z.number().optional(),
-  maxWidth: z.number().nullable().default(null),
+  maxWidth: z.number().nullable().default(400),
 });
 
 export const FactoryNoteSchema = z.object({
@@ -105,8 +105,8 @@ export const WHITEBOARD_FACTORY_TOOLS = [
     type: 'function',
     function: {
       name: 'create_concept',
-      description: 'Creates a new concept shape (text, note, or geometric shape) on the canvas.',
-      parameters: {
+          description: 'Creates a new concept shape (text, note, or geometric shape) on the canvas. Prefer note for concept shapes — it has a card-like colored background that looks clean on a whiteboard. Use text only for brief inline labels.',
+          parameters: {
         type: 'object',
         properties: {
           intent: { type: 'string', description: 'The reason for creating this concept shape.' },
@@ -119,7 +119,7 @@ export const WHITEBOARD_FACTORY_TOOLS = [
               'parallelogram-right', 'parallelogram-left', 'trapezoid',
               'fat-arrow-right', 'fat-arrow-left', 'fat-arrow-up', 'fat-arrow-down',
             ],
-            description: 'Concept shape type. text for plain text nodes, note for sticky notes, or a geometric shape type.',
+            description: 'Concept shape type. Use note for concept cards (recommended — colored background, clean appearance). Use text for brief inline labels. Or use a geometric shape type.',
           },
           shapeId: { type: 'string', description: 'A unique identifier for the shape (without "shape:" prefix).' },
           x: { type: 'number', description: 'X position on the canvas.' },
@@ -144,7 +144,7 @@ export const WHITEBOARD_FACTORY_TOOLS = [
             description: 'Anchor point for text shapes. Determines text alignment relative to x,y position.',
           },
           fontSize: { type: 'number', description: 'Font size hint for text shapes.' },
-          maxWidth: { type: 'number', description: 'Maximum width for text shapes. Constrains wrapping.', nullable: true },
+          maxWidth: { type: 'number', description: 'Maximum width for text shapes. Constrains wrapping. Defaults to 400.', nullable: true },
         },
         required: ['intent', '_type', 'shapeId'],
       },

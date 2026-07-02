@@ -1,0 +1,42 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-ingress
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "caroline.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - caroline.{{ .Values.backend.announcedIp }}.sslip.io
+      secretName: caroline-tls
+  rules:
+    - host: caroline.{{ .Values.backend.announcedIp }}.sslip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: caroline-web
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: caroline-backend
+                port:
+                  number: 4050
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: caroline-backend
+                port:
+                  number: 4050
